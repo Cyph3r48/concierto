@@ -12,7 +12,8 @@
     "new": "bun run src/cli.ts new",
     "typecheck": "bunx tsc --noEmit && cd apps/studio && bun run typecheck",
     "test": "bun test",
-    "audit:scripts": "node scripts/lifecycle-scripts.mjs . apps/studio"
+    "audit:scripts": "node scripts/lifecycle-scripts.mjs . apps/studio",
+    "e2e:offline": "scripts/offline-e2e.sh"
   },
   "devDependencies": {
     "@types/bun": "latest",

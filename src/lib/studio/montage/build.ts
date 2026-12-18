@@ -11,6 +11,7 @@
 import type { MontageStageId } from "../../../../apps/studio/src/lib/contract.ts";
 import { MONTAGE_STAGES } from "../../../../apps/studio/src/lib/contract.ts";
 import { hashEditInputs, mutateProject, readProject } from "../../studio-project.ts";
+import { exportCues } from "./cues.ts";
 import type { MontageEngine, MontageEvent, MontageResult } from "./engine.ts";
 
 /** Where the engine writes the master, project-relative. */
@@ -44,6 +45,8 @@ export async function buildMontage(engine: MontageEngine, key: string, options: 
   const final = stages.includes("verify") ? result.measured.final : null;
   if (!final) return { ...result, master: null, updated_at: null };
 
+  // The cues beside the master: written every time a cut is recorded, so they never lag it.
+  exportCues(projectDir);
   const rebuilt = result.ran.includes("video");
   const updated = await mutateProject(
     key,
