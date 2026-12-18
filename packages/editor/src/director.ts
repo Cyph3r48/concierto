@@ -25,7 +25,7 @@ const PIPELINE: ReworkAgent[] = ['storyEditor', 'cutter', 'captioner'];
 const hasOutput: Record<ReworkAgent | 'archivist', (s: ProjectState) => boolean> = {
   archivist: (s) => !!s.media,
   storyEditor: (s) => !!s.paperEdit,
-  cutter: (s) => s.edls.length > 0,
+  cutter: (s) => s.edls.some((e) => e.author !== 'import'),
   captioner: (s) => !!s.captions,
 };
 

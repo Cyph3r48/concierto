@@ -32,7 +32,18 @@ export interface PaperEdit { hook: string; beats: Beat[] }
 
 // The EDL is the source of truth for the cut. The timeline is clips[] played in order.
 export interface Clip { id: string; assetId: string; srcIn: number; srcOut: number }   // srcIn/srcOut: asset time
-export interface EDL { version: number; clips: Clip[]; author: AgentName; reason: string }
+// 'import' is the cut a bundle arrived with (EDL v1 of a bundle project). It is history, not an agent's output.
+export interface EDL { version: number; clips: Clip[]; author: AgentName | 'import'; reason: string }
+
+// Audio that is not the clips' own: music and other tracks a bundle carries. It passes through the edit untouched
+// except for the clamp to the new length (src/layers.ts). Its files are not on the reel, so `assets` names them.
+export interface LayerItem { assetId: string; srcIn: number; srcOut: number; at: number; gainDb: number; fadeIn: number; fadeOut: number }   // at: timeline time
+export interface AudioLayer { id: string; assets: Asset[]; items: LayerItem[] }
+
+// The frame the render targets, when the input says so (a bundle's canvas). Without it the first asset's frame is used.
+export interface Output { width: number; height: number; frameRate: { num: number; den: number } }
+// What a bundle project must hand back in its result bundle.
+export interface Origin { projectId: string; revision: number; timeline: number; unsupported: string[] }   // timeline: length of the incoming cut, seconds
 
 // Captions live in src time so they survive re-cuts; render maps them to tl via the EDL.
 export interface CaptionCue { assetId: string; srcStart: number; srcEnd: number; text: string; emphasis: string[] }   // asset time
@@ -88,11 +99,12 @@ export type SceneEventBody = SceneEvent extends infer E ? (E extends unknown ? O
 
 export interface ProjectState {
   dir: string; assets: Asset[]; brief: string; stylePack: StylePack;
+  layers: AudioLayer[]; output?: Output; origin?: Origin;
   media?: MediaIndex; paperEdit?: PaperEdit; edls: EDL[]; captions?: CaptionCue[];
   renders: Render[]; reviews: Review[]; tickets: Ticket[];
 }
 
-export type Patch = Partial<Omit<ProjectState, 'dir' | 'assets' | 'brief' | 'stylePack'>>;
+export type Patch = Partial<Omit<ProjectState, 'dir' | 'assets' | 'brief' | 'stylePack' | 'layers' | 'output' | 'origin'>>;
 
 // The one LLM seam. Live = Anthropic SDK with a forced tool call; tests = scripted fake.
 export interface LLMRequest {

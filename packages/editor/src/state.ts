@@ -9,7 +9,7 @@ export const MAX_PASSES = 4;
 const statePath = (dir: string) => join(dir, 'state.json');
 
 export function newState(dir: string, assets: Asset[], brief: string, stylePack: StylePack): ProjectState {
-  return { dir, assets, brief, stylePack, edls: [], renders: [], reviews: [], tickets: [] };
+  return { dir, assets, brief, stylePack, layers: [], edls: [], renders: [], reviews: [], tickets: [] };
 }
 
 export function loadState(dir: string): ProjectState | undefined {

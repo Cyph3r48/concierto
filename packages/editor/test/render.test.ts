@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { run, probeDuration } from '../src/proc.ts';
 import { liveRender, progressParser } from '../src/render.ts';
 import { assetFromFile } from '../src/archivist.ts';
-import { baseState, shortClip, syntheticClip, syntheticMedia, tmp } from './helpers.ts';
+import { importBundle } from '../src/import.ts';
+import { baseState, realBundle, shortClip, syntheticClip, syntheticMedia, testPack, tmp } from './helpers.ts';
 
 test('proxy render of a 3-clip EDL with burned captions', { timeout: 120_000 }, async () => {
   const dir = tmp();
@@ -77,4 +78,35 @@ test('a cut over two assets of different size, one without audio, renders at the
   const frame = join(dir, 'mid.png');
   await run('ffmpeg', ['-y', '-v', 'error', '-ss', '1.5', '-i', r.path, '-frames:v', '1', '-vf', 'crop=8:8:0:266,format=gray', '-f', 'rawvideo', frame]);
   assert.ok(readFileSync(frame).every((b) => b < 24), 'the left edge of the square clip is black padding');
+});
+
+async function meanVolume(path: string, from: number, to: number): Promise<number> {
+  const { stderr } = await run('ffmpeg', ['-nostats', '-i', path, '-af', `atrim=start=${from}:end=${to},volumedetect`, '-vn', '-f', 'null', '-']);
+  const m = /mean_volume: (-?[\d.]+|-inf) dB/.exec(stderr);
+  return m ? Number(m[1]) : -Infinity;
+}
+
+test('a bundle project renders at the bundle canvas, and a music layer lands where it says with its fades', { timeout: 120_000 }, async () => {
+  const dir = tmp();
+  const r = importBundle(await realBundle(dir, { music: false }), join(dir, 'project'), 'b', testPack);
+  assert.ok(r.ok);
+  const s = r.state;
+  s.media = { ...syntheticMedia(), reel: [{ assetId: 'c1', offset: 0, duration: 3 }, { assetId: 'c2', offset: 3, duration: 3 }], duration: 6 };
+  // Silence the clips' own audio so only the layer is heard: a layer tone 440 Hz from 2.0 s to 4.0 s, 0.5 s fade in, 0.5 s fade out.
+  s.assets.forEach((a) => { a.hasAudio = false; });
+  const tone = join(dir, 'tone.wav');
+  await run('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=3', '-c:a', 'pcm_s16le', tone]);
+  s.layers = [{ id: 'music', assets: [{ id: 'm', path: tone, duration: 3, hasAudio: true }], items: [{ assetId: 'm', srcIn: 0, srcOut: 2, at: 2, gainDb: -6, fadeIn: 0.5, fadeOut: 0.5 }] }];
+  const { buildArgs } = await import('../src/render.ts');
+  assert.match(buildArgs(s, 'final', 'out.mp4', 'x.ass').join(' '), /volume=-6dB,afade=t=in:st=0:d=0.5,afade=t=out:st=1.5:d=0.5,adelay=2000\|2000/);
+
+  const out = await liveRender.render(s, 'final');
+  const probe = JSON.parse((await run('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,width,height,r_frame_rate:format=duration', '-of', 'json', out.path])).stdout);
+  const v = probe.streams.find((x: { codec_type: string }) => x.codec_type === 'video');
+  assert.deepEqual([v.width, v.height, v.r_frame_rate], [1080, 1920, '30/1']);
+  assert.ok(Math.abs(Number(probe.format.duration) - 5.2) < 0.15);
+  assert.ok((await meanVolume(out.path, 0, 1.8)) < -60, 'silent before the layer starts');
+  assert.ok((await meanVolume(out.path, 2.8, 3.6)) > -30, 'the layer is heard in the middle');
+  assert.ok((await meanVolume(out.path, 2.0, 2.15)) < (await meanVolume(out.path, 2.8, 3.6)) - 6, 'it fades in');
+  assert.ok((await meanVolume(out.path, 4.2, 5.2)) < -60, 'silent after the layer ends');
 });
