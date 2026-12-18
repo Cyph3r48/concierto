@@ -110,3 +110,15 @@ test('a bundle project renders at the bundle canvas, and a music layer lands whe
   assert.ok((await meanVolume(out.path, 2.0, 2.15)) < (await meanVolume(out.path, 2.8, 3.6)) - 6, 'it fades in');
   assert.ok((await meanVolume(out.path, 4.2, 5.2)) < -60, 'silent after the layer ends');
 });
+
+test('the render is as long as the cut: the loudness pass does not leave audio hanging past the picture', { timeout: 120_000 }, async () => {
+  const dir = tmp();
+  const source = await shortClip(dir, 'x.mp4', { seconds: 3, size: '640x360' });
+  const s = baseState(dir, source);
+  s.assets = [await assetFromFile('a1', source)];
+  s.media = { ...syntheticMedia(), reel: [{ assetId: 'a1', offset: 0, duration: 3 }], duration: 3 };
+  s.edls = [{ version: 1, author: 'cutter', reason: 't', clips: [{ id: 'c1', assetId: 'a1', srcIn: 0, srcOut: 1.1 }, { id: 'c2', assetId: 'a1', srcIn: 1.5, srcOut: 2.1 }, { id: 'c3', assetId: 'a1', srcIn: 2.2, srcOut: 2.9 }] }];
+  const r = await liveRender.render(s, 'final');
+  const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,duration', '-of', 'json', r.path]);
+  for (const st of JSON.parse(stdout).streams) assert.ok(Math.abs(Number(st.duration) - 2.4) < 0.04, `${st.codec_type} lasts ${st.duration} s, the cut is 2.4 s`);
+});

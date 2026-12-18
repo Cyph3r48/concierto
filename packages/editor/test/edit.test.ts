@@ -7,6 +7,7 @@ import { runEditJob } from '../src/edit.ts';
 import { run } from '../src/proc.ts';
 import { scriptedFor } from '../src/simulate.ts';
 import { fileSink, readEvents, setEventSink } from '../src/state.ts';
+import { streamProblems } from '../src/stream-check.ts';
 import { mapCues, tlDuration } from '../src/timeline.ts';
 import { SCENE_KINDS } from '../src/types.ts';
 import type { StylePack } from '../src/types.ts';
@@ -42,6 +43,7 @@ test('an edit job cuts a bundle with the scripted model and writes a result bund
   assert.equal(events[0].kind, 'job.start');
   assert.equal(events.at(-1)!.kind, 'job.done');
   assert.ok(events.every((e) => e.kind in SCENE_KINDS));
+  assert.deepEqual(streamProblems(events), []);
   assert.ok(events.some((e) => e.kind === 'note' && /Result bundle written and validated/.test(e.msg)));
   assert.ok(events.findIndex((e) => e.kind === 'note' && /Result bundle written/.test(e.msg)) < events.length - 1, 'the result exists before job.done');
 

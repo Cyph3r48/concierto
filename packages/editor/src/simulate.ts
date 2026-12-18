@@ -78,9 +78,9 @@ const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 // The scripted fake model: answers each agent's tool call from the transcript it is given, with no network and no key.
 // `read` returns the transcript when a call comes in (a real job has none until the Archivist has run); `sentences` are
 // the reel-time ranges the beats are made from. `wait(share)` is how long a call takes (the simulator sleeps, a test does not).
-export interface Script { read: () => { media: MediaIndex; sentences: { start: number; end: number }[] }; seed: number; escalate: boolean; wait: (share: number) => Promise<void> }
+export interface Script { read: () => { media: MediaIndex; sentences: { start: number; end: number; newBeat?: boolean }[] }; seed: number; escalate: boolean; wait: (share: number) => Promise<void>; keepAll?: boolean }
 
-export function scriptedLLM({ read, seed, escalate, wait }: Script): LLM {
+export function scriptedLLM({ read, seed, escalate, wait, keepAll }: Script): LLM {
   const content = rng(seed);
   // Scripted critiques. The first raises a cutter and a captioner ticket, the second only the captioner's, the third none.
   // With --escalate the captioner ticket keeps coming back until it escalates on the fourth.
@@ -99,10 +99,12 @@ export function scriptedLLM({ read, seed, escalate, wait }: Script): LLM {
       const beats: PaperEdit['beats'] = [];
       const labels = ['The hook', 'The problem', 'What we tried', 'The turn', 'What changed', 'The result', 'The takeaway'];
       for (let i = 0; i < sentences.length;) {
-        const n = 2 + Math.floor(content() * 2);
+        let n = 2 + Math.floor(content() * 2);
+        const border = sentences.findIndex((x, k) => k > i && k < i + n && x.newBeat);   // a beat does not run across a border (a new asset)
+        if (border > 0) n = border - i;
         const group = sentences.slice(i, i + n);
         i += n;
-        if (beats.length && content() > 0.36) continue;
+        if (!keepAll && beats.length && content() > 0.36) continue;   // the long simulated job drops some groups; keepAll keeps every one
         beats.push({ label: labels[beats.length % labels.length], srcIn: group[0].start, srcOut: group.at(-1)!.end, why: 'Carries the argument.' });
       }
       paper = { hook: 'We rebuilt onboarding and nobody noticed for a week.', beats };
@@ -204,13 +206,17 @@ export async function simulate(o: SimOptions): Promise<void> {
 }
 
 // The scripted model for a real project: it reads the transcript the Archivist indexed and makes a "sentence" of every
-// three words. For the offline check of an edit job and for `edit --simulate`; nothing it says depends on the footage's look.
+// three words (a new beat starts at each asset), and keeps every one in the cut. For the offline check of an edit job and for `edit --simulate`; nothing it says depends on the footage's look.
 export function scriptedFor(s: ProjectState, seed = 1): LLM {
   return scriptedLLM({
-    seed, escalate: false, wait: async () => {},
+    seed, escalate: false, keepAll: true, wait: async () => {},
     read: () => {
       const media = s.media!;
-      const sentences = Array.from({ length: Math.ceil(media.words.length / 3) }, (_, i) => media.words.slice(i * 3, i * 3 + 3)).map((w) => ({ start: w[0].start, end: w.at(-1)!.end }));
+      const sentences = media.reel.flatMap((slot) => {
+        const words = media.words.filter((w) => w.start >= slot.offset && w.start < slot.offset + slot.duration);
+        return Array.from({ length: Math.ceil(words.length / 3) }, (_, i) => words.slice(i * 3, i * 3 + 3))
+          .map((w, i) => ({ start: w[0].start, end: w.at(-1)!.end, newBeat: i === 0 }));
+      });
       return { media, sentences };
     },
   });

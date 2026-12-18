@@ -14,6 +14,12 @@
  * tools of its own: size, codec, integrated loudness against -14 LUFS +/- 1. Then it runs the
  * `export-bundle` command, validates the bundle with the importer, and checks the
  * reconstructed tracks against the timeline the engine built.
+ *
+ * Then the editor (packages/editor): `edit --simulate` imports that bundle, cuts it with the
+ * simulator's scripted model (no API key), and writes a result bundle. The result must pass the
+ * same importer; its trims, caption timing and audio alignment must agree with the editor's final
+ * EDL; its render must be 1080x1920 at -14 LUFS +/- 1; and events.ndjson must be a valid scene
+ * event stream from job.start to job.done.
  */
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
@@ -22,6 +28,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cpSync } from "node:fs";
 import { reconstruct, validateBundle } from "../packages/bundle/src/index.ts";
+import { streamProblems } from "../packages/editor/src/stream-check.ts";
+import type { EDL, ProjectState, SceneEvent } from "../packages/editor/src/types.ts";
 import { MEMORY_DB, openStudioDb } from "../src/lib/studio/db.ts";
 import { applyScript, applyTakePatch } from "../src/lib/studio/project-edits.ts";
 import { buildMontage } from "../src/lib/studio/montage/build.ts";
@@ -192,6 +200,84 @@ if (bundleCheck.ok) {
   check(!refused.ok && refused.errors.some((e) => e.code === "escape"), "negative control: a bundle whose asset path escapes the folder is refused");
 }
 
+// --- 5c. the editor: import that bundle, cut it with the scripted model, write a result bundle ----------
+const loudnessOf = (file: string) => {
+  const out = run(["ffmpeg", "-nostats", "-hide_banner", "-i", file, "-af", "ebur128=peak=true", "-f", "null", "-"], "ebur128");
+  return { lufs: Number(/Integrated loudness:\s*\n\s*I:\s+(-?[\d.]+) LUFS/.exec(out)?.[1]), peak: Number(/True peak:\s*\n\s*Peak:\s+(-?[\d.]+) dBFS/.exec(out)?.[1]) };
+};
+let editor: Record<string, unknown> = {};
+if (bundleCheck.ok) {
+  const editorDir = join(work, "editor");
+  mkdirSync(editorDir, { recursive: true });
+  const editorRoot = join(HERE, "..", "packages", "editor");
+  const edited = spawnSync("bun", ["run", join(editorRoot, "src", "cli.ts"), "edit", bundleDir, "--brief", "A short UGC ad for the offline fixture", "--pack", join(editorRoot, "stylepacks", "ugc-vertical.json"), "--name", "maestro-fixture", "--simulate"], { cwd: editorDir, encoding: "utf8", env: process.env });
+  const resultDir = /^Result bundle: (.+)$/m.exec(edited.stdout)?.[1];
+  check(edited.status === 0 && !!resultDir, "editor: edit --simulate imported the bundle and wrote a result bundle", edited.status === 0 ? "" : (edited.stderr || edited.stdout).slice(-400));
+  if (edited.status === 0 && resultDir) {
+    const jobDir = join(editorDir, "project", "maestro-fixture");
+    const state = JSON.parse(readFileSync(join(jobDir, "state.json"), "utf8")) as ProjectState;
+    const edl: EDL = state.edls.at(-1)!;
+    check(state.edls[0]!.author === "import" && edl.author === "cutter" && edl.version >= 2, "editor: the imported cut is EDL v1 and the cutter's cut came after it", `${state.edls.length} versions, final v${edl.version}`);
+
+    const result = validateBundle(resultDir);
+    check(result.ok, "editor: the result bundle passes the bundle importer", result.ok ? `${result.bundle.assets.length} assets, ${result.bundle.tracks.length} tracks, ${result.warnings.length} warnings` : JSON.stringify(result.errors));
+    if (result.ok) {
+      const out = reconstruct(result.bundle, result.root);
+      check(result.bundle.producedBy === "editor" && result.bundle.revision === bundleCheck.bundle.revision + 1 && result.bundle.projectId === bundleCheck.bundle.projectId, "editor: producedBy is editor, the revision is the next one, the project is the same", `r${result.bundle.revision}`);
+
+      // Trims and placement, from the editor's own final EDL, in whole microseconds.
+      const us = (sec: number) => Math.round(sec * 1e6);
+      let at = 0;
+      const wanted = edl.clips.map((c) => { const row = { assetId: c.assetId, srcIn: us(c.srcIn), srcOut: us(c.srcOut), at }; at += row.srcOut - row.srcIn; return row; });
+      const video = out.tracks.find((t) => t.id === "video")!;
+      const voice = out.tracks.find((t) => t.id === "voice")!;
+      const same = (a: Array<{ assetId: string; srcIn: number; srcOut: number; at: number }>, b: typeof a) => a.length === b.length && a.every((x, i) => x.assetId === b[i]!.assetId && x.srcIn === b[i]!.srcIn && x.srcOut === b[i]!.srcOut && x.at === b[i]!.at);
+      check(same(video.items, wanted), "editor: the trims and placement in the result equal the final EDL", `${wanted.length} clips`);
+      check(same(voice.items, wanted), "editor: each clip's audio sits with its picture (same slice, same time)");
+      check(out.duration >= at && out.duration - at < 1500, "editor: the timeline length is the sum of the EDL clips", `${(out.duration / 1e6).toFixed(3)}s`);
+
+      // Caption timing, worked out here from source time and the EDL without the editor's own mapping code.
+      const expected: Array<{ text: string; start: number; end: number }> = [];
+      for (const q of state.captions ?? []) {
+        let best: { start: number; end: number } | undefined;
+        let pos = 0;
+        for (const c of edl.clips) {
+          const a = Math.max(q.srcStart, c.srcIn), b = Math.min(q.srcEnd, c.srcOut);
+          if (c.assetId === q.assetId && b - a >= 0.05 && (!best || b - a > best.end - best.start)) best = { start: pos + a - c.srcIn, end: pos + b - c.srcIn };
+          pos += c.srcOut - c.srcIn;
+        }
+        if (best) expected.push({ text: q.text, ...best });
+      }
+      expected.sort((x, y) => x.start - y.start);
+      const cues = out.captions.cues;
+      check(cues.length > 0 && cues.length === expected.length && cues.every((c, i) => c.text === expected[i]!.text && Math.abs(c.start - us(expected[i]!.start)) <= 1500 && Math.abs(c.end - us(expected[i]!.end)) <= 1500), "editor: caption cues in the result land where source time and the final EDL put them", `${cues.length} cues`);
+      check(cues.every((c, i) => c.end > c.start && (i === 0 || c.start >= cues[i - 1]!.end)) && cues.at(-1)!.end <= out.duration + 33_334, "editor: cues are ordered, do not overlap and end inside the timeline");
+      check(result.bundle.unsupported.length > 0 && result.unsupported.some((u) => /emphasis colours/.test(u)), "editor: what it could not carry is reported", result.bundle.unsupported.length + " note(s)");
+
+      // The render: independent measurement.
+      const rprobe = JSON.parse(run(["ffprobe", "-v", "error", "-print_format", "json", "-show_streams", "-show_format", out.reference.file], "ffprobe result"));
+      const rv = rprobe.streams.find((x: { codec_type: string }) => x.codec_type === "video");
+      const ra = rprobe.streams.find((x: { codec_type: string }) => x.codec_type === "audio");
+      check(rv.width === 1080 && rv.height === 1920, "editor: the result render is 1080x1920", `${rv.width}x${rv.height}`);
+      check(rv.codec_name === "h264" && ra?.codec_name === "aac" && rprobe.format.format_name.includes("mp4"), "editor: the result render is H.264 + AAC in MP4");
+      check(Math.abs(Number(rprobe.format.duration) - out.duration / 1e6) < 0.1, "editor: the render's length matches the timeline", `${Number(rprobe.format.duration).toFixed(3)}s`);
+      const rl = loudnessOf(out.reference.file);
+      check(Number.isFinite(rl.lufs) && Math.abs(rl.lufs - TARGET_LUFS) <= TOLERANCE_LU, `editor: the result render is within ${TARGET_LUFS} LUFS +/- ${TOLERANCE_LU}`, `${rl.lufs} LUFS, true peak ${rl.peak} dBFS`);
+      check(result.bundle.render.loudnessLufs !== undefined && Math.abs(result.bundle.render.loudnessLufs - rl.lufs) < 0.3, "editor: the loudness the bundle states is the loudness measured here", `${result.bundle.render.loudnessLufs} vs ${rl.lufs}`);
+
+      const manifest = readFileSync(join(resultDir, "manifest.json"), "utf8");
+      check(!manifest.includes(work) && !/https?:\/\//.test(manifest) && !/sk-|api[_-]?key/i.test(manifest), "editor: the result manifest names no host path, no URL and no key");
+
+      // The event stream.
+      const events = readFileSync(join(jobDir, "events.ndjson"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as SceneEvent);
+      const problems = streamProblems(events);
+      check(problems.length === 0 && events[0]!.kind === "job.start" && events.at(-1)!.kind === "job.done", "editor: events.ndjson is a valid scene event stream, job.start to job.done", problems.length ? problems.slice(0, 3).join("; ") : `${events.length} events`);
+      const kinds = new Set(events.map((e) => e.kind));
+      editor = { events: events.length, event_kinds: [...kinds].sort(), result_width: rv.width, result_height: rv.height, result_lufs: rl.lufs, result_true_peak_dbfs: rl.peak, result_tracks: result.bundle.tracks.map((t) => `${t.id}:${t.items.length}`), final_edl_version: edl.version, cues: cues.length };
+    }
+  }
+}
+
 // --- 6. no network ----------------------------------------------------------------------------------
 check(fetchAttempts === 0, "no fetch() call was made by the run", `${fetchAttempts} attempts`);
 if (argv.includes("--probe-network")) {
@@ -209,6 +295,6 @@ if (argv.includes("--probe-network")) {
 const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : [join(d, e.name)]));
 const logText = readFileSync(join(projectDir, "edit", "work", "build.log"), "utf8");
 check(!/https?:\/\/(?!www\.tiktok\.com)/.test(logText), "the build log names no remote address");
-console.log(JSON.stringify({ work, master, width: v.width, height: v.height, duration_s: duration, lufs, true_peak_dbfs: peak, cues: cues.length, project_files: files(projectDir).length }, null, 2));
+console.log(JSON.stringify({ work, editor, master, width: v.width, height: v.height, duration_s: duration, lufs, true_peak_dbfs: peak, cues: cues.length, project_files: files(projectDir).length }, null, 2));
 console.log(failures.length ? `\n${failures.length} check(s) FAILED` : "\nALL CHECKS PASSED");
 process.exit(failures.length ? 1 : 0);

@@ -67,7 +67,9 @@ export function buildArgs(s: ProjectState, kind: Render['kind'], out: string, as
     ? ['-c:v', 'libx264', '-preset', 'fast', '-crf', '28']
     : ['-c:v', 'libx264', '-preset', 'medium', '-crf', '18'];
   return ['-y', '-v', 'error', ...[...used.map((a) => a.path), ...layerInputs].flatMap((p) => ['-i', p]), '-filter_complex', parts.join(';'), '-map', '[vo]', '-map', '[ao]',
-    ...encode, '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-movflags', '+faststart', out];
+    ...encode, '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000',
+    // loudnorm ends its audio about 100 ms after the picture; the render is as long as the cut.
+    '-t', String(tlDuration(edl)), '-movflags', '+faststart', out];
 }
 
 // ffmpeg's `-progress pipe:1` prints key=value lines; out_time_us is the output position so far.
