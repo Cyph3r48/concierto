@@ -122,7 +122,7 @@
 <body>
   <svg id="board" viewBox="0 0 1600 900" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="ugc-arch-title ugc-arch-desc">
     <title id="ugc-arch-title">One local studio connecting your agent, 4 skills, and every model</title>
-    <desc id="ugc-arch-desc">Architecture of Machina's UGC Studio. A coding agent workspace (Google Antigravity with Gemini 4 Neon, Claude Code, Codex) loads four open-source skills (ugc-teardown, ugc-scriptwriter, ugc-ref-prompt, ugc-montage), drives a local studio on 127.0.0.1:7777 (React 19 UI with Research, Script, Images, Clips, Audio and Montage tabs; Bun plus SQLite state; FFmpeg plus Python media engine; local .env key vault), and calls Apify MCP for TikTok, IG and Pinterest. The studio generates with VidLab models (VidLab 1.5, Vidra 3.0, Image 1.5, MiniMax Speech 2.8, Suno V6) and pulls references from the UGC Formats winning ad bank. It runs locally, through a Cloudflare Tunnel, or in Docker.</desc>
+    <desc id="ugc-arch-desc">Architecture of Machina's UGC Studio. A coding agent workspace (Google Antigravity with Gemini 4 Neon, Claude Code, Codex) loads four open-source skills (ugc-teardown, ugc-scriptwriter, ugc-ref-prompt, ugc-montage), drives a local studio on 127.0.0.1:7777 (React 19 UI with Research, Script, Images, Clips, Audio and Montage tabs; Bun plus SQLite state; FFmpeg plus Python media engine; local .env key vault), and calls Apify MCP for TikTok, IG and Pinterest. The studio generates with VidLab models (VidLab 1.5, Vidra 3.0, Image 1.5, MiniMax Speech 2.8, Suno V6) and pulls references from the UGC Formats winning ad bank. It runs locally on loopback only, or in Docker.</desc>
     <defs>
       <marker id="ar-acc" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><polygon points="0 0, 10 4, 0 8" class="m-acc"/></marker>
       <marker id="ar-mut" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><polygon points="0 0, 10 4, 0 8" class="m-mut"/></marker>
@@ -149,7 +149,6 @@
 <symbol id="i-plug" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2 V6"/><path d="M13 2 V6"/><path d="M5 6 H15 V9 C15 11.8 12.8 14 10 14 C7.2 14 5 11.8 5 9 Z"/><path d="M10 14 V18"/></g></symbol>
 <symbol id="i-grid" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="11" y="3" width="6" height="6" rx="1"/><rect x="3" y="11" width="6" height="6" rx="1"/><rect x="11" y="11" width="6" height="6" rx="1"/></g></symbol>
 <symbol id="i-laptop" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="12" height="9" rx="1.5"/><path d="M2 16 H18"/></g></symbol>
-<symbol id="i-cloud" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15.5 C3.5 15.5 2 13.8 2 12 C2 10 3.6 8.6 5.4 8.7 C6 6.2 8 4.5 10.5 4.5 C13.4 4.5 15.6 6.8 15.6 9.6 C17.1 9.9 18 11.1 18 12.6 C18 14.2 16.7 15.5 15 15.5 Z"/><path d="M7 12 H13"/><path d="M11 10 L13 12 L11 14"/></g></symbol>
 <symbol id="i-box" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2 L17 6 V14 L10 18 L3 14 V6 Z"/><path d="M3 6 L10 10 L17 6"/><path d="M10 10 V18"/></g></symbol>
     </defs>
     <rect width="1600" height="900" class="mask"/>
@@ -444,19 +443,11 @@
 <text x="482.0" y="839.5" class="t-code" text-anchor="middle">bun run dev</text>
 <rect x="564" y="808" width="472" height="56" rx="6" class="n-card"/>
 <rect x="576" y="820" width="32" height="32" rx="6" class="ibox"/>
-<use href="#i-cloud" x="582" y="826" width="20" height="20" class="ic-m"/>
-<rect x="616" y="826" width="142" height="9" rx="2" class="hl"/>
-<text x="620" y="833" class="t-name">Cloudflare Tunnel</text>
-<text x="620" y="852" class="t-desc">remote access</text>
-<rect x="908" y="824" width="116" height="24" rx="4" class="chip-code"/>
-<text x="966.0" y="839.5" class="t-code" text-anchor="middle">trycloudflare</text>
-<rect x="1056" y="808" width="472" height="56" rx="6" class="n-card"/>
-<rect x="1068" y="820" width="32" height="32" rx="6" class="ibox"/>
-<use href="#i-box" x="1074" y="826" width="20" height="20" class="ic-m"/>
-<text x="1112" y="833" class="t-name">Docker</text>
-<text x="1112" y="852" class="t-desc">isolated container</text>
-<rect x="1432" y="824" width="84" height="24" rx="4" class="chip-code"/>
-<text x="1474.0" y="839.5" class="t-code" text-anchor="middle">container</text>
+<use href="#i-box" x="582" y="826" width="20" height="20" class="ic-m"/>
+<text x="620" y="833" class="t-name">Docker</text>
+<text x="620" y="852" class="t-desc">isolated container</text>
+<rect x="940" y="824" width="84" height="24" rx="4" class="chip-code"/>
+<text x="982.0" y="839.5" class="t-code" text-anchor="middle">container</text>
 <circle cx="560" cy="272" r="3" class="dot-acc"/>
 <circle cx="892" cy="272" r="3" class="dot-acc"/>
 <circle cx="400" cy="272" r="3" class="dot-acc"/>
@@ -470,7 +461,7 @@
     <div class="stat"><div class="n">3</div><div class="l">AGENTS</div></div>
     <div class="stat a"><div class="n">4</div><div class="l">SKILLS</div></div>
     <div class="stat"><div class="n">5</div><div class="l">MODELS</div></div>
-    <div class="stat"><div class="n">3</div><div class="l">DEPLOYS</div></div>
+    <div class="stat"><div class="n">2</div><div class="l">DEPLOYS</div></div>
   </div>
   <div class="legend">
     <span><i></i>DRIVES</span>
