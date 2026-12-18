@@ -13,7 +13,6 @@ export interface RenderTools {
   render(s: ProjectState, kind: Render['kind'], onProgress?: (p: number) => void): Promise<Render>;   // p is 0..1
   sampleFrames(r: Render, n: number): Promise<Frame[]>;
   loudness(r: Render): Promise<Loudness>;
-  duration(source: string): Promise<number>;     // source length in seconds, for job.start before any media index exists
 }
 
 const PROXY_HEIGHT = 540;
@@ -29,10 +28,15 @@ export function buildArgs(s: ProjectState, kind: Render['kind'], out: string, as
   const edl = s.edls.at(-1);
   if (!media || !edl) throw new Error('render needs a media index and an EDL');
   const { width, height } = outputSize(media, kind);
+  // One input per asset the cut uses. Every clip is brought to the output frame and to 48 kHz stereo before the concat.
+  const used = s.assets.filter((a) => edl.clips.some((c) => c.assetId === a.id));
   const parts: string[] = [];
   edl.clips.forEach((c, i) => {
-    parts.push(`[0:v]trim=start=${c.srcIn}:end=${c.srcOut},setpts=PTS-STARTPTS,scale=${width}:${height},setsar=1[v${i}]`);
-    parts.push(`[0:a]atrim=start=${c.srcIn}:end=${c.srcOut},asetpts=PTS-STARTPTS[a${i}]`);
+    const k = used.findIndex((a) => a.id === c.assetId);
+    parts.push(`[${k}:v]trim=start=${c.srcIn}:end=${c.srcOut},setpts=PTS-STARTPTS,scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${media.fps}[v${i}]`);
+    parts.push(used[k].hasAudio
+      ? `[${k}:a]atrim=start=${c.srcIn}:end=${c.srcOut},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[a${i}]`
+      : `anullsrc=r=48000:cl=stereo,atrim=end=${c.srcOut - c.srcIn},asetpts=PTS-STARTPTS[a${i}]`);
   });
   const ins = edl.clips.map((_, i) => `[v${i}][a${i}]`).join('');
   parts.push(`${ins}concat=n=${edl.clips.length}:v=1:a=1[vc][ac]`);
@@ -41,7 +45,7 @@ export function buildArgs(s: ProjectState, kind: Render['kind'], out: string, as
   const encode = kind === 'proxy'
     ? ['-c:v', 'libx264', '-preset', 'fast', '-crf', '28']
     : ['-c:v', 'libx264', '-preset', 'medium', '-crf', '18'];
-  return ['-y', '-v', 'error', '-i', media.source, '-filter_complex', parts.join(';'), '-map', '[vo]', '-map', '[ao]',
+  return ['-y', '-v', 'error', ...used.flatMap((a) => ['-i', a.path]), '-filter_complex', parts.join(';'), '-map', '[vo]', '-map', '[ao]',
     ...encode, '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-movflags', '+faststart', out];
 }
 
@@ -99,4 +103,4 @@ async function loudness(r: Render): Promise<Loudness> {
   return { lufs: Number(lufs), truePeak: Number(peak) };
 }
 
-export const liveRender: RenderTools = { render, sampleFrames, loudness, duration: probeDuration };
+export const liveRender: RenderTools = { render, sampleFrames, loudness };

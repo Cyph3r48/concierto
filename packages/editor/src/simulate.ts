@@ -8,9 +8,11 @@ import type { Registry } from './director.ts';
 import type { RenderTools } from './render.ts';
 import { PROJECT_NAME, loadState, log, newState } from './state.ts';
 import { utterances } from './storyEditor.ts';
+import { buildReel } from './reel.ts';
 import type { LLM, MediaIndex, PaperEdit, StylePack, Word } from './types.ts';
 
 export const SYNTHETIC_SOURCE = '/synthetic/source.mp4';
+const SYNTHETIC_ASSET = 'a1';
 const SOURCE_SECONDS = 300;
 
 export interface SimOptions { name: string; speed: number; seed: number; minutes: number; fresh: boolean; escalate: boolean; root?: string }
@@ -68,7 +70,7 @@ export function syntheticSource(seed: number, duration = SOURCE_SECONDS): Synthe
     t += r() < 0.12 ? 1.5 + 1.7 * r() : 0.3 + 0.8 * r();
   }
   const silences = words.slice(1).flatMap((w, i) => (w.start - words[i].end >= 0.4 ? [{ start: words[i].end, end: w.start }] : []));
-  return { media: { source: SYNTHETIC_SOURCE, duration, fps: 25, width: 1920, height: 1080, words, silences, sceneCuts: [] }, sentences };
+  return { media: { reel: buildReel([{ assetId: SYNTHETIC_ASSET, duration }]), duration, fps: 25, width: 1920, height: 1080, words, silences, sceneCuts: [] }, sentences };
 }
 
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
@@ -78,7 +80,7 @@ export async function simulate(o: SimOptions): Promise<void> {
   const dir = resolve(o.root ?? 'project', o.name);
   if (existsSync(dir)) {
     if (!o.fresh) throw new Error(`project "${o.name}" already exists. Pass --fresh to replace it, or choose another --name.`);
-    if (loadState(dir)?.source !== SYNTHETIC_SOURCE) throw new Error(`project "${o.name}" is not a simulated project, so --fresh will not delete it.`);
+    if (loadState(dir)?.assets[0]?.path !== SYNTHETIC_SOURCE) throw new Error(`project "${o.name}" is not a simulated project, so --fresh will not delete it.`);
     rmSync(dir, { recursive: true });
   }
 
@@ -91,7 +93,7 @@ export async function simulate(o: SimOptions): Promise<void> {
   const wait = (share: number) => sleep(span(share));
 
   const stylePack: StylePack = JSON.parse(readFileSync(fileURLToPath(new URL('../stylepacks/cinematic-founder.json', import.meta.url)), 'utf8'));
-  const s = newState(dir, SYNTHETIC_SOURCE, 'Simulated 60 s founder story about rebuilding onboarding', stylePack);
+  const s = newState(dir, [{ id: SYNTHETIC_ASSET, path: SYNTHETIC_SOURCE, duration: media.duration, hasAudio: true }], 'Simulated 60 s founder story about rebuilding onboarding', stylePack);
 
   const tools: RenderTools = {
     async render(st, kind, onProgress) {
@@ -104,7 +106,6 @@ export async function simulate(o: SimOptions): Promise<void> {
     },
     async sampleFrames() { return []; },
     async loudness() { return { lufs: -14, truePeak: -1.5 }; },
-    async duration() { return media.duration; },
   };
 
   const real = defaultAgents(tools);

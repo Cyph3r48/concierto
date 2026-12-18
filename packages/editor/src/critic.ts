@@ -40,7 +40,7 @@ export function makeCritic(tools: RenderTools): Agent {
       const edl = s.edls.find((e) => e.version === render.edlVersion) ?? s.edls.at(-1)!;
       const [frames, loud] = await Promise.all([tools.sampleFrames(render, FRAMES), tools.loudness(render)]);
       const dur = tlDuration(edl);
-      const transcript = utterances(cutWords(edl, s.media!.words)).map((u) => `[${fmt(u.start)}-${fmt(u.end)}] ${u.text}`).join('\n');
+      const transcript = utterances(cutWords(edl, s.media!.reel, s.media!.words)).map((u) => `[${fmt(u.start)}-${fmt(u.end)}] ${u.text}`).join('\n');
       const pack = s.stylePack;
       const ans = await llm({
         model: 'claude-opus-5-5',

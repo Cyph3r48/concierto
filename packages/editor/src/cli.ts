@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { assetFromFile } from './archivist.ts';
 import { defaultAgents, direct } from './director.ts';
 import { liveLLM } from './llm.ts';
 import { liveRender } from './render.ts';
@@ -68,7 +69,7 @@ async function main(argv: string[]) {
     if (!arg || !values.brief || !values.pack) throw new Error('usage: run <video> --brief "<text>" --pack <pack.json> [--name <project>]');
     const name = values.name ?? basename(arg, extname(arg));
     const dir = resolve('project', name);
-    const s = loadState(dir) ?? newState(dir, resolve(arg), values.brief, JSON.parse(readFileSync(values.pack, 'utf8')));
+    const s = loadState(dir) ?? newState(dir, [await assetFromFile('a1', resolve(arg))], values.brief, JSON.parse(readFileSync(values.pack, 'utf8')));
     await direct(s, { llm: liveLLM(), agents: defaultAgents(), render: liveRender });
     console.log(`\nDone. See: node src/cli.ts report ${name}`);
     return;

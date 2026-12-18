@@ -1,5 +1,6 @@
 // Turns what an agent's patch changed into scene events. Pure: the director decides when to emit them.
 // Time mapping stays in timeline.ts.
+import { reelClips } from './reel.ts';
 import { fmt, mapCues, tlDuration } from './timeline.ts';
 import type { Actor, AgentName, EDL, Patch, ProjectState, SceneEventBody, Span } from './types.ts';
 
@@ -30,7 +31,7 @@ export function patchEvents(agent: AgentName, before: ProjectState, patch: Patch
   }
 
   for (const edl of (patch.edls ?? before.edls).slice(before.edls.length)) {
-    out.push({ kind: 'edl', version: edl.version, clips: edl.clips.map(({ id, srcIn, srcOut }) => ({ id, srcIn, srcOut })),
+    out.push({ kind: 'edl', version: edl.version, clips: reelClips(before.media!.reel, edl.clips),
       msg: `Cut v${edl.version} has ${edl.clips.length} clips and runs ${tlDuration(edl).toFixed(1)} s.` });
     for (const at of boundaries(edl)) {
       out.push({ kind: 'mark', agent, mark: 'cut', span: tl(at, at), msg: `${label(agent)} cuts at ${fmt(at)}.` });

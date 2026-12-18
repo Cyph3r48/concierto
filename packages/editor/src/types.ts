@@ -1,28 +1,41 @@
-// Phase 0 data model. Every agent reads ProjectState and returns a Patch; nothing else is shared.
-// All times are seconds. "src" = time in the source file, "tl" = time on the cut timeline.
+// The data model. Every agent reads ProjectState and returns a Patch; nothing else is shared.
+// All times are seconds. "src" = time in a source file, "tl" = time on the cut timeline.
+//
+// More than one source file (the multi-source shape):
+//   Asset      one footage file, named by id. ProjectState.assets lists them in reel order.
+//   asset time seconds inside one asset. Saved things use it: Clip and CaptionCue both name their asset.
+//   reel time  the assets laid end to end. MediaIndex (words, silences, scene cuts) and the agents' prompts use it,
+//              so the agents still see one "source" line. src/reel.ts is the only code that converts between them.
+// With one asset the reel is that asset and the two times are equal.
 
 export type AgentName = 'archivist' | 'storyEditor' | 'cutter' | 'captioner' | 'critic';
 export type ReworkAgent = Exclude<AgentName, 'archivist' | 'critic'>;
 
 export interface Word { text: string; start: number; end: number; filler: boolean }
 
+// One footage file. `duration` is what the importer was told; the Archivist measures the real one.
+export interface Asset { id: string; path: string; duration: number; hasAudio: boolean }
+// Where an asset sits on the reel: `offset` seconds from the start of the reel.
+export interface ReelSlot { assetId: string; offset: number; duration: number }
+
 export interface MediaIndex {
-  source: string;            // absolute path to the original
-  duration: number; fps: number; width: number; height: number;
-  words: Word[];             // src time, from ASR
-  silences: { start: number; end: number }[];
-  sceneCuts: number[];
+  reel: ReelSlot[];          // every indexed asset, in order, with the length the Archivist measured
+  duration: number;          // reel length
+  fps: number; width: number; height: number;   // of the first asset
+  words: Word[];             // reel time, from ASR
+  silences: { start: number; end: number }[];   // reel time
+  sceneCuts: number[];       // reel time
 }
 
 export interface Beat { label: string; srcIn: number; srcOut: number; why: string }
 export interface PaperEdit { hook: string; beats: Beat[] }
 
 // The EDL is the source of truth for the cut. The timeline is clips[] played in order.
-export interface Clip { id: string; srcIn: number; srcOut: number }
+export interface Clip { id: string; assetId: string; srcIn: number; srcOut: number }   // srcIn/srcOut: asset time
 export interface EDL { version: number; clips: Clip[]; author: AgentName; reason: string }
 
 // Captions live in src time so they survive re-cuts; render maps them to tl via the EDL.
-export interface CaptionCue { srcStart: number; srcEnd: number; text: string; emphasis: string[] }
+export interface CaptionCue { assetId: string; srcStart: number; srcEnd: number; text: string; emphasis: string[] }   // asset time
 
 export interface RubricLine { id: string; text: string; owner: ReworkAgent }
 export interface StylePack {
@@ -48,6 +61,8 @@ export interface Render { id: string; kind: 'proxy' | 'final'; edlVersion: numbe
 // Spans before the first `edl` event are in src time. After it, a 'tl' span refers to the latest `edl` event.
 export type Phase = 'ingest' | 'story' | 'cut' | 'captions' | 'critique' | 'rework' | 'final' | 'done';
 export type Actor = AgentName | 'director';
+// A clip as the stream shows it: reel-time edges and no asset, so the Control Room reads one source line.
+export type SceneClip = Omit<Clip, 'assetId'>;
 export interface Span { time: 'src' | 'tl'; range: [number, number] }
 
 export type SceneEvent = { t: string; msg: string } & (
@@ -57,7 +72,7 @@ export type SceneEvent = { t: string; msg: string } & (
   | { kind: 'agent.focus'; agent: Actor; span: Span }
   | { kind: 'handoff'; from: Actor; to: AgentName; task: string }
   | { kind: 'mark'; agent: AgentName; mark: 'beat' | 'cut' | 'caption'; span: Span; label?: string }
-  | { kind: 'edl'; version: number; clips: Clip[] }
+  | { kind: 'edl'; version: number; clips: SceneClip[] }
   | { kind: 'ticket'; ticket: Ticket }
   | { kind: 'render'; render: 'proxy' | 'final'; progress: number }                          // 0..1
   | { kind: 'note'; agent: Actor | 'render' }
@@ -72,12 +87,12 @@ export const SCENE_KINDS: Record<SceneKind, true> = {
 export type SceneEventBody = SceneEvent extends infer E ? (E extends unknown ? Omit<E, 't'> : never) : never;
 
 export interface ProjectState {
-  dir: string; source: string; brief: string; stylePack: StylePack;
+  dir: string; assets: Asset[]; brief: string; stylePack: StylePack;
   media?: MediaIndex; paperEdit?: PaperEdit; edls: EDL[]; captions?: CaptionCue[];
   renders: Render[]; reviews: Review[]; tickets: Ticket[];
 }
 
-export type Patch = Partial<Omit<ProjectState, 'dir' | 'source' | 'brief' | 'stylePack'>>;
+export type Patch = Partial<Omit<ProjectState, 'dir' | 'assets' | 'brief' | 'stylePack'>>;
 
 // The one LLM seam. Live = Anthropic SDK with a forced tool call; tests = scripted fake.
 export interface LLMRequest {

@@ -1,5 +1,7 @@
-// Pure time mapping between source time and cut-timeline time, plus caption cue mapping and ASS output.
-// Nothing else in the codebase converts between the two time bases.
+// Pure time mapping between asset time and cut-timeline time, plus caption cue mapping and ASS output.
+// Nothing else converts between those two bases. Reel time (src/reel.ts) is the third axis, for the agents' prompts.
+import { fromReel, toReel } from './reel.ts';
+import type { Reel } from './reel.ts';
 import type { CaptionCue, EDL, RubricLine, StylePack, Ticket, Word } from './types.ts';
 
 const MIN_CUE = 0.05;
@@ -12,28 +14,28 @@ function offsets(edl: EDL): number[] {
   return edl.clips.map((c) => { const o = at; at += c.srcOut - c.srcIn; return o; });
 }
 
-export function tlDuration(edl: EDL): number {
+export function tlDuration(edl: { clips: { srcIn: number; srcOut: number }[] }): number {
   return edl.clips.reduce((n, c) => n + (c.srcOut - c.srcIn), 0);
 }
 
-// Source time to timeline time. undefined when t falls in a part of the source that was cut.
-export function srcToTl(edl: EDL, t: number): number | undefined {
+// Asset time to timeline time. undefined when t falls in a part of the asset that was cut.
+export function srcToTl(edl: EDL, assetId: string, t: number): number | undefined {
   const offs = offsets(edl);
   const last = edl.clips.length - 1;
   for (let i = 0; i <= last; i++) {
     const c = edl.clips[i];
-    if (t >= c.srcIn && (t < c.srcOut || (i === last && t === c.srcOut))) return offs[i] + (t - c.srcIn);
+    if (c.assetId === assetId && t >= c.srcIn && (t < c.srcOut || (i === last && t === c.srcOut))) return offs[i] + (t - c.srcIn);
   }
   return undefined;
 }
 
-export function tlToSrc(edl: EDL, t: number): number | undefined {
+export function tlToSrc(edl: EDL, t: number): { assetId: string; t: number } | undefined {
   const offs = offsets(edl);
   const last = edl.clips.length - 1;
   for (let i = 0; i <= last; i++) {
     const c = edl.clips[i];
     const len = c.srcOut - c.srcIn;
-    if (t >= offs[i] && (t < offs[i] + len || (i === last && t === offs[i] + len))) return c.srcIn + (t - offs[i]);
+    if (t >= offs[i] && (t < offs[i] + len || (i === last && t === offs[i] + len))) return { assetId: c.assetId, t: c.srcIn + (t - offs[i]) };
   }
   return undefined;
 }
@@ -45,6 +47,7 @@ export function mapCues(edl: EDL, cues: CaptionCue[]): TlCue[] {
   for (const q of cues) {
     let best: { i: number; a: number; b: number } | undefined;
     edl.clips.forEach((c, i) => {
+      if (c.assetId !== q.assetId) return;
       const a = Math.max(q.srcStart, c.srcIn);
       const b = Math.min(q.srcEnd, c.srcOut);
       if (b - a >= MIN_CUE && (!best || b - a > best.b - best.a)) best = { i, a, b };
@@ -61,12 +64,13 @@ export function mapCues(edl: EDL, cues: CaptionCue[]): TlCue[] {
   return out.sort((x, y) => x.start - y.start);
 }
 
-// Words that fall inside the cut, in timeline time.
-export function cutWords(edl: EDL, words: Word[]): TlWord[] {
+// Words (reel time) that fall inside the cut, in timeline time.
+export function cutWords(edl: EDL, reel: Reel, words: Word[]): TlWord[] {
   const out: TlWord[] = [];
   for (const w of words) {
     const mid = (w.start + w.end) / 2;
-    const m = srcToTl(edl, mid);
+    const at = fromReel(reel, mid);
+    const m = at && srcToTl(edl, at.assetId, at.t);
     if (m === undefined) continue;
     out.push({ text: w.text, start: m - (mid - w.start), end: m + (w.end - mid) });
   }
@@ -79,11 +83,11 @@ export function fmt(t: number): string {
   return `${String(m).padStart(2, '0')}:${s.toFixed(1).padStart(4, '0')}`;
 }
 
-export function describeTickets(edl: EDL | undefined, rubric: RubricLine[], tickets: Ticket[]): string {
+export function describeTickets(edl: EDL | undefined, rubric: RubricLine[], tickets: Ticket[], reel: Reel): string {
   return tickets.map((t) => {
     const line = rubric.find((r) => r.id === t.rubricRef);
     const src = edl ? [tlToSrc(edl, t.tl[0]), tlToSrc(edl, t.tl[1])] : [];
-    const where = src[0] !== undefined && src[1] !== undefined ? ` (source ${src[0].toFixed(2)}s-${src[1].toFixed(2)}s)` : '';
+    const where = src[0] && src[1] ? ` (source ${toReel(reel, src[0].assetId, src[0].t).toFixed(2)}s-${toReel(reel, src[1].assetId, src[1].t).toFixed(2)}s)` : '';
     return `- [${t.rubricRef}] "${line?.text ?? '?'}" at timeline ${fmt(t.tl[0])}-${fmt(t.tl[1])}${where}, attempt ${t.round + 1}: ${t.note}`;
   }).join('\n');
 }

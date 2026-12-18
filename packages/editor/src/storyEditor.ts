@@ -47,7 +47,7 @@ export const storyEditor: Agent = {
   async run(s, llm, tickets) {
     const media = s.media!;
     const transcript = utterances(media.words).map((u) => `[${u.start.toFixed(2)}-${u.end.toFixed(2)}] ${u.text}`).join('\n');
-    const rework = tickets.length ? `\n\nRework tickets you must address:\n${describeTickets(s.edls.at(-1), s.stylePack.rubric, tickets)}\n\nPrevious paper edit:\n${JSON.stringify(s.paperEdit)}` : '';
+    const rework = tickets.length ? `\n\nRework tickets you must address:\n${describeTickets(s.edls.at(-1), s.stylePack.rubric, tickets, media.reel)}\n\nPrevious paper edit:\n${JSON.stringify(s.paperEdit)}` : '';
     const raw = await llm({
       model: 'claude-opus-5-5',
       system: 'You are the Story Editor of a video studio. You find the narrative in a talking-head recording: the hook, the beats, the best takes. You output a paper edit: ordered beats, each a source-time range. Cut tangents, repeated takes and filler. Beat edges should fall on sentence boundaries.',

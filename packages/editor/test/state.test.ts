@@ -7,7 +7,7 @@ const edl = (version: number): EDL => ({ version, clips: [], author: 'cutter', r
 const pack = {} as StylePack;
 
 test('EDL history is append-only', () => {
-  const s = newState('/tmp/x', 'v.mp4', 'b', pack);
+  const s = newState('/tmp/x', [{ id: 'a1', path: 'v.mp4', duration: 1, hasAudio: true }], 'b', pack);
   applyPatch(s, { edls: [edl(1)] });
   applyPatch(s, { edls: [...s.edls, edl(2)] });
   assert.equal(s.edls.length, 2);

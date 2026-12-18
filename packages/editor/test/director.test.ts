@@ -19,11 +19,10 @@ function harness(opts: { failFirstCritique?: boolean } = {}) {
     async render(s, kind, onProgress) { calls[kind]++; [0.2, 0.4, 0.6, 0.8, 0.99].forEach((p) => onProgress?.(p)); return { id: `r${s.renders.length + 1}`, kind, edlVersion: s.edls.at(-1)!.version, path: `/fake/${kind}.mp4` }; },
     async sampleFrames() { return []; },
     async loudness() { return { lufs: -16, truePeak: -1.5 }; },
-    async duration() { return 20; },
   };
   const real = defaultAgents(render);
   const agents: Registry = {
-    archivist: count('archivist', { run: async () => ({ media: syntheticMedia('/fake/src.mp4') }) }),
+    archivist: count('archivist', { run: async () => ({ media: syntheticMedia() }) }),
     storyEditor: count('storyEditor', real.storyEditor),
     cutter: count('cutter', real.cutter),
     captioner: count('captioner', real.captioner),
@@ -103,7 +102,7 @@ test('scene events: invariants of the scripted run', async () => {
   // Every tl span lies inside the latest EDL; spans are in src time until the first EDL exists.
   let length: number | undefined;
   for (const e of ev) {
-    if (e.kind === 'edl') length = tlDuration({ version: e.version, clips: e.clips, author: 'cutter', reason: '' });
+    if (e.kind === 'edl') length = tlDuration(e);
     const span = e.kind === 'mark' || e.kind === 'agent.focus' ? e.span : undefined;
     if (!span) continue;
     if (span.time === 'tl') {

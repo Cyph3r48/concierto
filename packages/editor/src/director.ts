@@ -96,7 +96,7 @@ export async function direct(s: ProjectState, deps: Deps): Promise<ProjectState>
     emit(s, { kind: 'phase', phase: p, msg: `Phase: ${p}.` });
   };
 
-  emit(s, { kind: 'job.start', plan: PLAN, duration: s.media?.duration ?? await deps.render.duration(s.source), msg: 'The job starts.' });
+  emit(s, { kind: 'job.start', plan: PLAN, duration: s.media?.duration ?? s.assets.reduce((n, a) => n + a.duration, 0), msg: 'The job starts.' });
   emit(s, { kind: 'agent.state', agent: 'director', state: 'working', msg: 'Director is running the job.' });
 
   const PHASE_OF = { archivist: 'ingest', storyEditor: 'story', cutter: 'cut', captioner: 'captions' } as const;

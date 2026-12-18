@@ -1,15 +1,15 @@
 // Project state on disk, the patch merge, the event log, and the ticket state machine.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AgentName, Patch, ProjectState, SceneEvent, SceneEventBody, StylePack, Ticket } from './types.ts';
+import type { AgentName, Asset, Patch, ProjectState, SceneEvent, SceneEventBody, StylePack, Ticket } from './types.ts';
 
 export const MAX_ROUNDS = 3;
 export const MAX_PASSES = 4;
 
 const statePath = (dir: string) => join(dir, 'state.json');
 
-export function newState(dir: string, source: string, brief: string, stylePack: StylePack): ProjectState {
-  return { dir, source, brief, stylePack, edls: [], renders: [], reviews: [], tickets: [] };
+export function newState(dir: string, assets: Asset[], brief: string, stylePack: StylePack): ProjectState {
+  return { dir, assets, brief, stylePack, edls: [], renders: [], reviews: [], tickets: [] };
 }
 
 export function loadState(dir: string): ProjectState | undefined {

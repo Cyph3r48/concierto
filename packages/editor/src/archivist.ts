@@ -1,8 +1,9 @@
 // Deterministic ingest: ffprobe metadata, ASR words, silences, scene cuts, filler flags. No LLM.
 import { fileURLToPath } from 'node:url';
 import { run } from './proc.ts';
+import { buildReel, reelDuration } from './reel.ts';
 import { log } from './state.ts';
-import type { Agent, MediaIndex, Word } from './types.ts';
+import type { Agent, Asset, MediaIndex, Word } from './types.ts';
 
 const FILLERS = new Set(['um', 'umm', 'uh', 'uhh', 'er', 'erm', 'ah', 'hmm', 'like']);
 const FILLER_PAIRS = [['you', 'know'], ['i', 'mean'], ['sort', 'of'], ['kind', 'of']];
@@ -50,14 +51,44 @@ export async function transcribe(source: string): Promise<Word[]> {
   return flagFillers(JSON.parse(stdout));
 }
 
+// Describe one local file as an asset (the standalone CLI path; a bundle declares its assets itself).
+export async function assetFromFile(id: string, path: string): Promise<Asset> {
+  const { duration } = await probe(path);
+  const { stdout } = await run('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', path]);
+  return { id, path, duration, hasAudio: stdout.trim() !== '' };
+}
+
+// The calls that look at a file. Tests swap them; the live ones are the functions above.
+export interface Indexers {
+  probe: typeof probe; detectSilences: typeof detectSilences; detectScenes: typeof detectScenes; transcribe: typeof transcribe;
+}
+const live: Indexers = { probe, detectSilences, detectScenes, transcribe };
+
+// Index every asset, then shift each asset's words, silences and scene cuts onto the reel.
+export async function indexAssets(assets: Asset[], tools: Indexers = live): Promise<MediaIndex> {
+  if (!assets.length) throw new Error('nothing to index: the project has no assets');
+  const metas = await Promise.all(assets.map((a) => tools.probe(a.path)));
+  const reel = buildReel(assets.map((a, i) => ({ assetId: a.id, duration: metas[i].duration })));
+  const words: Word[] = [];
+  const silences: MediaIndex['silences'] = [];
+  const sceneCuts: number[] = [];
+  for (const [i, a] of assets.entries()) {
+    const at = reel[i].offset;
+    // An asset with no audio stream has no silences and nothing to transcribe; asking ffmpeg for them would fail.
+    const [sil, cuts, w] = await Promise.all([a.hasAudio ? tools.detectSilences(a.path) : [], tools.detectScenes(a.path), a.hasAudio ? tools.transcribe(a.path) : []]);
+    words.push(...w.map((x) => ({ ...x, start: x.start + at, end: x.end + at })));
+    silences.push(...sil.map((x) => ({ start: x.start + at, end: x.end + at })));
+    sceneCuts.push(...cuts.map((t) => t + at));
+  }
+  const { fps, width, height } = metas[0];
+  return { reel, duration: reelDuration(reel), fps, width, height, words, silences, sceneCuts };
+}
+
 export const archivist: Agent = {
   async run(s) {
-    const [meta, silences, sceneCuts, words] = await Promise.all([
-      probe(s.source), detectSilences(s.source), detectScenes(s.source), transcribe(s.source),
-    ]);
-    const media: MediaIndex = { source: s.source, ...meta, words, silences, sceneCuts };
-    const dead = silences.reduce((n, x) => n + x.end - x.start, 0);
-    log(s, 'archivist', `Indexed ${meta.duration.toFixed(0)} s of video: ${words.length} words (${words.filter((w) => w.filler).length} filler), ${silences.length} silences totalling ${dead.toFixed(0)} s, ${sceneCuts.length} scene cuts.`);
+    const media = await indexAssets(s.assets);
+    const dead = media.silences.reduce((n, x) => n + x.end - x.start, 0);
+    log(s, 'archivist', `Indexed ${media.duration.toFixed(0)} s of video in ${s.assets.length} asset${s.assets.length === 1 ? '' : 's'}: ${media.words.length} words (${media.words.filter((w) => w.filler).length} filler), ${media.silences.length} silences totalling ${dead.toFixed(0)} s, ${media.sceneCuts.length} scene cuts.`);
     return { media };
   },
 };

@@ -1,5 +1,7 @@
 // Captioner: words inside the cut -> caption cues in source time. The LLM groups and picks emphasis,
 // code enforces maxWords and never lets a cue span a cut.
+import { fromReel, toReel } from './reel.ts';
+import type { Reel } from './reel.ts';
 import { describeTickets, srcToTl } from './timeline.ts';
 import { log } from './state.ts';
 import type { Agent, CaptionCue, EDL, Word } from './types.ts';
@@ -21,14 +23,18 @@ const schema = {
   },
 };
 
-interface CutWord extends Word { clip: number }
+// start/end are asset time: the words come in on the reel and leave in the asset they were spoken in.
+interface CutWord extends Word { clip: number; assetId: string }
 
-export function wordsInCut(edl: EDL, words: Word[]): CutWord[] {
+export function wordsInCut(edl: EDL, reel: Reel, words: Word[]): CutWord[] {
   const out: CutWord[] = [];
   for (const w of words) {
-    const mid = (w.start + w.end) / 2;
-    const clip = edl.clips.findIndex((c) => mid >= c.srcIn && mid < c.srcOut);
-    if (clip >= 0 && srcToTl(edl, mid) !== undefined) out.push({ ...w, clip });
+    const at = fromReel(reel, (w.start + w.end) / 2);
+    if (!at) continue;
+    const clip = edl.clips.findIndex((c) => c.assetId === at.assetId && at.t >= c.srcIn && at.t < c.srcOut);
+    if (clip < 0 || srcToTl(edl, at.assetId, at.t) === undefined) continue;
+    const offset = toReel(reel, at.assetId, 0);
+    out.push({ ...w, start: w.start - offset, end: w.end - offset, clip, assetId: at.assetId });
   }
   return out;
 }
@@ -55,7 +61,7 @@ export function buildCues(words: CutWord[], model: { from: number; to: number; e
       if (!last) continue;
       const slice = words.slice(start, i + 1);
       cues.push({
-        srcStart: slice[0].start, srcEnd: slice.at(-1)!.end,
+        assetId: slice[0].assetId, srcStart: slice[0].start, srcEnd: slice.at(-1)!.end,
         text: slice.map((w) => w.text).join(' '),
         emphasis: slice.filter((_, k) => emph.has(start + k)).map((w) => w.text.replace(/[^\p{L}\p{N}']/gu, '')).filter(Boolean),
       });
@@ -69,11 +75,11 @@ export const captioner: Agent = {
   async run(s, llm, tickets) {
     const edl = s.edls.at(-1)!;
     const maxWords = s.stylePack.captions.maxWords;
-    const words = wordsInCut(edl, s.media!.words);
+    const words = wordsInCut(edl, s.media!.reel, s.media!.words);
     const raw = await llm({
       model: 'claude-haiku-5-5',
       system: 'You are the Captioner of a video studio. Group the numbered words into short on-screen caption cues in reading order, and pick the few words that carry the meaning to stress.',
-      prompt: `Each cue holds at most ${maxWords} words and ends at a natural phrase break. Stress at most 1-2 words per cue. Banned style: ${s.stylePack.banned.join('; ')}.\n\nWords:\n${words.map((w, i) => `${i}:${w.text}`).join(' ')}${tickets.length ? `\n\nRework tickets you must address:\n${describeTickets(edl, s.stylePack.rubric, tickets)}` : ''}`,
+      prompt: `Each cue holds at most ${maxWords} words and ends at a natural phrase break. Stress at most 1-2 words per cue. Banned style: ${s.stylePack.banned.join('; ')}.\n\nWords:\n${words.map((w, i) => `${i}:${w.text}`).join(' ')}${tickets.length ? `\n\nRework tickets you must address:\n${describeTickets(edl, s.stylePack.rubric, tickets, s.media!.reel)}` : ''}`,
       schema,
     }) as { cues: { from: number; to: number; emphasis: number[] }[] };
     const captions = buildCues(words, raw.cues, maxWords);
