@@ -5,11 +5,7 @@
 import { buildCsp, DEFAULT_CSP_DIRECTIVES, serveStatic as serveLocalStatic } from "../../../lib/local-app/static.ts";
 
 /** Everything the SPA shows comes from this origin: no remote images, media or scripts. */
-export const CSP = buildCsp({
-  ...DEFAULT_CSP_DIRECTIVES,
-  "style-src": "'self' 'unsafe-inline'",
-  "font-src": "'self'",
-});
+export const CSP = buildCsp(DEFAULT_CSP_DIRECTIVES);
 
 const NOT_BUILT = {
   appName: "AI UGC Studio",
