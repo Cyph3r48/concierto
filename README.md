@@ -145,6 +145,7 @@ The Studio's UI can call `POST /api/projects/:key/export-bundle` for the same th
 machinas-ugc-studio/
 ├── apps/studio/            # React 19 + Vite visual Studio UI
 ├── packages/bundle/        # ugc-bundle/1: types, writer, importer (no dependencies)
+├── packages/editor/        # Maestro's editor core: agents, EDL, render; edits a bundle offline (see its README)
 ├── src/                    # Bun + SQLite + FFmpeg backend & CLI
 ├── skills/
 │   ├── ugc-teardown/       # Gemini vision + audio ad teardowns

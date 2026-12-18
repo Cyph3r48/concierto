@@ -4,7 +4,8 @@ This file records what Concierto may connect to, what was removed from the upstr
 code, how the dependencies were reviewed, and the judgment calls made along the way.
 It describes branch `security-baseline`, built on upstream commit `833432c`
 (tag `baseline-audited`), and branch `bundle-v1` on top of it, which adds the project bundle
-(section 10) and closes the gaps step 1 left (sections 4, 8 and 9). Upstream's MIT `LICENSE`
+(section 10) and closes the gaps step 1 left (sections 4, 8 and 9). Branch `maestro-core` adds the editor core
+(`packages/editor`, sections 5, 7, 8, 9 and 12). Upstream's MIT `LICENSE`
 is unchanged.
 
 Every claim is marked **measured** (a command or test produced it), **inferred** (reasoned
@@ -199,6 +200,7 @@ bun run audit:scripts                              # install-time scripts, for r
 | `no-bypass.test.ts` | The removed paths stay removed |
 | `montage/*.test.ts` | Engine environment; caption cue export; bundle export (round trip, no secrets in the manifest, revisions, refusals, the API route) |
 | `packages/bundle/test/*.test.ts` | The importer against hostile bundles, and write, validate, reconstruct |
+| `packages/editor/test/*.test.ts` | The editor core: worker environment, import and export of bundles, caption mapping, the job runner (planted key reaches no file, malformed model answer saves nothing, a refused result means no `job.done`), the SceneEvent stream check, no network code in the sources |
 | `research/import-manifest.test.ts` | `local_file` containment (`..`, absolute, backslash, symlink, directory) |
 | `research/import-api.test.ts` | The UI's import route: refused files leave nothing behind, a real clip becomes playable, origin check |
 | `project-edits.test.ts` | Script revisions, variants, a project from before revisions, the Script step's save over HTTP |
@@ -245,6 +247,15 @@ order, clip start and length, audio alignment, caption timing and text, canvas, 
 also refuses a copy whose asset path is `../../../etc/passwd`, and checks the saved script is
 revision `r1`. All of that runs inside the same no-network namespace.
 
+After that the run executes the editor (`bun packages/editor/src/cli.ts edit <bundle> --simulate`),
+which imports that bundle, cuts it with the scripted model (no key) and writes a result bundle.
+The script then validates the result with the importer, compares its trims and audio alignment
+with the editor's final EDL in `state.json`, recomputes the caption timing itself from source time
+and the EDL, measures the render independently (1080x1920 H.264/AAC, -14 LUFS +/- 1), checks that
+the manifest holds no host path, URL or key, and checks `events.ndjson` (starts `job.start`, ends
+`job.done`, known kinds, handoffs before work, spans inside the cut, render progress). All of it
+runs in the same no-network namespace.
+
 What that proves: if any step had tried to reach a host, it would have failed with no route
 or no DNS and the run would have failed. The script prints the interface list from
 `/proc/net/dev` (only `lo` inside) and, as a negative control, makes one outbound request that
@@ -254,6 +265,10 @@ never reaches out when a network exists; for that, section 1 and the tests apply
 The run (**measured**, this machine): 1080x1920 H.264/AAC MP4, 6.87 s, integrated loudness
 -14.0 LUFS by an independent `ebur128` measurement (target -14 +/- 1), true peak -9.2 dBFS,
 6 caption cues exported to `final/captions.srt` and `final/captions.json`.
+
+The editor's result in the same run (**measured**): revision 2, `producedBy: "editor"`, 1080x1920,
+-13.9 LUFS, true peak -9.2 dBFS, 3 clips with their audio, 7 caption cues, 139 scene events, and
+the importer reports no errors on it. This used the scripted model, not a live one.
 
 ## 8. Decisions
 
@@ -300,12 +315,21 @@ Where the specification was ambiguous or could not be met, the safer reading was
 16. **Export needs a current Montage, not an approved one.** It refuses a missing or stale Montage
     (`edit.built_from` differs from the project) but does not require `final.approved`, since
     sending a cut to the editor is how an operator would improve it.
-17. **No workspace wiring.** `packages/bundle` has its own `package.json` but the root has no
-    `workspaces` entry, so `bun.lock` and `--frozen-lockfile` installs are unchanged. The Studio
-    imports it by relative path. Add the workspace when a second package needs it.
+17. **Workspace wiring** (was: none). The editor is the second package, so the root now has
+    `workspaces: ["packages/*"]`. `packages/bundle` is still imported by relative path and has no
+    dependencies. The `bun.lock` change is the two workspace entries plus the SDK tree (section 5).
 18. **The architecture PNG was re-rendered offline.** Its source loads Google Fonts; with the
     network blocked Chromium used its fallback fonts, so the picture differs in type from the
     original. The tunnel card is gone from both the HTML and the PNG.
+
+19. **The editor runs under Bun without the Node fallback.** Its tests run as they are under
+    `bun test`. The SDK is loaded only when a live model call is made.
+20. **The editor's render and probe workers get a minimal environment** (allowlist: `PATH`, `HOME`,
+    `LANG`, `TMPDIR`, caches) with offline flags forced, rather than the parent's environment.
+    Whisper needs its model cached beforehand. No ffmpeg `-protocol_whitelist` was added (inferred
+    safe, section 12).
+21. **The editor writes a new bundle and never edits the input.** The result is a new revision in
+    its own folder; an existing result folder is reused only if it is a valid editor bundle.
 
 ## 9. Open items
 
@@ -323,7 +347,14 @@ Where the specification was ambiguous or could not be met, the safer reading was
 - **Unverified:** the 500 MB streaming cap of the import route (a test would need a 500 MB body).
 - **Bundle:** a local attacker who swaps a folder for a link inside the bundle between the walk and
   the open is not stopped (`O_NOFOLLOW` covers only the last path segment); durations are not
-  checked against the media; the bundle is not tested against the editor, which does not exist yet.
+  checked against the media; the importer's durations are declared, not measured, and the editor trusts the clip trims it
+  is given only as far as the importer checked them (inside the declared asset length).
+- **Editor, unverified:** the live model path (needs a key and a network; only the scripted model
+  ran), real ASR through a bundle (the real-ASR test runs only when `uv` and a cached model exist),
+  loudness on audio longer or more dynamic than the fixtures (single-pass `loudnorm`), and a
+  hostile playlist or protocol file given to ffmpeg as an asset.
+- **Editor, not carried:** ducking, converted voice, extra video tracks, the 12 ms edge fades,
+  emphasis in cues (listed in `unsupported` on every result).
 - **Bundle:** word-level caption timing and loudness/ducking gains are not carried (listed in
   `unsupported` on every export); the editor re-derives them.
 
@@ -371,3 +402,32 @@ and uses `ffprobe` only for music and converted-voice length.
 | `importManifest` path containment | Closed, tested |
 | Tunnel in the architecture diagram | Closed (decision 18) |
 | Migration verified against a copy of existing data | Done: `db-migration.test.ts` |
+
+## 12. Editor (`packages/editor`)
+
+The editor core runs on the same machine as the Studio and reads one thing from it, a bundle
+folder. It is not wired into the Studio's jobs or UI yet. Rules and where each is tested:
+
+1. **No network from workers.** ffmpeg, ffprobe and the ASR script run through `run()` with the
+   `workerEnv()` allowlist: no keys, no proxy variables, `HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE`
+   and `UV_OFFLINE` set. They read local files only. (`proc.test.ts`; the offline e2e runs the
+   whole job with no route out.)
+2. **The editor downloads nothing.** No `fetch`, socket, downloader or `node:https` in its
+   sources; the one server (`serve.ts`) is a read-only event stream bound to loopback. The SDK is
+   imported lazily, only by the live model call. (`network.test.ts`.)
+3. **Model input is untrusted.** Transcripts and captions are text the model reads. The model has
+   forced tools only, with no file, shell or network tool, so text in a transcript cannot make it
+   act. Every answer is checked against its tool's schema in the Director before an agent sees it;
+   a malformed answer fails the job and saves nothing. (`edit.test.ts`, `agents.test.ts`.)
+4. **Provider keys stay out of bundles.** The environment is read by `proc.ts` and `llm.ts` only;
+   the import and export code never names a key. A test plants a key, runs a full job and checks
+   every byte of the job folder and the result bundle. (`edit.test.ts`, `network.test.ts`; the
+   offline check also checks the result manifest.)
+5. **Output is validated before it counts.** `exportResult` writes through `writeBundle`, runs the
+   importer again on the files, and the job emits `job.done` only afterwards. (`edit.test.ts`,
+   `export.test.ts`.)
+6. **A bundle's own paths are the importer's job.** The editor imports with `validateBundle` and
+   reads media only through the paths it returned; a bundle that fails (hostile paths, links,
+   caps) starts no job and writes nothing. (`edit.test.ts`, section 10.)
+
+The scripted model is deterministic and offline. The live model path was not exercised here.
