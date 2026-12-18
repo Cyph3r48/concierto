@@ -1,0 +1,12 @@
+.git
+.env
+.env.*
+!.env.example
+node_modules
+apps/studio/node_modules
+apps/studio/dist
+data
+projects
+library
+outputs
+*.log

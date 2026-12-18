@@ -8,6 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 COPY . .
+# `setup` installs from the lockfiles with lifecycle scripts off (see SECURITY.md).
 RUN bun run setup
 
 ENV STUDIO_PORT=7777
