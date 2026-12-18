@@ -53,7 +53,12 @@ export interface RubricLine { id: string; text: string; owner: ReworkAgent }
 export interface StylePack {
   name: string; version: string;
   pacing: { maxPause: number; targetLength: [number, number]; hookMax: number };
-  captions: { font: string; size: number; color: string; emphasisColor: string; maxWords: number; position: 'bottom' | 'center' };
+  captions: {
+    font: string; size: number; color: string; emphasisColor: string; maxWords: number; position: 'bottom' | 'center';
+    // Where text may not go, as fractions of the frame (a phone's own UI sits there). `bottom` sets the bottom margin
+    // and `side` both side margins. Without it the margins are 10% at the bottom and 5% at each side.
+    safeArea?: { top: number; bottom: number; side: number };
+  };
   audio: { lufs: number };
   rubric: RubricLine[];
   banned: string[];

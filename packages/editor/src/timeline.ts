@@ -115,12 +115,13 @@ export function toAss(cues: TlCue[], style: StylePack['captions'], size: { width
   const k = size.height / 1080;
   const fs = Math.round(style.size * k);
   const align = style.position === 'center' ? 5 : 2;
-  const marginV = style.position === 'center' ? 0 : Math.round(size.height * 0.1);
+  const marginV = style.position === 'center' ? 0 : Math.round(size.height * (style.safeArea?.bottom ?? 0.1));
+  const marginH = Math.round(size.width * (style.safeArea?.side ?? 0.05));
   const head = [
     '[Script Info]', 'ScriptType: v4.00+', `PlayResX: ${size.width}`, `PlayResY: ${size.height}`, 'WrapStyle: 0', '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Default,${style.font},${fs},${assColor(style.color)},${assColor(style.color)},&H00000000&,&H80000000&,-1,0,0,0,100,100,0,0,1,${(2 * k).toFixed(1)},0,${align},${Math.round(size.width * 0.05)},${Math.round(size.width * 0.05)},${marginV},1`,
+    `Style: Default,${style.font},${fs},${assColor(style.color)},${assColor(style.color)},&H00000000&,&H80000000&,-1,0,0,0,100,100,0,0,1,${(2 * k).toFixed(1)},0,${align},${marginH},${marginH},${marginV},1`,
     '', '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
   ];
   const emph = assColor(style.emphasisColor);
