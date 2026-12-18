@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildCues, wordsInCut } from '../src/captioner.ts';
 import { cutter, tighten, validate } from '../src/cutter.ts';
-import { checkShape } from '../src/llm.ts';
+import { checkShape } from '../src/schema.ts';
 import { buildReel, fromReel, reelClips, splitRange, toReel } from '../src/reel.ts';
 import { postProcess } from '../src/storyEditor.ts';
 import { syntheticMedia, baseState, tmp } from './helpers.ts';

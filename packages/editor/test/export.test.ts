@@ -1,0 +1,34 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { reconstruct } from '../../bundle/src/index.ts';
+import { assetFromFile, detectScenes, detectSilences, indexAssets, probe } from '../src/archivist.ts';
+import { exportResult } from '../src/export.ts';
+import { probeDuration } from '../src/proc.ts';
+import { liveRender } from '../src/render.ts';
+import { baseState, shortClip, tmp } from './helpers.ts';
+
+test('a project that did not come from a bundle exports revision 1 with the first asset\'s frame, and a silent asset adds no voice item', { timeout: 120_000 }, async () => {
+  const dir = tmp();
+  const x = await assetFromFile('x', await shortClip(dir, 'x.mp4', { seconds: 3, size: '640x360' }));
+  const y = await assetFromFile('y', await shortClip(dir, 'y.mp4', { seconds: 3, size: '320x180', audio: false }));
+  const s = baseState(dir, x.path);
+  s.assets = [x, y];
+  s.media = await indexAssets(s.assets, { probe, detectSilences, detectScenes, transcribe: async () => [] });
+  s.edls = [{ version: 1, author: 'cutter', reason: 't', clips: [{ id: 'c1', assetId: 'x', srcIn: 0.5, srcOut: 1.5 }, { id: 'c2', assetId: 'y', srcIn: 0, srcOut: 1 }] }];
+  s.captions = [{ assetId: 'x', srcStart: 0.6, srcEnd: 1.2, text: 'hello there', emphasis: ['there'] }];
+  const final = await liveRender.render(s, 'final');
+  s.renders.push(final);
+  const out = exportResult(s, join(dir, 'out', 'bundle'), { duration: await probeDuration(final.path), lufs: (await liveRender.loudness(final)).lufs });
+  assert.ok(out.ok, out.ok ? '' : out.errors.join('; '));
+  const b = out.bundle;
+  assert.deepEqual([b.producedBy, b.revision, b.projectId], ['editor', 1, 'project']);
+  assert.deepEqual([b.canvas, b.frameRate], [{ width: 640, height: 360 }, { num: 25, den: 1 }]);
+  const edit = reconstruct(b, out.dir);
+  assert.deepEqual(edit.tracks.map((t) => [t.id, t.items.length]), [['video', 2], ['voice', 1]], 'y has no audio, so it adds no voice item');
+  assert.deepEqual(edit.tracks[0].items.map((i) => [i.assetId, i.at, i.srcIn, i.srcOut]), [['x', 0, 500_000, 1_500_000], ['y', 1_000_000, 0, 1_000_000]]);
+  assert.deepEqual(edit.captions.cues.map((c) => [c.text, c.start, c.end]), [['hello there', 100_000, 700_000]]);
+  assert.ok(b.unsupported.some((u) => /emphasis colours/.test(u)));
+  const again = exportResult(s, join(dir, 'out', 'bundle'), { duration: 2, lufs: -14 });
+  assert.ok(!again.ok && /exists/.test(again.errors.join()), 'a bundle is never overwritten');
+});

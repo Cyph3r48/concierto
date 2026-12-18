@@ -11,7 +11,7 @@ import { syntheticSource } from '../src/simulate.ts';
 import { tmp } from './helpers.ts';
 
 const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
-const sim = (cwd: string, ...args: string[]) => promisify(execFile)('node', [cli, 'simulate', '--speed', '1000', ...args], { cwd });
+const sim = (cwd: string, ...args: string[]) => promisify(execFile)(process.execPath, [cli, 'simulate', '--speed', '1000', ...args], { cwd });
 
 test('simulate plays a whole job quickly and writes parseable SceneEvents of every kind', async () => {
   const cwd = tmp();

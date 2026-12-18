@@ -1,31 +1,36 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 import { readFileSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { assetFromFile } from './archivist.ts';
 import { defaultAgents, direct } from './director.ts';
+import { runEditJob } from './edit.ts';
 import { liveLLM } from './llm.ts';
 import { liveRender } from './render.ts';
 import { startServer } from './serve.ts';
-import { simulate } from './simulate.ts';
-import { loadState, newState } from './state.ts';
+import { scriptedFor, simulate } from './simulate.ts';
+import { PROJECT_NAME, loadState, newState } from './state.ts';
 import { fmt, tlDuration } from './timeline.ts';
 import type { ProjectState } from './types.ts';
 
 const HELP = `atelier: Phase 0 taste-loop CLI
 
-  node src/cli.ts run <video> --brief "<text>" --pack stylepacks/<name>.json [--name <project>]
+  bun src/cli.ts run <video> --brief "<text>" --pack stylepacks/<name>.json [--name <project>]
       Run the pipeline and the Critic rework loop, then the final render.
       Re-running with the same project name resumes from the last completed step.
       Needs ANTHROPIC_API_KEY after the Archivist step. Projects live in ./project/<name>/.
-  node src/cli.ts report <project>
+  bun src/cli.ts edit <bundle-dir> --brief "<text>" --pack stylepacks/<name>.json [--name <job>] [--simulate]
+      Edit a ugc-bundle/1 folder and write the result bundle to project/<job>/result/bundle-r<N>. The importer must pass the
+      input and the result. --simulate answers with the scripted model: no API key, no network. Without it the live model
+      needs ANTHROPIC_API_KEY. Reads nothing but the bundle; downloads nothing.
+  bun src/cli.ts report <project>
       Per-round score, tickets with status, and EDL version history.
-  node src/cli.ts simulate [--name demo] [--speed 1] [--seed 1] [--minutes 8] [--fresh] [--escalate]
+  bun src/cli.ts simulate [--name demo] [--speed 1] [--seed 1] [--minutes 8] [--fresh] [--escalate]
       Play a scripted 5-minute editing job through the real director, with no API key or footage.
       Writes project/<name>/ like a real run. Refuses to touch an existing project unless --fresh,
       and --fresh only replaces projects that simulate made. --escalate adds a round that ends in
       an escalated ticket. A job takes about --minutes at speed 1; --speed divides every wait.
-  node src/cli.ts serve [--port 4317]
+  bun src/cli.ts serve [--port 4317]
       Serve project/*/events.ndjson as Server-Sent Events on 127.0.0.1: GET /events?project=<name>, GET /projects.
       Run it in a second terminal beside simulate or run.
 
@@ -53,7 +58,7 @@ async function main(argv: string[]) {
   const { values, positionals } = parseArgs({
     args: argv, allowPositionals: true,
     options: { brief: { type: 'string' }, pack: { type: 'string' }, name: { type: 'string' }, speed: { type: 'string' }, port: { type: 'string' }, seed: { type: 'string' }, minutes: { type: 'string' },
-      fresh: { type: 'boolean' }, escalate: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
+      fresh: { type: 'boolean' }, escalate: { type: 'boolean' }, simulate: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
   });
   const [cmd, arg] = positionals;
   if (values.help || !cmd) { console.log(HELP); return; }
@@ -71,7 +76,18 @@ async function main(argv: string[]) {
     const dir = resolve('project', name);
     const s = loadState(dir) ?? newState(dir, [await assetFromFile('a1', resolve(arg))], values.brief, JSON.parse(readFileSync(values.pack, 'utf8')));
     await direct(s, { llm: liveLLM(), agents: defaultAgents(), render: liveRender });
-    console.log(`\nDone. See: node src/cli.ts report ${name}`);
+    console.log(`\nDone. See: bun src/cli.ts report ${name}`);
+    return;
+  }
+  if (cmd === 'edit') {
+    if (!arg || !values.brief || !values.pack) throw new Error('usage: edit <bundle-dir> --brief "<text>" --pack <pack.json> [--name <job>] [--simulate]');
+    const name = values.name ?? basename(arg);
+    if (!PROJECT_NAME.test(name)) throw new Error(`invalid job name "${name}": use letters, digits, - and _`);
+    const r = await runEditJob({
+      bundleDir: resolve(arg), dir: resolve('project', name), brief: values.brief, stylePack: JSON.parse(readFileSync(values.pack, 'utf8')),
+      llm: values.simulate ? (s) => scriptedFor(s) : () => liveLLM(),
+    });
+    console.log(`\nResult bundle: ${r.resultDir}\nWarnings: ${r.warnings.length}. Unsupported: ${r.bundle.unsupported.length}. See: bun src/cli.ts report ${name}`);
     return;
   }
   if (cmd === 'simulate') {

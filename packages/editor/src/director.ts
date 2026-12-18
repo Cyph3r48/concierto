@@ -6,6 +6,8 @@ import { makeCritic } from './critic.ts';
 import { cutter } from './cutter.ts';
 import { liveRender } from './render.ts';
 import type { RenderTools } from './render.ts';
+import { checkShape } from './schema.ts';
+import type { Schema } from './schema.ts';
 import { patchEvents } from './scene.ts';
 import { applyPatch, emit, handOff, log, MAX_PASSES, saveState } from './state.ts';
 import { storyEditor } from './storyEditor.ts';
@@ -13,7 +15,8 @@ import { fmt } from './timeline.ts';
 import type { Agent, AgentName, LLM, Phase, Patch, ProjectState, Render, ReworkAgent, Ticket } from './types.ts';
 
 export type Registry = Record<AgentName, Agent>;
-export interface Deps { llm: LLM; agents: Registry; render: RenderTools }
+// `finish` runs after the final render and before job.done, so a job is only done once what it must hand back exists.
+export interface Deps { llm: LLM; agents: Registry; render: RenderTools; finish?: (s: ProjectState) => Promise<void> }
 
 export function defaultAgents(tools: RenderTools = liveRender): Registry {
   return { archivist, storyEditor, cutter, captioner, critic: makeCritic(tools) };
@@ -50,7 +53,8 @@ async function runAgent(s: ProjectState, deps: Deps, name: AgentName, target: Pr
   emit(s, { kind: 'agent.state', agent: name, state: 'working', msg: `${name} starts working.` });
   const llm: LLM = async (req) => {
     emit(s, { kind: 'agent.state', agent: name, state: 'thinking', msg: `${name} is thinking.` });
-    try { return await deps.llm(req); } finally { emit(s, { kind: 'agent.state', agent: name, state: 'working', msg: `${name} is working on the answer.` }); }
+    // Whatever the model said is untrusted. An answer that does not match the tool's schema never reaches the agent.
+    try { const answer = await deps.llm(req); checkShape(req.schema as Schema, answer); return answer; } finally { emit(s, { kind: 'agent.state', agent: name, state: 'working', msg: `${name} is working on the answer.` }); }
   };
   let patch: Patch;
   try { patch = await deps.agents[name].run(target, llm, tickets); } catch (e) {
@@ -154,6 +158,7 @@ export async function direct(s: ProjectState, deps: Deps): Promise<ProjectState>
     log(s, 'render', `Final render ${r.id} written to ${r.path}.`);
     saveState(s);
   }
+  await deps.finish?.(s);
   enter('done');
   emit(s, { kind: 'agent.state', agent: 'director', state: 'idle', msg: 'Director is finished.' });
   const score = s.reviews.at(-1)?.score ?? 0;

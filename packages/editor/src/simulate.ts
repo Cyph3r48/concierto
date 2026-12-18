@@ -9,7 +9,7 @@ import type { RenderTools } from './render.ts';
 import { PROJECT_NAME, loadState, log, newState } from './state.ts';
 import { utterances } from './storyEditor.ts';
 import { buildReel } from './reel.ts';
-import type { LLM, MediaIndex, PaperEdit, StylePack, Word } from './types.ts';
+import type { LLM, MediaIndex, PaperEdit, ProjectState, StylePack, Word } from './types.ts';
 
 export const SYNTHETIC_SOURCE = '/synthetic/source.mp4';
 const SYNTHETIC_ASSET = 'a1';
@@ -75,62 +75,24 @@ export function syntheticSource(seed: number, duration = SOURCE_SECONDS): Synthe
 
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
-export async function simulate(o: SimOptions): Promise<void> {
-  if (!PROJECT_NAME.test(o.name)) throw new Error(`invalid project name "${o.name}": use letters, digits, - and _`);
-  const dir = resolve(o.root ?? 'project', o.name);
-  if (existsSync(dir)) {
-    if (!o.fresh) throw new Error(`project "${o.name}" already exists. Pass --fresh to replace it, or choose another --name.`);
-    if (loadState(dir)?.assets[0]?.path !== SYNTHETIC_SOURCE) throw new Error(`project "${o.name}" is not a simulated project, so --fresh will not delete it.`);
-    rmSync(dir, { recursive: true });
-  }
+// The scripted fake model: answers each agent's tool call from the transcript it is given, with no network and no key.
+// `read` returns the transcript when a call comes in (a real job has none until the Archivist has run); `sentences` are
+// the reel-time ranges the beats are made from. `wait(share)` is how long a call takes (the simulator sleeps, a test does not).
+export interface Script { read: () => { media: MediaIndex; sentences: { start: number; end: number }[] }; seed: number; escalate: boolean; wait: (share: number) => Promise<void> }
 
-  const content = rng(o.seed);
-  const timing = rng(o.seed + 1);
-  const { media, sentences } = syntheticSource(o.seed);
-  const totalMs = o.minutes * 60_000;
-  // Wall time for a share of the whole job, jittered, and divided by --speed.
-  const span = (share: number) => (totalMs * share * (0.8 + 0.4 * timing())) / o.speed;
-  const wait = (share: number) => sleep(span(share));
-
-  const stylePack: StylePack = JSON.parse(readFileSync(fileURLToPath(new URL('../stylepacks/cinematic-founder.json', import.meta.url)), 'utf8'));
-  const s = newState(dir, [{ id: SYNTHETIC_ASSET, path: SYNTHETIC_SOURCE, duration: media.duration, hasAudio: true }], 'Simulated 60 s founder story about rebuilding onboarding', stylePack);
-
-  const tools: RenderTools = {
-    async render(st, kind, onProgress) {
-      const ms = span(kind === 'final' ? 0.15 : 0.035);
-      const steps = Math.min(400, Math.max(4, Math.ceil((ms / 1000) * 4)));
-      for (let i = 1; i < steps; i++) { await sleep(ms / steps); onProgress?.(i / steps); }
-      await sleep(ms / steps);
-      const id = `r${st.renders.length + 1}`;
-      return { id, kind, edlVersion: st.edls.at(-1)!.version, path: `${st.dir}/renders/${kind}-${id}.mp4` };
-    },
-    async sampleFrames() { return []; },
-    async loudness() { return { lufs: -14, truePeak: -1.5 }; },
-  };
-
-  const real = defaultAgents(tools);
-  const agents: Registry = {
-    ...real,
-    archivist: {
-      async run(st) {
-        await wait(0.10);
-        const filler = media.words.filter((w) => w.filler).length;
-        log(st, 'archivist', `Indexed ${media.duration} s of video: ${media.words.length} words (${filler} filler), ${media.silences.length} silences.`);
-        return { media };
-      },
-    },
-  };
-
+export function scriptedLLM({ read, seed, escalate, wait }: Script): LLM {
+  const content = rng(seed);
   // Scripted critiques. The first raises a cutter and a captioner ticket, the second only the captioner's, the third none.
   // With --escalate the captioner ticket keeps coming back until it escalates on the fourth.
-  const script = o.escalate
+  const script = escalate
     ? [{ score: 58, cutter: true }, { score: 71, cutter: false }, { score: 76, cutter: false }, { score: 79, cutter: false }]
     : [{ score: 58, cutter: true }, { score: 71, cutter: false }, { score: 84, cutter: false }];
-  const lastRaisesCaptions = o.escalate;
+  const lastRaisesCaptions = escalate;
 
   let paper: PaperEdit | undefined;
   const calls = { cut: 0, captions: 0, critique: 0 };
   const llm: LLM = async (req) => {
+    const { media, sentences } = read();
     const title = (req.schema as { title: string }).title;
     if (title === 'paper_edit') {
       await wait(0.12);
@@ -186,8 +148,70 @@ export async function simulate(o: SimOptions): Promise<void> {
     ];
     return { score: step.score, summary: `Round ${calls.critique}.`, perRubric: [], tickets: raised };
   };
+  return llm;
+}
+
+export async function simulate(o: SimOptions): Promise<void> {
+  if (!PROJECT_NAME.test(o.name)) throw new Error(`invalid project name "${o.name}": use letters, digits, - and _`);
+  const dir = resolve(o.root ?? 'project', o.name);
+  if (existsSync(dir)) {
+    if (!o.fresh) throw new Error(`project "${o.name}" already exists. Pass --fresh to replace it, or choose another --name.`);
+    if (loadState(dir)?.assets[0]?.path !== SYNTHETIC_SOURCE) throw new Error(`project "${o.name}" is not a simulated project, so --fresh will not delete it.`);
+    rmSync(dir, { recursive: true });
+  }
+
+  const timing = rng(o.seed + 1);
+  const { media, sentences } = syntheticSource(o.seed);
+  const totalMs = o.minutes * 60_000;
+  // Wall time for a share of the whole job, jittered, and divided by --speed.
+  const span = (share: number) => (totalMs * share * (0.8 + 0.4 * timing())) / o.speed;
+  const wait = (share: number) => sleep(span(share));
+
+  const stylePack: StylePack = JSON.parse(readFileSync(fileURLToPath(new URL('../stylepacks/cinematic-founder.json', import.meta.url)), 'utf8'));
+  const s = newState(dir, [{ id: SYNTHETIC_ASSET, path: SYNTHETIC_SOURCE, duration: media.duration, hasAudio: true }], 'Simulated 60 s founder story about rebuilding onboarding', stylePack);
+
+  const tools: RenderTools = {
+    async render(st, kind, onProgress) {
+      const ms = span(kind === 'final' ? 0.15 : 0.035);
+      const steps = Math.min(400, Math.max(4, Math.ceil((ms / 1000) * 4)));
+      for (let i = 1; i < steps; i++) { await sleep(ms / steps); onProgress?.(i / steps); }
+      await sleep(ms / steps);
+      const id = `r${st.renders.length + 1}`;
+      return { id, kind, edlVersion: st.edls.at(-1)!.version, path: `${st.dir}/renders/${kind}-${id}.mp4` };
+    },
+    async sampleFrames() { return []; },
+    async loudness() { return { lufs: -14, truePeak: -1.5 }; },
+  };
+
+  const real = defaultAgents(tools);
+  const agents: Registry = {
+    ...real,
+    archivist: {
+      async run(st) {
+        await wait(0.10);
+        const filler = media.words.filter((w) => w.filler).length;
+        log(st, 'archivist', `Indexed ${media.duration} s of video: ${media.words.length} words (${filler} filler), ${media.silences.length} silences.`);
+        return { media };
+      },
+    },
+  };
+
+  const llm = scriptedLLM({ read: () => ({ media, sentences }), seed: o.seed, escalate: o.escalate, wait });
 
   console.log(`Simulating "${o.name}": about ${o.minutes} min at speed ${o.speed}, seed ${o.seed}. Events go to ${dir}/events.ndjson`);
   await direct(s, { llm, agents, render: tools });
   console.log(`\nDone. Events: ${dir}/events.ndjson`);
+}
+
+// The scripted model for a real project: it reads the transcript the Archivist indexed and makes a "sentence" of every
+// three words. For the offline check of an edit job and for `edit --simulate`; nothing it says depends on the footage's look.
+export function scriptedFor(s: ProjectState, seed = 1): LLM {
+  return scriptedLLM({
+    seed, escalate: false, wait: async () => {},
+    read: () => {
+      const media = s.media!;
+      const sentences = Array.from({ length: Math.ceil(media.words.length / 3) }, (_, i) => media.words.slice(i * 3, i * 3 + 3)).map((w) => ({ start: w[0].start, end: w.at(-1)!.end }));
+      return { media, sentences };
+    },
+  });
 }

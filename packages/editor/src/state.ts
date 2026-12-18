@@ -54,7 +54,7 @@ export const fileSink: EventSink = (dir, e) => {
 };
 
 let sink: EventSink = fileSink;
-export function setEventSink(fn: EventSink) { sink = fn; }
+export function setEventSink(fn: EventSink): EventSink { const prev = sink; sink = fn; return prev; }
 
 export function emit(s: Pick<ProjectState, 'dir'>, body: SceneEventBody): SceneEvent {
   const e = { t: new Date().toISOString(), ...body } as SceneEvent;

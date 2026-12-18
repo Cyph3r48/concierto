@@ -16,16 +16,16 @@ export function secToUs(s: number): Micros {
   return us;
 }
 
-// Items laid end to end by whole microseconds: each starts exactly where the one before it ends, so rounding
-// can neither open a gap nor make two items overlap. `length` is the item's own length rounded once.
-export function placeEndToEnd(lengthsSec: number[]): { at: Micros; length: Micros }[] {
-  let at = 0;
-  return lengthsSec.map((s) => { const length = secToUs(s); const placed = { at, length }; at += length; return placed; });
-}
-
 // A trim in microseconds that cannot run past the asset: rounding two seconds values may add a microsecond.
 export function trimToUs(srcIn: number, srcOut: number, assetLength: Micros): { srcIn: Micros; srcOut: Micros } {
   const out = { srcIn: Math.min(secToUs(srcIn), assetLength), srcOut: Math.min(secToUs(srcOut), assetLength) };
   if (!(out.srcIn < out.srcOut)) throw new Error(`trim ${srcIn}-${srcOut} s is empty once rounded to microseconds inside a ${assetLength} us asset`);
   return out;
+}
+
+// Trims laid end to end by whole microseconds: each starts exactly where the one before it ends, so rounding can
+// neither open a gap nor make two items overlap.
+export function placeEndToEnd(trims: { srcIn: Micros; srcOut: Micros }[]): { srcIn: Micros; srcOut: Micros; at: Micros }[] {
+  let at = 0;
+  return trims.map((t) => { const placed = { ...t, at }; at += t.srcOut - t.srcIn; return placed; });
 }

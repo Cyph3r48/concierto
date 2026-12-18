@@ -23,14 +23,14 @@ test('values that are not microseconds or not seconds are refused at the boundar
   for (const bad of [NaN, Infinity, -0.001, 86_401]) assert.throws(() => secToUs(bad), /time/);
 });
 
-test('items placed end to end never overlap or leave a gap, and drift stays under a microsecond each', () => {
+test('trims placed end to end never overlap or leave a gap, and the whole stays within a microsecond per clip', () => {
   const r = rng(2);
   for (let round = 0; round < 200; round++) {
-    const lengths = Array.from({ length: 1 + Math.floor(r() * 60) }, () => 0.05 + r() * 6);
-    const placed = placeEndToEnd(lengths);
-    placed.slice(1).forEach((p, i) => assert.equal(p.at, placed[i].at + placed[i].length));
-    const end = placed.at(-1)!.at + placed.at(-1)!.length;
-    assert.ok(Math.abs(end - lengths.reduce((n, x) => n + x, 0) * 1e6) <= lengths.length / 2 + 1e-3);
+    const clips = Array.from({ length: 1 + Math.floor(r() * 60) }, () => { const a = r() * 100; return { a, b: a + 0.05 + r() * 6 }; });
+    const placed = placeEndToEnd(clips.map((c) => trimToUs(c.a, c.b, 200_000_000)));
+    placed.slice(1).forEach((p, i) => assert.equal(p.at, placed[i].at + (placed[i].srcOut - placed[i].srcIn)));
+    const end = placed.at(-1)!.at + (placed.at(-1)!.srcOut - placed.at(-1)!.srcIn);
+    assert.ok(Math.abs(end - clips.reduce((n, c) => n + (c.b - c.a), 0) * 1e6) <= clips.length + 1e-3);
   }
 });
 
