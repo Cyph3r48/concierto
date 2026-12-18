@@ -777,6 +777,8 @@ export interface LibraryItem {
   media_url: string | null;
   /** The light H.264 copy the feeds play. */
   proxy_url: string | null;
+  /** Set when a public fetch of the media was refused or failed: why, and what the operator can do. */
+  media_unavailable: { status: string; message: string; checked_at: string | null } | null;
   has_transcript: boolean;
   has_analysis: boolean;
   first_seen_at: string;

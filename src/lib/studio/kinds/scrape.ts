@@ -66,7 +66,7 @@ export function createScrapeKind(services: ResearchServices): JobKind<ScrapeInpu
         offset += rows.length;
         const items = rows.map((row) => adapter.normalize(row)).filter((item): item is NormalizedItem => item !== null);
         const { added, ids } = library.upsert(items, scrapeId);
-        await cacheThumbs(library, ids, { signal, fetchers: services.fetchers });
+        await cacheThumbs(library, ids, { signal, downloader: services.downloader });
         library.updateScrape(scrapeId, { read_offset: offset });
         scrape = library.getScrape(scrapeId)!;
         bus.publish("library", { scrape_id: scrapeId, added });

@@ -151,6 +151,12 @@ const MIGRATIONS: readonly string[] = [
     uploaded_at TEXT NOT NULL
   );
   `,
+  // 4 — why an item's media is not on disk (a refused public fetch), so the operator can import a file.
+  `
+  ALTER TABLE items ADD COLUMN media_status TEXT;
+  ALTER TABLE items ADD COLUMN media_note TEXT;
+  ALTER TABLE items ADD COLUMN media_checked_at TEXT;
+  `,
 ];
 
 export const STUDIO_DB_VERSION = MIGRATIONS.length;

@@ -131,7 +131,7 @@ export interface StudioServerOptions {
   /** Where library media is kept. Defaults to a scratch folder; the CLI passes `libraryDirPath()`. */
   libraryDir?: string;
   /** Stand-ins for the providers and local tools the jobs call (tests). */
-  services?: Pick<StudioRuntimeOptions, "apify" | "assist" | "vidlab" | "elevenlabs" | "montage" | "media" | "transcriber" | "fetchers" | "scrapePollMs" | "autoDownload">;
+  services?: Pick<StudioRuntimeOptions, "apify" | "assist" | "vidlab" | "elevenlabs" | "montage" | "media" | "transcriber" | "downloader" | "scrapePollMs" | "autoDownload">;
   /** Shows a file in Finder. Tests pass a stand-in; the default runs `open -R`. */
   reveal?: (abs: string) => Promise<void>;
   /** Publish a `project` event when a project.json changes on disk. Default true. */
@@ -172,7 +172,7 @@ export function createStudioServer(options: StudioServerOptions = {}): StudioSer
     elevenlabs: runtime.elevenlabs,
     montage: runtime.montage,
     reveal: options.reveal ?? revealInFinder,
-    fetchers: runtime.fetchers,
+    downloader: runtime.downloader,
     heartbeatMs: options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS,
     streams: new Set(),
   };

@@ -6,7 +6,7 @@ import type { Ledger } from "../ledger.ts";
 import type { ApifyClient } from "../providers/apify.ts";
 import type { AssistClient } from "../providers/assist.ts";
 import type { Library } from "../research/library.ts";
-import type { MediaFetchers } from "../research/media.ts";
+import type { Downloader } from "../net/downloader.ts";
 import type { Transcriber } from "../research/transcribe.ts";
 
 export interface ResearchServices {
@@ -18,7 +18,7 @@ export interface ResearchServices {
   apify: ApifyClient;
   assist: AssistClient;
   transcriber: Transcriber;
-  fetchers?: Partial<MediaFetchers>;
+  downloader?: Downloader;
   /** The runner these kinds are registered in. Null only while it is being built. */
   runner: () => JobRunner | null;
   /** Milliseconds between looks at a running scrape. Default 2000. */

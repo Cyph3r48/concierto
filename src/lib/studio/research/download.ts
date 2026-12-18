@@ -1,121 +1,42 @@
 /**
- * Getting media onto disk: videos (CDN first, then yt-dlp), images, and the still frames
- * the feeds use as covers. Platform CDN links expire within hours and the app's CSP forbids
- * remote media, so everything the browser shows is fetched here first.
+ * Getting media onto disk: videos, images, and the still frames the feeds use as covers.
+ * Platform CDN links expire within hours and the app's CSP forbids remote media, so
+ * everything the browser shows is fetched here first.
+ *
+ * Remote bytes arrive only through the controlled downloader (`../net/downloader.ts`): an
+ * allowlisted CDN host, public addresses only, redirects re-checked, size and type limits.
+ * There is no fallback. When a public fetch fails the item keeps its link, is marked
+ * unavailable with a reason (see `availabilityOf`), and the operator imports a local file.
  */
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { resolveMediaBinary } from "../../studio-media.ts";
+import { DownloadError, type Downloader, downloader as defaultDownloader } from "../net/downloader.ts";
+import type { SourceName } from "../net/policy.ts";
 
-const BROWSER_UA =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+export type { Downloader };
 
-export async function downloadVideoWithFallback(
-  canonicalUrl: string,
-  cdnUrl: string | null,
-  destPath: string,
-): Promise<void> {
-  mkdirSync(dirname(destPath), { recursive: true });
-
-  // 1. Direct CDN fetch first (fastest & avoids TikTok/IG page scraping)
-  if (cdnUrl && /^https?:\/\//i.test(cdnUrl)) {
-    try {
-      const resp = await fetch(cdnUrl, {
-        headers: {
-          "User-Agent": BROWSER_UA,
-          Referer: canonicalUrl.includes("instagram")
-            ? "https://www.instagram.com/"
-            : "https://www.tiktok.com/",
-        },
-        redirect: "follow",
-      });
-      if (resp.ok) {
-        const ct = resp.headers.get("content-type") ?? "";
-        const buf = await resp.arrayBuffer();
-        if (buf.byteLength > 50_000 && !ct.includes("text/html")) {
-          writeFileSync(destPath, new Uint8Array(buf));
-          return;
-        }
-      }
-    } catch {
-      // Fall through to yt-dlp
-    }
-  }
-
-  const ytDlp = Bun.which("yt-dlp");
-  if (!ytDlp) {
-    throw new Error("yt-dlp binary not found in PATH");
-  }
-
-  const runYtDlp = async (extraArgs: string[]): Promise<{ code: number; stderr: string }> => {
-    const proc = Bun.spawn(
-      [
-        ytDlp,
-        "--no-playlist",
-        "-f",
-        "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
-        "--merge-output-format",
-        "mp4",
-        ...extraArgs,
-        "-o",
-        destPath,
-        canonicalUrl,
-      ],
-      { stdout: "pipe", stderr: "pipe" },
-    );
-    const [stderr, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
-    return { code, stderr };
-  };
-
-  // 2. Standard yt-dlp
-  const first = await runYtDlp([]);
-  if (first.code === 0 && existsSync(destPath)) return;
-
-  // 3. Cookie fallback only on auth/rate-limit errors
-  if (/401|403|429|login|cookies/i.test(first.stderr)) {
-    const second = await runYtDlp(["--cookies-from-browser", "chrome"]);
-    if (second.code === 0 && existsSync(destPath)) return;
-    throw new Error(`yt-dlp (with chrome cookies) failed: ${second.stderr.trim()}`);
-  }
-
-  throw new Error(`yt-dlp failed: ${first.stderr.trim()}`);
+/** The platform an item came from names its allowlist. */
+export function sourceOf(platform: string): SourceName {
+  if (platform === "tiktok" || platform === "ig" || platform === "pinterest") return platform;
+  throw new DownloadError("policy_host", `No media source is defined for ${platform}`);
 }
 
-const IMAGE_EXT: Record<string, string> = {
-  "image/jpeg": ".jpg",
-  "image/png": ".png",
-  "image/webp": ".webp",
-  "image/gif": ".gif",
-  "image/avif": ".avif",
-};
-
-const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
+/** Fetch one remote video to `destPath`. */
+export async function downloadVideo(dl: Downloader, platform: string, url: string, destPath: string, signal?: AbortSignal): Promise<void> {
+  await dl.download(url, { source: sourceOf(platform), dest: destPath, kinds: ["video"], signal });
+}
 
 /**
- * Fetch one remote image to `<destBase><ext>`, the extension taken from what the server
- * says it is. Returns the path written. Written to a temp name first, so a reader never
- * sees half a file.
+ * Fetch one remote image to `<destBase><ext>`, the extension taken from the bytes. Returns the
+ * path written. The file appears by an atomic rename, so a reader never sees half of it.
  */
-export async function downloadImage(url: string, destBase: string, options: { signal?: AbortSignal; referer?: string } = {}): Promise<string> {
-  if (!/^https:\/\//i.test(url)) throw new Error("Image URL must be https");
-  const resp = await fetch(url, {
-    headers: { "User-Agent": BROWSER_UA, ...(options.referer ? { Referer: options.referer } : {}) },
-    redirect: "follow",
-    signal: options.signal,
-  });
-  if (!resp.ok) throw new Error(`Image fetch failed (HTTP ${resp.status})`);
-  const type = (resp.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
-  const ext = IMAGE_EXT[type];
-  if (!ext) throw new Error(`Not an image (${type || "no content type"})`);
-  const bytes = new Uint8Array(await resp.arrayBuffer());
-  if (bytes.byteLength === 0 || bytes.byteLength > MAX_IMAGE_BYTES) throw new Error(`Image size out of range (${bytes.byteLength} bytes)`);
-  const dest = `${destBase}${ext}`;
-  mkdirSync(dirname(dest), { recursive: true });
-  const tmp = `${dest}.tmp.${process.pid}`;
-  writeFileSync(tmp, bytes);
-  renameSync(tmp, dest);
-  return dest;
+export async function downloadImage(dl: Downloader, platform: string, url: string, destBase: string, signal?: AbortSignal): Promise<string> {
+  const { path } = await dl.download(url, { source: sourceOf(platform), dest: (type) => `${destBase}${type.ext}`, kinds: ["image"], signal });
+  return path;
 }
+
+export { defaultDownloader };
 
 async function ffmpeg(args: string[]): Promise<void> {
   const bin = resolveMediaBinary("ffmpeg");

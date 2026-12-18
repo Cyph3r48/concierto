@@ -571,7 +571,7 @@ export async function saveReferenceRoute({ req, app, params }: RouteContext): Pr
   if (!item) throw new HttpError(404, `Item not found: ${itemId}`);
   if (item.media === "image") {
     // Best effort: with no network the feed-size image is saved instead.
-    await ensureMedia(app.library, itemId, { fetchers: app.fetchers }).catch(() => null);
+    await ensureMedia(app.library, itemId, { downloader: app.downloader }).catch(() => null);
   }
   const saved = await withReferences(() => saveReference(app.projectsDir, app.library, key, itemId, board, UI_ACTOR));
   if (saved.needs_download) {

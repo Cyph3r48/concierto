@@ -2,7 +2,7 @@
  * `library.transcribe`: the spoken words of one video, with timestamps, from mlx-whisper
  * on this machine. Free. Downloads the video first when it is not local yet.
  */
-import type { JobKind } from "../jobs.ts";
+import { JobFailure, type JobKind } from "../jobs.ts";
 import { ensureMedia } from "../research/media.ts";
 import { ensureTranscript } from "../research/transcribe.ts";
 import { announceItem, parseItemInput, type ResearchServices } from "./services.ts";
@@ -20,7 +20,8 @@ export function createLibraryTranscribeKind(services: ResearchServices): JobKind
     },
     async run({ input, signal, progress }) {
       if (library.get(input.item_id)?.media !== "video") throw new Error("Only videos can be transcribed");
-      await ensureMedia(library, input.item_id, { progress: (f, label) => progress(f * 0.4, label), fetchers: services.fetchers });
+      const row = await ensureMedia(library, input.item_id, { progress: (f, label) => progress(f * 0.4, label), downloader: services.downloader, signal });
+      if (!row.media_file) throw new JobFailure(row.media_note ?? "The video is not on disk", false);
       progress(0.45, "Transcribing");
       const transcript = await ensureTranscript(library, input.item_id, services.transcriber, { signal });
       announceItem(services, input.item_id);

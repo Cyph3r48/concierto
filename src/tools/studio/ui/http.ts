@@ -11,7 +11,7 @@ import type { MontageEngine } from "../../../lib/studio/montage/engine.ts";
 import type { ElevenLabsClient } from "../../../lib/studio/providers/elevenlabs.ts";
 import type { VidlabClient } from "../../../lib/studio/providers/vidlab.ts";
 import type { Library } from "../../../lib/studio/research/library.ts";
-import type { MediaFetchers } from "../../../lib/studio/research/media.ts";
+import type { Downloader } from "../../../lib/studio/net/downloader.ts";
 import {
   createRouter as createLocalRouter,
   guardRequest as guardLocalRequest,
@@ -60,8 +60,8 @@ export interface StudioApp {
   montage: MontageEngine;
   /** Show an absolute path in Finder. */
   reveal: (abs: string) => Promise<void>;
-  /** Stand-ins for the CDN and yt-dlp (tests). Undefined in a real server. */
-  fetchers?: Partial<MediaFetchers>;
+  /** A downloader with a fixture resolver and transport (tests). Undefined in a real server. */
+  downloader?: Downloader;
   /** Milliseconds between SSE comment heartbeats. */
   heartbeatMs: number;
   /** Closers of the open SSE streams, so stop() can end them. */
@@ -93,13 +93,9 @@ export function optSeconds(body: JsonBody, key: string): number | null | undefin
 // Guards and routes, bound to StudioApp
 // ---------------------------------------------------------------------------
 
-function studioTunnelHost(): string | null {
-  return process.env.STUDIO_TUNNEL_HOST?.trim().toLowerCase() || null;
-}
-
-/** Host allowlist (+ STUDIO_TUNNEL_HOST); Origin on mutations. Null when the request may proceed. */
+/** Loopback Host allowlist; same-origin Origin on mutations. Null when the request may proceed. There is no tunnel or remote-host override. */
 export function guardRequest(req: Request, port: number): Response | null {
-  return guardLocalRequest(req, port, { extraHost: studioTunnelHost });
+  return guardLocalRequest(req, port);
 }
 
 export type RouteContext = LocalRouteContext<StudioApp>;

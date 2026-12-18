@@ -24,7 +24,7 @@ import { type AssistClient, createAssist, resolveVidlabKey } from "./providers/a
 import { createElevenLabs, type ElevenLabsClient, resolveCreditRate, resolveElevenLabsKey } from "./providers/elevenlabs.ts";
 import { createVidlab, type VidlabClient } from "./providers/vidlab.ts";
 import { createLibrary, type Library } from "./research/library.ts";
-import type { MediaFetchers } from "./research/media.ts";
+import type { Downloader } from "./net/downloader.ts";
 import { mlxWhisper, type Transcriber } from "./research/transcribe.ts";
 
 export interface StudioRuntimeOptions {
@@ -55,7 +55,7 @@ export interface StudioRuntimeOptions {
   /** The montage engine. Tests pass a stand-in. */
   montage?: MontageEngine;
   transcriber?: Transcriber;
-  fetchers?: Partial<MediaFetchers>;
+  downloader?: Downloader;
   scrapePollMs?: number;
   autoDownload?: number;
 }
@@ -73,8 +73,8 @@ export interface StudioRuntime {
   /** The montage engine: plans and builds. */
   montage: MontageEngine;
   projectsDir: string;
-  /** The stand-ins for the CDN and yt-dlp this runtime was given (tests), if any. */
-  fetchers: Partial<MediaFetchers> | undefined;
+  /** The downloader this runtime was given (tests), if any. */
+  downloader: Downloader | undefined;
   close(): void;
 }
 
@@ -107,7 +107,7 @@ export function createStudioRuntime(options: StudioRuntimeOptions = {}): StudioR
     apify: options.apify ?? createApifyClient({ token: resolveApifyToken }),
     assist,
     transcriber,
-    fetchers: options.fetchers,
+    downloader: options.downloader,
     runner: () => runner,
     pollMs: options.scrapePollMs,
     autoDownload: options.autoDownload,
@@ -125,7 +125,7 @@ export function createStudioRuntime(options: StudioRuntimeOptions = {}): StudioR
     elevenlabs,
     montage,
     projectsDir,
-    fetchers: options.fetchers,
+    downloader: options.downloader,
     close() {
       runner?.stop();
       db.close();

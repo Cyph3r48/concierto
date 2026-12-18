@@ -27,6 +27,7 @@ import type {
 import { PROJECT_ROOT } from "../../env.ts";
 import { igNativeId } from "./adapters/instagram.ts";
 import { tiktokNativeId } from "./adapters/tiktok.ts";
+import type { Availability } from "./availability.ts";
 import { grabFrame } from "./download.ts";
 import { hostOf } from "./rows.ts";
 import { computeOutlierScores } from "./score.ts";
@@ -74,6 +75,10 @@ export interface ItemRow {
   proxy_file: string | null;
   transcript: string | null;
   analysis: string | null;
+  /** Why the media is not on disk (`availability.ts`), or null. */
+  media_status: string | null;
+  media_note: string | null;
+  media_checked_at: string | null;
   first_seen_at: string;
   last_seen_at: string;
 }
@@ -167,6 +172,8 @@ export interface Library {
   openScrape(spec: ScrapeSpec): ScrapeRow;
   updateScrape(id: string, patch: ScrapePatch): void;
   setFiles(id: string, patch: FilesPatch): void;
+  /** Record that the item's media could not be fetched, and why. The item and its notes stay. */
+  markUnavailable(id: string, availability: Availability): void;
   transcript(id: string): Transcript | null;
   setTranscript(id: string, transcript: Transcript): void;
   analysis(id: string): ItemAnalysis | null;
@@ -239,6 +246,7 @@ export function toWireItem(row: ItemRow, savedIn: SavedIn[] = []): LibraryItem {
     thumb_url: libraryMediaUrl(row.thumb_file),
     media_url: libraryMediaUrl(row.media_file),
     proxy_url: libraryMediaUrl(row.proxy_file),
+    media_unavailable: row.media_status && row.media_note ? { status: row.media_status, message: row.media_note, checked_at: row.media_checked_at } : null,
     has_transcript: row.transcript !== null,
     has_analysis: row.analysis !== null,
     first_seen_at: row.first_seen_at,
@@ -348,7 +356,13 @@ export function createLibrary(db: Database, options: LibraryOptions = {}): Libra
       sets.push(`${key} = ?`);
       args.push(value);
     }
+    // Media that lands clears any earlier "unavailable" note.
+    if (patch.media_file) sets.push("media_status = NULL", "media_note = NULL", "media_checked_at = NULL");
     if (sets.length) db.query(`UPDATE items SET ${sets.join(", ")} WHERE id = ?`).run(...args, id);
+  };
+
+  const markUnavailable: Library["markUnavailable"] = (id, availability) => {
+    db.query("UPDATE items SET media_status = ?, media_note = ?, media_checked_at = ? WHERE id = ?").run(availability.status, availability.message, stamp(), id);
   };
 
   const upsert: Library["upsert"] = (items, scrapeId = null) => {
@@ -547,6 +561,7 @@ export function createLibrary(db: Database, options: LibraryOptions = {}): Libra
     getScrape,
     openScrape,
     setFiles,
+    markUnavailable,
     fileFor,
     importManifest,
 

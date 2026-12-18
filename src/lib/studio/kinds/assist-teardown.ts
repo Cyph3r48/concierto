@@ -41,7 +41,8 @@ export function createAssistTeardownKind(services: ResearchServices): JobKind<{ 
     async run({ input, signal, progress }) {
       const id = input.item_id;
       if (library.get(id)?.media !== "video") throw new JobFailure("Only videos can be analysed");
-      const row = await ensureMedia(library, id, { progress: (f, label) => progress(f * 0.3, label), fetchers: services.fetchers });
+      const row = await ensureMedia(library, id, { progress: (f, label) => progress(f * 0.3, label), downloader: services.downloader, signal });
+      if (!row.media_file) throw new JobFailure(row.media_note ?? "The video is not on disk", false);
 
       progress(0.35, "Transcribing");
       // A video with no speech (or a machine without whisper) is still worth a visual teardown.
