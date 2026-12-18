@@ -15,7 +15,15 @@ function* packages(dir) {
   }
 }
 
+// Bun's isolated installs keep every package under node_modules/.bun/<name>@<version>/node_modules.
+function* stores(modules) {
+  yield modules;
+  const store = join(modules, ".bun");
+  if (existsSync(store)) for (const entry of readdirSync(store)) if (existsSync(join(store, entry, "node_modules"))) yield join(store, entry, "node_modules");
+}
+
 let found = 0;
+const seen = new Set();
 for (const root of process.argv.slice(2)) {
   const modules = join(root, "node_modules");
   if (!existsSync(modules)) {
@@ -23,8 +31,11 @@ for (const root of process.argv.slice(2)) {
     process.exitCode = 1;
     continue;
   }
-  for (const path of packages(modules)) {
+  for (const path of [...stores(modules)].flatMap((m) => [...packages(m)])) {
     const pkg = JSON.parse(readFileSync(join(path, "package.json"), "utf8"));
+    const id = `${root}:${pkg.name}@${pkg.version}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
     const hooks = HOOKS.filter((h) => pkg.scripts?.[h]);
     if (!hooks.length && !existsSync(join(path, "binding.gyp"))) continue;
     found++;

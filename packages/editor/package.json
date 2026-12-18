@@ -1,0 +1,11 @@
+{
+  "name": "@concierto/editor",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The agentic video editor core (code name Atelier, Maestro in the app): agents, EDL, render, SceneEvents. Runs under Bun.",
+  "main": "src/cli.ts",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0"
+  }
+}

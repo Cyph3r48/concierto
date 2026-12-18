@@ -10,3 +10,4 @@ projects
 library
 outputs
 *.log
+packages/*/node_modules

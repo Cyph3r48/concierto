@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "workspaces": ["packages/*"],
   "description": "Local AI UGC video production studio — Research (TikTok/Instagram/Pinterest via Apify), Script, Images, Clips, Audio, and Montage powered by VidLab.",
   "scripts": {
     "setup": "bun install --frozen-lockfile --ignore-scripts && cd apps/studio && bun install --frozen-lockfile --ignore-scripts && bun run build",

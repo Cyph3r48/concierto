@@ -144,6 +144,19 @@ Done before installing (**measured** from `package.json`, both `bun.lock` files,
 `Dockerfile`, and the installed trees after `bun install --frozen-lockfile --ignore-scripts`):
 
 - Root: 5 packages, none declares an install-time script.
+- Root, after the editor package (`packages/editor`) was added: `workspaces: ["packages/*"]` and
+  one new runtime dependency, `@anthropic-ai/sdk@1.23.0` (the editor's live model client), with
+  7 transitive packages: `@opentelemetry/api`, `json-schema-to-ts`, `@babel/runtime`,
+  `ts-algebra`, `standardwebhooks`, `@stablelib/base64` and `fast-sha256`. **Measured** by
+  reading each installed `package.json`: none declares `preinstall`, `install` or `postinstall`,
+  none ships a `binding.gyp`. `standardwebhooks@1.3.0` declares `prepare: npm run build`, which
+  a registry install never runs, and Bun runs no dependency script here anyway. The SDK ships a
+  `bin` (`anthropic-ai-sdk`) that nothing calls. The `bun.lock` change is that one dependency
+  tree plus the two workspace entries. `bun install --frozen-lockfile --ignore-scripts` still
+  reports 0 untrusted dependencies, and **no `trustedDependencies` was added**. Bun links
+  workspace dependencies under `node_modules/.bun`, which `scripts/lifecycle-scripts.mjs` did
+  not look into before; it does now. The SDK is loaded only by the live model call
+  (`packages/editor/src/llm.ts`), never by an offline run.
 - `apps/studio`: 41 top-level packages (lockfile). Two declare install-time scripts:
   - `esbuild@0.25.12`, `postinstall: node install.js`. It checks the platform binary and can
     download one from the npm registry. The platform package `@esbuild/linux-x64` is already
