@@ -11,6 +11,7 @@ import { resolve } from "node:path";
 import type { AnalysisBeat, AssetKind, ItemAnalysis } from "../../../../apps/studio/src/lib/contract.ts";
 import { MAX_PROMPT_CHARS } from "../../../../apps/studio/src/lib/wiring.ts";
 import { parseEnvContent, PROJECT_ROOT } from "../../env.ts";
+import { approvedOrigin, createAuthedFetch } from "../net/authed-fetch.ts";
 
 export const VIDLAB_BASE_URL = "https://vidlab.ai/v1";
 
@@ -251,7 +252,8 @@ const MODELS_TTL_MS = 60 * 60 * 1000;
 
 export function createAssist(options: AssistOptions): AssistClient {
   const base = (options.baseUrl ?? VIDLAB_BASE_URL).replace(/\/+$/, "");
-  const doFetch = options.fetch ?? fetch;
+  // The VidLab key goes to this origin only, and a redirect is an error.
+  const doFetch = createAuthedFetch({ origin: approvedOrigin(base), fetch: options.fetch });
   const now = options.now ?? (() => new Date());
   let cache: { at: number; models: TextModel[] } | null = null;
 

@@ -73,7 +73,7 @@ export function createMusicGenerateKind(services: GenerateServices): JobKind<Mus
       const made = await vidlab.get(result.generation_id, { signal });
       for (let n = 2; n <= made.outputs.length; n++) {
         const file = scratch(n, made.outputs[n - 1]?.mime ?? result.mime);
-        if (!existsSync(file)) await vidlab.download(result.generation_id, file, { index: n, signal });
+        if (!existsSync(file)) await vidlab.download(result.generation_id, file, { index: n, signal, outputUrl: made.outputs[n - 1]?.url });
         files.push(file);
       }
     } catch (err) {

@@ -29,10 +29,10 @@ Read `references/schema.md` for the exact JSON shape, Markdown card layout, and 
 
 ### Step 1: Ingest & Prep the Reference Video
 
-Accept either a local `.mp4`/`.mov` file or a public TikTok/Instagram/YouTube URL (downloadable via `yt-dlp`).
+Accept a local `.mp4`/`.mov` file. Do not download URLs: this skill has no downloader and never reads browser cookies or profiles. Public references are fetched by the Studio's controlled downloader; when that fails (sign-in, rate limit, expired link), the operator imports a local file they are authorized to use.
 
 - **Path A — Native Multimodal Vision Agent (Recommended in Google Antigravity with Gemini 4 Neon):**
-  1. If given a URL, download it first (or run `python3 scripts/teardown.py <url> --prep-only --out-dir teardowns/`).
+  1. Run `python3 scripts/teardown.py <video-file> --prep-only --out-dir teardowns/` to prep frames and metadata.
   2. Inspect the video directly with native vision + sound (or read the prepped frames + transcript JSON from `--prep-only`).
   3. Output the JSON object matching `references/schema.md`, save it as `teardowns/<slug>.teardown.json`, and render the Markdown card:
      ```bash
@@ -41,12 +41,8 @@ Accept either a local `.mp4`/`.mov` file or a public TikTok/Instagram/YouTube UR
 - **Path B — Automated One-Command CLI (Claude Code, Codex, CI, or batch runs):**
   - **Via VidLab (`VIDLAB_API_KEY`, uses your VidLab balance):**
     ```bash
-    python3 scripts/teardown.py <video-or-url> --provider vidlab --out-dir teardowns/ \
+    python3 scripts/teardown.py <video-file> --provider vidlab --out-dir teardowns/ \
       [--platform tiktok|instagram|youtube] [--author "@handle"] [--views 125000] [--caption "..."]
-    ```
-  - **Via Gemini API (`GEMINI_API_KEY`, sends full video + native audio):**
-    ```bash
-    python3 scripts/teardown.py <video-or-url> --provider gemini --out-dir teardowns/
     ```
 
 ### Step 2: Verify Every Required Section

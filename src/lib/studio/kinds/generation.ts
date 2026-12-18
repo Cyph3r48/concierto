@@ -197,7 +197,7 @@ export async function runSlots(ctx: JobContext<unknown>, services: Pick<Generate
       }
       const mime = done.outputs[0]?.mime ?? null;
       const file = options.dest(slot, mime);
-      if (!existsSync(file)) await vidlab.download(id, file, { signal: ctx.signal });
+      if (!existsSync(file)) await vidlab.download(id, file, { signal: ctx.signal, outputUrl: done.outputs[0]?.url });
       return { slot, generation_id: id, file, mime, price_usd: done.price_usd ?? 0, error: null };
     } catch (err) {
       if (ctx.signal.aborted) throw err;

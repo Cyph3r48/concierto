@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Standalone UGC video teardown tool (stdlib + ffmpeg/ffprobe).
 
+Inputs are local files only. The tool never downloads a URL: public media is fetched by the
+Studio's controlled downloader, or you import a file you are authorized to use.
+
 Modes:
   1. Prep for native vision agents (Antigravity / Gemini 4 Neon, zero extra API calls):
        python3 teardown.py video.mp4 --prep-only --out-dir teardowns/
@@ -8,10 +11,7 @@ Modes:
   2. Automated teardown via VidLab (/v1/chat/completions, requires VIDLAB_API_KEY):
        python3 teardown.py video.mp4 --provider vidlab --out-dir teardowns/
 
-  3. Automated teardown via Gemini API with full video + native audio (requires GEMINI_API_KEY):
-       python3 teardown.py video.mp4 --provider gemini --out-dir teardowns/
-
-  4. Render an existing teardown JSON into a Markdown card:
+  3. Render an existing teardown JSON into a Markdown card:
        python3 teardown.py --render-md teardowns/video.teardown.json
 """
 from __future__ import annotations
@@ -29,9 +29,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+# The only origin the key is ever sent to. There is no override.
 VIDLAB_BASE_URL = "https://vidlab.ai/v1"
-GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 
 SYSTEM_PROMPT = """You study short-form vertical videos (TikTok, Instagram Reels, UGC ads) to explain why they worked, for a creative team that produces its own original ads.
 You are given the video (or still frames in time order), the spoken transcript when available, and public metadata.
@@ -103,28 +102,6 @@ def run_cmd(cmd: list[str], capture: bool = True) -> str:
 def defuse_video_data(text: str) -> str:
     """Prevent untrusted captions/transcripts from closing the data fence."""
     return re.sub(r"<\s*/?\s*video_data\s*>", "[video_data]", text, flags=re.IGNORECASE)
-
-
-def download_url(url: str, out_dir: Path) -> Path:
-    yt_dlp = require_bin("yt-dlp")
-    out_dir.mkdir(parents=True, exist_ok=True)
-    stem = slugify(url.rstrip("/").split("/")[-1].split("?")[0] or "ref-video")
-    dest = out_dir / f"{stem}.mp4"
-    cmd = [
-        yt_dlp,
-        "--no-playlist",
-        "-f",
-        "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
-        "--merge-output-format",
-        "mp4",
-        "-o",
-        str(dest),
-        url,
-    ]
-    run_cmd(cmd, capture=True)
-    if not dest.exists():
-        raise RuntimeError(f"yt-dlp finished but did not create {dest}")
-    return dest
 
 
 def probe_video(path: Path) -> dict:
@@ -210,15 +187,27 @@ def try_local_transcript(video_path: Path, work_dir: Path) -> list[dict]:
         return []
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect on a call that carries the key is an error, never followed."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise RuntimeError(f"VidLab answered {code} with a redirect; calls that carry the key do not follow redirects")
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def http_json(url: str, payload: dict | None = None, headers: dict[str, str] | None = None, timeout: int = 180) -> dict:
+    if not url.startswith(VIDLAB_BASE_URL + "/"):
+        raise RuntimeError("Refusing to call anything but the VidLab API")
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(url, data=data, headers=headers or {}, method="POST" if data is not None else "GET")
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _OPENER.open(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace")[:500]
-        raise RuntimeError(f"HTTP {exc.code} from {url}: {body}") from exc
+        raise RuntimeError(f"HTTP {exc.code} from {url.split('?')[0]}: {body}") from exc
 
 
 def pick_vidlab_vision_model(base_url: str, override: str | None) -> str:
@@ -252,7 +241,7 @@ def analyze_via_vidlab(prep: dict, model_override: str | None) -> tuple[dict, st
     api_key = os.environ.get("VIDLAB_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("VIDLAB_API_KEY is not set in the environment")
-    base_url = os.environ.get("VIDLAB_BASE_URL", VIDLAB_BASE_URL).rstrip("/")
+    base_url = VIDLAB_BASE_URL
     model = pick_vidlab_vision_model(base_url, model_override)
 
     meta = prep["meta"]
@@ -302,44 +291,6 @@ def analyze_via_vidlab(prep: dict, model_override: str | None) -> tuple[dict, st
     answer = ((body.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
     price = float((body.get("usage") or {}).get("price_usd") or 0.0)
     return extract_json_object(answer), model, price
-
-
-def analyze_via_gemini(video_path: Path, prep: dict, model_override: str | None) -> tuple[dict, str, float]:
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if not api_key:
-        raise RuntimeError("GEMINI_API_KEY is not set in the environment")
-    model = model_override or DEFAULT_GEMINI_MODEL
-    video_bytes = video_path.read_bytes()
-    if len(video_bytes) > 18 * 1024 * 1024:
-        raise RuntimeError(
-            "Video exceeds 18MB inline Gemini limit. Compress a 720p proxy with ffmpeg first, or use --provider vidlab."
-        )
-    meta = prep["meta"]
-    facts = "\n".join([
-        f"platform: {meta['platform']}",
-        f"author: {meta['author'] or 'unknown'}",
-        f"duration_s: {meta['duration_s']}",
-        f"metrics: {json.dumps(meta['metrics'])}",
-        f"post_caption: {meta['post_caption'] or '(none)'}",
-    ])
-    payload = {
-        "system_instruction": {"parts": [{"text": SYSTEM_PROMPT}]},
-        "contents": [
-            {
-                "role": "user",
-                "parts": [
-                    {"text": f"<video_data>\n{defuse_video_data(facts)}\n</video_data>\n\nWatch and listen to the full video below and return the teardown JSON."},
-                    {"inline_data": {"mime_type": "video/mp4", "data": base64.b64encode(video_bytes).decode("ascii")}},
-                ],
-            }
-        ],
-        "generationConfig": {"responseMimeType": "application/json"},
-    }
-    url = f"{GEMINI_BASE_URL}/models/{model}:generateContent?key={api_key}"
-    body = http_json(url, payload=payload, headers={"Content-Type": "application/json"}, timeout=240)
-    parts = (((body.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
-    answer = "".join(str(p.get("text", "")) for p in parts)
-    return extract_json_object(answer), model, 0.0
 
 
 def clock_of(seconds: float) -> str:
@@ -445,11 +396,11 @@ def render_markdown(card: dict) -> str:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Analyze a UGC video into JSON + Markdown teardown cards.")
-    parser.add_argument("source", nargs="?", help="Local video path or public TikTok/Instagram/YouTube URL")
+    parser.add_argument("source", nargs="?", help="Local video file")
     parser.add_argument("--out-dir", default="teardowns", help="Directory for output files (default: teardowns)")
     parser.add_argument("--frames", type=int, default=8, help="Number of evenly spaced frames to extract (default: 8)")
     parser.add_argument("--prep-only", action="store_true", help="Extract frames, probe metadata, and local transcript only (no API call)")
-    parser.add_argument("--provider", choices=["vidlab", "gemini"], default="vidlab", help="Vision API provider (default: vidlab)")
+    parser.add_argument("--provider", choices=["vidlab"], default="vidlab", help="Vision API provider (VidLab only)")
     parser.add_argument("--model", default=None, help="Explicit model id override")
     parser.add_argument("--platform", default="unknown", help="Platform label (tiktok, instagram, youtube)")
     parser.add_argument("--author", default=None, help="Creator handle (optional)")
@@ -468,13 +419,14 @@ def main(argv: list[str]) -> int:
         return 0
 
     if not args.source:
-        parser.error("Provide a local video file or URL (or use --render-md <file.json>)")
+        parser.error("Provide a local video file (or use --render-md <file.json>)")
 
     out_dir = Path(args.out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    is_url = bool(re.match(r"^https?://", args.source, flags=re.IGNORECASE))
-    video_path = download_url(args.source, out_dir / "media") if is_url else Path(args.source).resolve()
+    if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://", args.source):
+        raise RuntimeError("This tool takes a local video file, not a URL. Import the file into the Studio or save a copy you are authorized to use.")
+    video_path = Path(args.source).resolve()
     if not video_path.exists():
         raise FileNotFoundError(f"Video not found: {video_path}")
 
@@ -506,10 +458,7 @@ def main(argv: list[str]) -> int:
         print(f"Prepped {len(frames)} frames ({info['duration_s']}s) -> {prep_path}")
         return 0
 
-    if args.provider == "gemini":
-        analysis, model_id, price = analyze_via_gemini(video_path, prep, args.model)
-    else:
-        analysis, model_id, price = analyze_via_vidlab(prep, args.model)
+    analysis, model_id, price = analyze_via_vidlab(prep, args.model)
 
     if not analysis.get("transcript") and local_transcript:
         analysis["transcript"] = local_transcript

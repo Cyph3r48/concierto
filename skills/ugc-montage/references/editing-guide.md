@@ -156,4 +156,6 @@ curl -s -X POST https://vidlab.ai/v1/generations \
   }'
 ```
 
-Download the completed file via `GET /v1/generations/<id>/content`, point `audio.bgm` (or `audio.voice_override`) in `edit.json` to the downloaded file, and run `scripts/montage.py`.
+**Keep the key on the VidLab API.** The calls above go to `https://vidlab.ai/v1` only and never ask curl to follow redirects. Prefer generating audio in the Studio's Audio step, which fetches finished files through the adapter's controlled downloader. If you must fetch by hand, call `GET /v1/generations/<id>/content` with the key and without curl's follow-redirects flag, read the `Location` header (a signed link), and fetch that link in a second request with no `Authorization` header.
+
+Once the completed file is on disk, point `audio.bgm` (or `audio.voice_override`) in `edit.json` to the downloaded file, and run `scripts/montage.py`.

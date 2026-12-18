@@ -11,6 +11,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseEnvContent, PROJECT_ROOT } from "../../env.ts";
 import { kvGet, kvSet } from "../db.ts";
+import { approvedOrigin, createAuthedFetch } from "../net/authed-fetch.ts";
 import type { ActorPrices, PlatformAdapter } from "../research/types.ts";
 
 export const APIFY_BASE_URL = "https://api.apify.com";
@@ -87,7 +88,8 @@ export function pricesFromActor(actor: unknown): ActorPrices {
 
 export function createApifyClient(options: ApifyClientOptions): ApifyClient {
   const base = (options.baseUrl ?? APIFY_BASE_URL).replace(/\/+$/, "");
-  const doFetch = options.fetch ?? fetch;
+  // The token goes to this origin only, and a redirect is an error.
+  const doFetch = createAuthedFetch({ origin: approvedOrigin(base), fetch: options.fetch });
   const slug = (actor: string) => encodeURIComponent(actor.replace("/", "~"));
 
   const call = async (path: string, init: RequestInit = {}): Promise<unknown> => {

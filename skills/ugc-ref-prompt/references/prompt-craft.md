@@ -73,13 +73,6 @@ When you want to preserve a reference photo's exact lighting, composition, and r
 
 When you must preserve an exact physical product (packaging, logo, typography, proportions):
 
-1. Upload your clean product image once (VidLab deduplicates identical uploads):
-   ```bash
-   curl -s -X POST https://vidlab.ai/v1/uploads \
-     -H "Authorization: Bearer $VIDLAB_API_KEY" \
-     -H "Content-Type: image/png" \
-     -H "X-File-Name: product.png" \
-     --data-binary @product.png
-   ```
+1. Add your clean product image as a reference asset in the Studio's Images step. The VidLab adapter uploads it once (identical uploads are deduplicated) and keeps the key on the VidLab API origin. Do not upload with `curl`.
 2. Check `GET /v1/models?kind=image` for a model whose `params` accepts `images`, quote it with `POST /v1/generations/quote`, and label the role explicitly in the prompt:
    > Use the attached image strictly as the exact product reference. Preserve its exact shape, proportions, colors, packaging geometry, logo, and label text without redesigning or rewriting any character. Place it naturally in the creator's right hand inside the scene described below...

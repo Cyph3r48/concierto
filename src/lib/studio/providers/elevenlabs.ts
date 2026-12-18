@@ -15,6 +15,8 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseEnvContent, PROJECT_ROOT } from "../../env.ts";
+import { approvedOrigin, createAuthedFetch, RedirectRefused } from "../net/authed-fetch.ts";
+import { type Downloader, downloader as defaultDownloader } from "../net/downloader.ts";
 
 export const ELEVENLABS_BASE_URL = "https://api.elevenlabs.io";
 export const STS_MODEL = "eleven_multilingual_sts_v2";
@@ -92,6 +94,8 @@ export interface ElevenLabsOptions {
   /** Where voice samples are kept. */
   previewDir: string;
   fetch?: typeof fetch;
+  /** Fetches voice samples. Tests pass one with a fixture resolver and transport. */
+  downloader?: Downloader;
   now?: () => Date;
   usdPerThousandCredits?: number;
 }
@@ -147,7 +151,9 @@ function parseVoice(raw: unknown): Known | null {
 
 export function createElevenLabs(options: ElevenLabsOptions): ElevenLabsClient {
   const base = (options.baseUrl ?? ELEVENLABS_BASE_URL).replace(/\/+$/, "");
-  const doFetch = options.fetch ?? fetch;
+  // The key goes to this origin only, and a redirect on a keyed call is an error.
+  const doFetch = createAuthedFetch({ origin: approvedOrigin(base), fetch: options.fetch });
+  const downloads = options.downloader ?? defaultDownloader;
   const now = options.now ?? (() => new Date());
   const rate = options.usdPerThousandCredits ?? DEFAULT_USD_PER_1K_CREDITS;
 
@@ -164,6 +170,7 @@ export function createElevenLabs(options: ElevenLabsOptions): ElevenLabsClient {
       res = await doFetch(`${base}${path}`, { ...init, headers: { "xi-api-key": key, ...(init.headers as Record<string, string> | undefined) } });
     } catch (err) {
       if (init.signal?.aborted) throw err;
+      if (err instanceof RedirectRefused) throw new ElevenLabsError(err.message, err.status, "redirect_refused", false);
       throw new ElevenLabsError(`ElevenLabs could not be reached: ${err instanceof Error ? err.message : String(err)}`, 0, null, true);
     }
     if (res.ok) return res;
@@ -232,15 +239,14 @@ export function createElevenLabs(options: ElevenLabsOptions): ElevenLabsClient {
       const work = (async () => {
         const sample = (await find(id))?.sample;
         if (!sample) return null;
-        // The sample sits on a file host, not the API: it is fetched without the key.
-        const res = await doFetch(sample, { signal: AbortSignal.timeout(20_000) }).catch(() => null);
-        if (!res?.ok) return null;
-        const bytes = new Uint8Array(await res.arrayBuffer());
-        if (!bytes.length || bytes.length > 5_000_000) return null;
+        // The sample sits on a file host, not the API: the downloader fetches it with no key,
+        // from the reviewed sample hosts only.
         mkdirSync(options.previewDir, { recursive: true });
-        const tmp = `${file}.tmp.${process.pid}`;
-        writeFileSync(tmp, bytes);
-        renameSync(tmp, file);
+        try {
+          await downloads.download(sample, { source: "elevenlabs-sample", dest: file, kinds: ["audio"] });
+        } catch {
+          return null;
+        }
         return { file, mime: "audio/mpeg" };
       })().finally(() => fetching.delete(id));
       fetching.set(id, work);

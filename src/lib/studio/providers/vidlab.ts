@@ -7,7 +7,13 @@
  *   quote(request)      the exact price of a request. Free, holds nothing
  *   generate(request)   start a generation, capped at its quote, safe to repeat
  *   wait(id)            hold `GET /v1/generations/{id}?wait=60` until it ends
- *   download(id, dest)  fetch the finished file with the key, at once (links last 6 hours)
+ *   download(id, dest)  fetch the finished file, at once (links last 6 hours)
+ *
+ * Where the key goes: to the exact VidLab API origin, on calls that never follow a redirect.
+ * A file is fetched in one of two ways. `GET /generations/{id}/content` carries the key and
+ * answers 302 to a signed link; that answer is read here, never followed with the key. The
+ * signed link (or a provider-returned `outputs[].url`) goes to the controlled downloader, a
+ * fresh request with no credential, checked against the VidLab allowlist at every hop.
  *
  * Money rules this module keeps:
  *  - `generate` always sends an `Idempotency-Key`. The caller hands in the key the job row
@@ -17,10 +23,13 @@
  */
 import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { createReadStream, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
-import { basename, dirname, extname } from "node:path";
+import { createReadStream, statSync } from "node:fs";
+import { basename, extname } from "node:path";
 import type { Balance, CatalogModel, CatalogParam, ModelKind } from "../../../../apps/studio/src/lib/contract.ts";
 import { MODEL_KINDS } from "../../../../apps/studio/src/lib/contract.ts";
+import { approvedOrigin, createAuthedFetch, RedirectRefused } from "../net/authed-fetch.ts";
+import { DownloadError, type Downloader, downloader as defaultDownloader } from "../net/downloader.ts";
+import { redactUrl } from "../net/policy.ts";
 import { VIDLAB_BASE_URL } from "./assist.ts";
 
 export const MODELS_TTL_MS = 60 * 60 * 1000;
@@ -111,14 +120,20 @@ export interface VidlabClient {
   get(id: string, options?: { wait?: number; signal?: AbortSignal }): Promise<Generation>;
   /** Poll until the generation is `succeeded` or `failed`. */
   wait(id: string, options?: { signal?: AbortSignal; onPoll?: (generation: Generation) => void }): Promise<Generation>;
-  /** Write output `index` (1-based) to `dest`. Returns the bytes written. */
-  download(id: string, dest: string, options?: { index?: number; signal?: AbortSignal }): Promise<{ bytes: number; mime: string | null }>;
+  /**
+   * Write output `index` (1-based) to `dest`. Returns the bytes written. Pass the signed
+   * `outputUrl` of a fresh `get` to skip the keyed `/content` call. An expired link is a
+   * recoverable `VidlabError` (`output_expired`): ask again; nothing is submitted twice.
+   */
+  download(id: string, dest: string, options?: { index?: number; signal?: AbortSignal; outputUrl?: string }): Promise<{ bytes: number; mime: string | null }>;
 }
 
 export interface VidlabOptions {
   apiKey: () => string;
   baseUrl?: string;
   fetch?: typeof fetch;
+  /** Fetches output files. Tests pass one with a fixture resolver and transport. */
+  downloader?: Downloader;
   now?: () => Date;
   /** Holds the upload cache (`uploads` table). Without it every upload is sent. */
   db?: Database;
@@ -279,7 +294,11 @@ function parseGeneration(body: unknown): Generation {
 
 export function createVidlab(options: VidlabOptions): VidlabClient {
   const base = (options.baseUrl ?? VIDLAB_BASE_URL).replace(/\/+$/, "");
-  const doFetch = options.fetch ?? fetch;
+  const origin = approvedOrigin(base);
+  const rawFetch = options.fetch ?? fetch;
+  // Keyed calls: this origin only, redirects refused.
+  const doFetch = createAuthedFetch({ origin, fetch: rawFetch });
+  const downloads = options.downloader ?? defaultDownloader;
   const now = options.now ?? (() => new Date());
   const waitSeconds = options.waitSeconds ?? WAIT_SECONDS;
   const db = options.db;
@@ -299,6 +318,7 @@ export function createVidlab(options: VidlabOptions): VidlabClient {
       res = await doFetch(`${base}${path}`, { ...rest, headers: { ...(keyed ? auth() : {}), ...(headers as Record<string, string> | undefined) } });
     } catch (err) {
       if (init.signal?.aborted) throw err;
+      if (err instanceof RedirectRefused) throw new VidlabError(err.message, err.status, "redirect_refused", false);
       throw new VidlabError(`VidLab could not be reached: ${err instanceof Error ? err.message : String(err)}`, 0, null, true);
     }
     const body = (await res.json().catch(() => null)) as unknown;
@@ -448,27 +468,71 @@ export function createVidlab(options: VidlabOptions): VidlabClient {
       }
     },
 
-    async download(id, dest, { index = 1, signal } = {}) {
+    async download(id, dest, { index = 1, signal, outputUrl } = {}) {
+      const done = (r: { bytes: number; type: { mime: string } }) => ({ bytes: r.bytes, mime: r.type.mime });
+      const asVidlab = (err: unknown): never => {
+        if (!(err instanceof DownloadError)) throw err;
+        if (err.code === "aborted" && signal?.aborted) throw err;
+        if (err.code === "expired") {
+          throw new VidlabError(`The output link of ${id} expired. Fetch it again: the generation is paid for and is not submitted again.`, err.status ?? 410, "output_expired", true);
+        }
+        const retryable = ["rate_limited", "network", "timeout", "dns_failed", "http_error"].includes(err.code);
+        throw new VidlabError(`The file of ${id} could not be fetched: ${err.message}`, err.status ?? 0, err.code, retryable);
+      };
+      const fetchSigned = async (url: string) => {
+        try {
+          return done(await downloads.download(url, { source: "vidlab", dest, signal }));
+        } catch (err) {
+          return asVidlab(err);
+        }
+      };
+
+      // A signed link the provider returned: no key goes anywhere.
+      if (outputUrl) return fetchSigned(outputUrl);
+
       const path = `/generations/${encodeURIComponent(id)}/content${index > 1 ? `/${index}` : ""}`;
+      const url = `${base}${path}`;
       let res: Response;
       try {
-        // The answer redirects to the file; fetch follows it and drops the key on the other host.
-        res = await doFetch(`${base}${path}`, { headers: auth(), redirect: "follow", signal });
+        // The key goes to the API origin only, and the redirect is read, not followed.
+        res = await rawFetch(url, { headers: auth(), redirect: "manual", signal });
       } catch (err) {
         if (signal?.aborted) throw err;
         throw new VidlabError(`The file of ${id} could not be fetched: ${err instanceof Error ? err.message : String(err)}`, 0, null, true);
       }
-      // `res.body` is not looked at here: reading the getter makes Bun.write(file, res) hang (Bun 1.3).
-      if (!res.ok) throw new VidlabError(`VidLab answered ${res.status} for the file of ${id}`, res.status, null, res.status === 429 || res.status >= 500);
-      mkdirSync(dirname(dest), { recursive: true });
-      const tmp = `${dest}.part.${process.pid}`;
+      if (res.status >= 300 && res.status < 400 && res.status !== 304) {
+        const location = res.headers.get("location");
+        await res.body?.cancel().catch(() => {});
+        if (!location) throw new VidlabError(`VidLab redirected the file of ${id} without a Location`, res.status, "bad_redirect", false);
+        // Relative links resolve against the API URL; the downloader then checks the result like any other.
+        let next: string;
+        try {
+          next = new URL(location, url).href;
+        } catch {
+          throw new VidlabError(`VidLab redirected the file of ${id} to an invalid address`, res.status, "bad_redirect", false);
+        }
+        return fetchSigned(next);
+      }
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {});
+        const gone = res.status === 410;
+        throw new VidlabError(
+          gone ? `The output of ${id} is gone from VidLab (410)` : `VidLab answered ${res.status} for the file of ${id} (${redactUrl(url)})`,
+          res.status,
+          gone ? "output_expired" : null,
+          gone || res.status === 409 || res.status === 429 || res.status >= 500,
+        );
+      }
+      // VidLab answered with the file itself: same limits as any download.
       try {
-        const bytes = await Bun.write(tmp, res);
-        if (!bytes) throw new VidlabError(`The file of ${id} came back empty`, 502, null, true);
-        renameSync(tmp, dest);
-        return { bytes, mime: res.headers.get("content-type") };
-      } finally {
-        rmSync(tmp, { force: true });
+        const headers = Object.fromEntries(res.headers.entries());
+        const stored = await downloads.saveResponse(
+          { status: res.status, headers, body: res.body as unknown as AsyncIterable<Uint8Array>, close: () => void res.body?.cancel().catch(() => {}) },
+          { source: "vidlab", dest, signal, where: redactUrl(url) },
+        );
+        return done(stored);
+      } catch (err) {
+        return asVidlab(err);
       }
     },
   };

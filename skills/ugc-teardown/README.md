@@ -6,7 +6,7 @@ Analyze winning TikTok, Instagram Reels, and UGC ad videos with vision and audio
 
 - `SKILL.md` — full agent workflow for single-ad teardowns (native vision or API) and multi-ad pattern merging.
 - `references/schema.md` — structured JSON schema, Markdown card format, system prompt with prompt-injection fencing, and multi-ad merge rubric.
-- `scripts/teardown.py` — standalone Python 3 CLI (stdlib + `ffmpeg`/`ffprobe`, optional `yt-dlp` and Whisper) that prepares frames/transcripts for native vision agents or runs automated teardowns through VidLab (`/v1/chat/completions`) or Gemini.
+- `scripts/teardown.py` — standalone Python 3 CLI (stdlib + `ffmpeg`/`ffprobe`, optional Whisper) that prepares frames/transcripts for native vision agents or runs automated teardowns through VidLab (`/v1/chat/completions`).
 - `LICENSE` — MIT license.
 
 ## Quick install
@@ -40,26 +40,19 @@ export VIDLAB_API_KEY="your-key"
 python3 scripts/teardown.py path/to/ad.mp4 --provider vidlab --out-dir teardowns/
 ```
 
-**Option C — Automated teardown with native video + audio via Gemini (`GEMINI_API_KEY`):**
-
-```bash
-export GEMINI_API_KEY="your-key"
-python3 scripts/teardown.py path/to/ad.mp4 --provider gemini --out-dir teardowns/
-```
-
 **Render any teardown JSON to a Markdown card:**
 
 ```bash
 python3 scripts/teardown.py --render-md teardowns/ad.teardown.json
 ```
 
-You can also pass a TikTok or Instagram URL instead of a local file if `yt-dlp` is installed.
+The script takes local files only and never downloads a URL. Import a file you are authorized to use (`bun run src/cli.ts import-media`), or let the Studio fetch public media through its controlled downloader.
 
 ## Requirements
 
 - Python 3.9+
 - `ffmpeg` and `ffprobe` in `PATH`
-- Optional: `yt-dlp` (for downloading URLs directly), `mlx_whisper` or `whisper` (for local transcripts when not using native audio vision)
+- Optional: `mlx_whisper` or `whisper` (for local transcripts when not using native audio vision)
 
 ## License
 

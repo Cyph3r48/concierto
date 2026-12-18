@@ -6,7 +6,7 @@ Turn 1–3 inspiration images from Pinterest, Instagram, or TikTok (creator, pro
 
 - `SKILL.md` — end-to-end agent workflow for extracting visual DNA from reference pins, writing an original anti-plastic prompt (<= 2,000 chars), and generating 1–4 variations via VidLab.
 - `references/prompt-craft.md` — production vision-to-prompt system prompt (with `<pin_data>` injection fencing), anti-"AI plastic" realism rules, optional lock/swap extraction JSON, golden prompt examples, and VidLab API recipes.
-- `scripts/ref_to_prompt.py` — standalone Python 3 CLI (stdlib only; optional `ffmpeg` for resizing) that reads 1–8 reference images, drafts a <= 2,000-char text-only prompt via VidLab vision, and optionally quotes and generates 1–4 variations on VidLab.
+- `scripts/ref_to_prompt.py` — standalone Python 3 CLI (stdlib only; optional `ffmpeg` for resizing) that reads 1–8 reference images, drafts a <= 2,000-char text-only prompt via VidLab vision, Generation and download go through the Studio adapter (`bun run src/cli.ts image`).
 - `LICENSE` — MIT license.
 
 ## Quick install
@@ -39,17 +39,14 @@ python3 scripts/ref_to_prompt.py pin1.jpg pin2.jpg \
   --out prompt.txt
 ```
 
-**Draft the prompt AND quote/generate 4 variations on VidLab:**
+**Quote and generate 4 variations through the Studio adapter:**
 
 ```bash
-python3 scripts/ref_to_prompt.py pin1.jpg pin2.jpg \
-  --kind creator \
-  --aspect 9:16 \
-  --vibe "bright apartment hallway, natural daylight" \
-  --generate --takes 4 --out-dir outputs/
+bun run src/cli.ts image --prompt-file prompt.txt --aspect 9:16 --takes 4                      # quote only
+bun run src/cli.ts image --prompt-file prompt.txt --aspect 9:16 --takes 4 --max-total-usd 1.00 --out-dir outputs/
 ```
 
-Add `--dry-run` with `--generate` to preview the prompt and exact VidLab quote without spending credits.
+The adapter sends the key to the VidLab API origin only, refuses redirects on keyed calls, and fetches finished files with a separate, credential-free request. The script no longer generates or downloads anything itself.
 
 ## Requirements
 
