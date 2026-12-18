@@ -121,17 +121,9 @@ Generate and compare video takes across `VidLab 1.5`, `Vidra 3.0` (up to 30s 4K)
 
 ---
 
-## Remote Access & Hosting
+## Access
 
-Because the studio runs local SQLite + FFmpeg media processing on disk, the cleanest ways to access it remotely are:
-
-- **Cloudflare Tunnel (fastest, keeps media local):**
-  ```bash
-  STUDIO_ALLOW_HOST="*.trycloudflare.com" bun run start
-  cloudflared tunnel --url http://127.0.0.1:7777
-  ```
-- **Docker / VPS / Cloudflare Containers:** Build with the included [`Dockerfile`](Dockerfile) and mount persistent volumes for `/app/data`, `/app/projects`, and `/app/library`.
-- **Static UI preview on Vercel:** Build `apps/studio` (`cd apps/studio && bun run build`) and rewrite `/api/*` to your running Studio backend.
+The Studio is single-user and loopback-only: it binds `127.0.0.1` and answers only that Host. There is no tunnel, remote-host or hosted mode in this release. See [`SECURITY.md`](SECURITY.md) for the outbound network policy.
 
 ---
 

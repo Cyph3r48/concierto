@@ -45,12 +45,15 @@ function findChrome() {
 
 // CPU rasterizing: the same pixels on every machine, and it works where Chrome gets no GPU
 // (a sandbox, CI, a remote shell).
-const CHROME_ARGS = ['--force-color-profile=srgb', '--font-render-hinting=none', '--disable-gpu'];
+// The renderer opens local files only: every host name fails to resolve, and the page's own
+// requests are aborted unless they are file: or data: URLs.
+const CHROME_ARGS = ['--force-color-profile=srgb', '--font-render-hinting=none', '--disable-gpu', '--host-resolver-rules=MAP * ~NOTFOUND', '--no-proxy-server'];
 const { chromium } = loadPlaywright();
 const tl = JSON.parse(fs.readFileSync(timelinePath, 'utf8'));
 const browser = await chromium.launch({ executablePath: findChrome(), headless: true, args: CHROME_ARGS });
 try {
   const page = await browser.newPage({ viewport: { width: tl.width, height: tl.height }, deviceScaleFactor: 1 });
+  await page.route('**/*', route => (/^(file|data|blob):/.test(route.request().url()) ? route.continue() : route.abort()));
   await page.goto(pathToFileURL(path.resolve(htmlPath)).href);
   await page.evaluate(t => window.setup(t), tl);
   await page.evaluate(() => document.fonts.ready);

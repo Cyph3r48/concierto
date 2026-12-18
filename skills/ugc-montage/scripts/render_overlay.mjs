@@ -49,13 +49,15 @@ function findChrome() {
   return found;
 }
 
-const CHROME_ARGS = ['--force-color-profile=srgb', '--font-render-hinting=none', '--disable-gpu'];
+// Local files only: host names fail to resolve and non-file page requests are aborted.
+const CHROME_ARGS = ['--force-color-profile=srgb', '--font-render-hinting=none', '--disable-gpu', '--host-resolver-rules=MAP * ~NOTFOUND', '--no-proxy-server'];
 const { chromium } = loadPlaywright();
 const tl = JSON.parse(fs.readFileSync(timelinePath, 'utf8'));
 const browser = await chromium.launch({ executablePath: findChrome(), headless: true, args: CHROME_ARGS });
 
 try {
   const page = await browser.newPage({ viewport: { width: tl.width, height: tl.height }, deviceScaleFactor: 1 });
+  await page.route('**/*', route => (/^(file|data|blob):/.test(route.request().url()) ? route.continue() : route.abort()));
   await page.goto(pathToFileURL(path.resolve(htmlPath)).href);
   await page.evaluate(t => window.setup(t), tl);
   await page.evaluate(() => document.fonts.ready);

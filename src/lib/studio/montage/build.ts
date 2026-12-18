@@ -21,8 +21,6 @@ export interface BuildOptions {
   /** The stages to bring up to date. Default: all eight. */
   stages?: readonly MontageStageId[] | null;
   fresh?: boolean;
-  /** Let the engine call ElevenLabs when the converted voice is out of date. Default false. */
-  convert?: boolean;
   signal?: AbortSignal;
   onEvent?: (event: MontageEvent) => void;
   /** Who is building, for the project's event log. */
@@ -41,7 +39,7 @@ export async function buildMontage(engine: MontageEngine, key: string, options: 
   // What this build reads, fixed now: an edit made while it runs leaves the cut stale.
   const builtFrom = hashEditInputs(project);
   const stages = options.stages?.length ? MONTAGE_STAGES.filter((s) => options.stages!.includes(s)) : [...MONTAGE_STAGES];
-  const result = await engine.run(projectDir, { stages, fresh: options.fresh, offline: !options.convert, signal: options.signal, onEvent: options.onEvent });
+  const result = await engine.run(projectDir, { stages, fresh: options.fresh, signal: options.signal, onEvent: options.onEvent });
 
   const final = stages.includes("verify") ? result.measured.final : null;
   if (!final) return { ...result, master: null, updated_at: null };

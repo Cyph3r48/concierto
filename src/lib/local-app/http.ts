@@ -54,26 +54,12 @@ export function fail(status: number, error: string, extra: Record<string, unknow
 // Guards
 // ---------------------------------------------------------------------------
 
-export interface GuardOptions {
-  /**
-   * One extra Host the server also answers to (a tunnel), read on every request so tests and
-   * long-running servers see env changes. `*.trycloudflare.com` allows any quick tunnel.
-   */
-  extraHost?: () => string | null | undefined;
+function isAllowedHost(host: string, port: number): boolean {
+  return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
 }
 
-function isAllowedHost(host: string, port: number, extra: string | null): boolean {
-  if (host === `127.0.0.1:${port}` || host === `localhost:${port}`) return true;
-  if (!extra) return false;
-  if (extra === "*.trycloudflare.com") return /^[a-z0-9-]+\.trycloudflare\.com$/.test(host);
-  return host === extra;
-}
-
-function isAllowedOrigin(origin: string, port: number, extra: string | null): boolean {
-  if (origin === `http://127.0.0.1:${port}` || origin === `http://localhost:${port}`) return true;
-  if (!extra) return false;
-  if (extra === "*.trycloudflare.com") return /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(origin);
-  return origin === `https://${extra}`;
+function isAllowedOrigin(origin: string, port: number): boolean {
+  return origin === `http://127.0.0.1:${port}` || origin === `http://localhost:${port}`;
 }
 
 export const MUTATING_METHODS: ReadonlySet<string> = new Set(["POST", "PATCH", "PUT", "DELETE"]);
@@ -83,13 +69,12 @@ export const MUTATING_METHODS: ReadonlySet<string> = new Set(["POST", "PATCH", "
  * Origin and no cross-site Sec-Fetch-Site (CSRF defence). Returns a rejection Response, or
  * null when the request may proceed.
  */
-export function guardRequest(req: Request, port: number, options: GuardOptions = {}): Response | null {
-  const extra = options.extraHost?.()?.trim().toLowerCase() || null;
+export function guardRequest(req: Request, port: number): Response | null {
   const host = req.headers.get("host")?.trim().toLowerCase() ?? "";
-  if (!isAllowedHost(host, port, extra)) return fail(403, "Forbidden host");
+  if (!isAllowedHost(host, port)) return fail(403, "Forbidden host");
   if (MUTATING_METHODS.has(req.method)) {
     const origin = req.headers.get("origin")?.trim().toLowerCase() ?? "";
-    if (!isAllowedOrigin(origin, port, extra)) return fail(403, "Forbidden origin");
+    if (!isAllowedOrigin(origin, port)) return fail(403, "Forbidden origin");
     const site = req.headers.get("sec-fetch-site");
     if (site && site !== "same-origin" && site !== "none") return fail(403, "Forbidden cross-site request");
   }

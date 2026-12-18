@@ -21,7 +21,8 @@ Usage:
       --events       one JSON object per line on stdout: {stage, state, progress, message}
       --plan         print which stages are cached or stale as JSON, build nothing
       --fresh        ignore every cache, the whisper cache included
-      --offline      never call ElevenLabs: fail when the converted voice is out of date
+      --offline      accepted and ignored: the engine never uses the network, and fails when the
+                     converted voice is out of date
       --voice-only   stop the audio stage after the clean voice track (work/voice_clean.wav)
       --adopt        record the current inputs as what the files on disk were built from
       --engine <n>   refuse to run unless this is engine <n> (the per-project shim pins it)
@@ -55,7 +56,6 @@ FPS = 30
 SIZES = {"9:16": (1080, 1920)}
 WHISPER_MODEL = "mlx-community/whisper-large-v3-turbo"
 STS_MODEL = "eleven_multilingual_sts_v2"
-ELEVENLABS_URL = "https://api.elevenlabs.io"
 BGM_FADE_IN, BGM_FADE_OUT = 0.6, 1.6
 AUDIO_FADE_IN, AUDIO_FADE_OUT = 0.012, 0.012
 ONSET_PAD, TAIL_PAD = 0.12, 0.22  # used only for a take without explicit trims
@@ -752,41 +752,6 @@ def clip_audio_chain(i: int, cut: dict, gain_db: float) -> str:
             f"afade=t=in:d={AUDIO_FADE_IN},afade=t=out:st={cut['dur'] - AUDIO_FADE_OUT:.6f}:d={AUDIO_FADE_OUT}[a{i}]")
 
 
-def elevenlabs_key() -> str:
-    key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
-    env_path = next((p / ".env" for p in ENGINE_DIR.parents if (p / ".env").exists() and (p / "src").is_dir()), None)
-    if not key and env_path:
-        for ln in env_path.read_text().splitlines():
-            if ln.startswith("ELEVENLABS_API_KEY="):
-                key = ln.split("=", 1)[1].strip().strip('"').strip("'")
-                break
-    if not key:
-        raise Fail("ELEVENLABS_API_KEY not found in the environment or .env")
-    return key
-
-
-def elevenlabs_sts(b: Build, src_wav: Path, dst_mp3: Path) -> None:
-    """Speech-to-Speech keeps timing, so lip-sync is untouched. The key never reaches a log."""
-    sts = b.sts
-    settings = json.dumps(dict(stability=sts["stability"], similarity_boost=sts["similarity"], style=sts["style"],
-                               use_speaker_boost=True))
-    base = os.environ.get("ELEVENLABS_BASE_URL", ELEVENLABS_URL).rstrip("/")
-    tmp = dst_mp3.with_name(f".{dst_mp3.name}.tmp")
-    run(["curl", "-sS", "--fail-with-body", "-X", "POST",
-         f"{base}/v1/speech-to-speech/{sts['voice_id']}?output_format=mp3_44100_192",
-         "-H", f"xi-api-key: {elevenlabs_key()}",
-         "-F", f"audio=@{src_wav}",
-         "-F", f"model_id={sts['model']}",
-         "-F", "remove_background_noise=true",
-         "-F", f"voice_settings={settings}",
-         "-o", tmp])
-    tmp.replace(dst_mp3)
-    write_json(b.work / "voice_elevenlabs.json",
-               dict(source_sha256=b.sha(src_wav), voice_id=sts["voice_id"], model=sts["model"],
-                    stability=sts["stability"], similarity=sts["similarity"], style=sts["style"],
-                    remove_background_noise=True, credits=None, created_at=now_iso()))
-
-
 def build_voice(b: Build, cuts: list[dict]) -> Path:
     """The clean, pre-music voice track: each winner trimmed and levelled, end to end."""
     voice_clean = b.work / "voice_clean.wav"
@@ -810,7 +775,7 @@ def build_voice(b: Build, cuts: list[dict]) -> Path:
     return voice_clean
 
 
-def stage_audio(b: Build, offline: bool, voice_only: bool) -> None:
+def stage_audio(b: Build, voice_only: bool) -> None:
     cuts = json.loads((b.work / "cuts.json").read_text(encoding="utf-8"))
     total = cuts[-1]["start"] + cuts[-1]["dur"]
     voice_clean = build_voice(b, cuts)
@@ -821,13 +786,8 @@ def stage_audio(b: Build, offline: bool, voice_only: bool) -> None:
     if b.sts["enabled"]:
         status = b.voice_status()
         if status["state"] != "fresh":
-            if offline:
-                raise Fail(f"{status['reason']}. Press Convert in Voice & Music, or turn Speech-to-Speech off.")
-            if not b.sts["voice_id"]:
-                raise Fail("Speech-to-Speech is on but no voice is chosen")
-            OUT.progress(0.45, "Converting the voice with ElevenLabs")
-            OUT.log(f"  running ElevenLabs Speech-to-Speech ({b.sts['voice_id']}) on the clean voice track")
-            elevenlabs_sts(b, voice_clean, b.converted())
+            # The engine never touches the network: the conversion is a separate, explicit job.
+            raise Fail(f"{status['reason']}. Press Convert in Voice & Music, or turn Speech-to-Speech off.")
         elif not (b.work / "voice_elevenlabs.json").exists():
             write_json(b.work / "voice_elevenlabs.json",
                        dict(legacy=True, source_sha256=b.sha(voice_clean), voice_id=b.sts["voice_id"],
@@ -1086,7 +1046,7 @@ def main(argv: list[str]) -> int:
             elif st == "overlay":
                 stage_overlay(b)
             elif st == "audio":
-                stage_audio(b, "--offline" in flags, "--voice-only" in flags)
+                stage_audio(b, "--voice-only" in flags)
             elif st == "video":
                 stage_video(b)
             elif st == "proxy":

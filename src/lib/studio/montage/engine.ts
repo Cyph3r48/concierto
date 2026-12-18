@@ -76,8 +76,6 @@ export interface MontageRunOptions {
   fresh?: boolean;
   /** Stop the audio stage after the clean voice track. */
   voiceOnly?: boolean;
-  /** Never call ElevenLabs: fail when the converted voice is out of date. Default true. */
-  offline?: boolean;
   signal?: AbortSignal;
   onEvent?: (event: MontageEvent) => void;
 }
@@ -103,6 +101,19 @@ export interface PythonMontageOptions {
   script?: string;
   /** Added to the engine's environment (tests point it at a fake whisper). */
   env?: Record<string, string>;
+}
+
+/**
+ * What the engine and its renderer inherit from Studio's environment: tool locations and
+ * locale, nothing else. Provider keys loaded from `.env` never reach them, and Hugging Face
+ * is told to stay offline so a missing whisper model fails instead of downloading.
+ */
+const ENGINE_ENV_KEYS = ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TZ", "XDG_RUNTIME_DIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "DISPLAY", "WAYLAND_DISPLAY", "CHROME_PATH", "NODE_PATH", "STUDIO_MONTAGE_ENGINE", "STUDIO_MONTAGE_WHISPER", "STUDIO_MONTAGE_X264_PRESET"] as const;
+
+export function engineEnv(base: NodeJS.ProcessEnv = process.env, extra: Record<string, string> = {}): Record<string, string> {
+  const env: Record<string, string> = { HF_HUB_OFFLINE: "1", TRANSFORMERS_OFFLINE: "1", PYTHONUNBUFFERED: "1" };
+  for (const key of ENGINE_ENV_KEYS) if (base[key] !== undefined) env[key] = base[key]!;
+  return { ...env, ...extra };
 }
 
 const isStage = (value: unknown): value is MontageStageId => typeof value === "string" && (MONTAGE_STAGES as readonly string[]).includes(value);
@@ -134,7 +145,7 @@ function parseEvent(line: string): (MontageEvent & { result?: MontageResult }) |
 export function createPythonMontage(options: PythonMontageOptions = {}): MontageEngine {
   const python = options.python ?? "python3";
   const script = options.script ?? MONTAGE_SCRIPT;
-  const env = { ...process.env, ...options.env, PYTHONUNBUFFERED: "1" };
+  const env = engineEnv(process.env, options.env);
   /** One run per project at a time: two builds would write the same working files. */
   const busy = new Map<string, Promise<unknown>>();
   const inTurn = <T>(projectDir: string, work: () => Promise<T>): Promise<T> => {
@@ -171,7 +182,6 @@ export function createPythonMontage(options: PythonMontageOptions = {}): Montage
       const args = [python, script, "--project", projectDir, "--events", ...(run.stages ?? [])];
       if (run.fresh) args.push("--fresh");
       if (run.voiceOnly) args.push("--voice-only");
-      if (run.offline ?? true) args.push("--offline");
       if (run.signal?.aborted) throw new MontageError("The build was canceled");
 
       const proc = Bun.spawn(args, { stdout: "pipe", stderr: "pipe", env });

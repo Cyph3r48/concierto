@@ -7,8 +7,8 @@ import { buildCsp, DEFAULT_CSP_DIRECTIVES, serveStatic as serveLocalStatic } fro
 /** Everything the SPA shows comes from this origin: no remote images, media or scripts. */
 export const CSP = buildCsp({
   ...DEFAULT_CSP_DIRECTIVES,
-  "style-src": "'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src": "'self' https://fonts.gstatic.com",
+  "style-src": "'self' 'unsafe-inline'",
+  "font-src": "'self'",
 });
 
 const NOT_BUILT = {
