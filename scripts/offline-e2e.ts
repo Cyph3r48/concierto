@@ -11,13 +11,17 @@
  * What it does: makes two tiny clips with ffmpeg (never downloads), imports one into the
  * research library as a local reference, creates a 9:16 project, saves a script, adds the clips as
  * approved local takes, builds the Montage, exports caption cues, and measures the result with
- * tools of its own: size, codec, integrated loudness against -14 LUFS +/- 1.
+ * tools of its own: size, codec, integrated loudness against -14 LUFS +/- 1. Then it runs the
+ * `export-bundle` command, validates the bundle with the importer, and checks the
+ * reconstructed tracks against the timeline the engine built.
  */
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { cpSync } from "node:fs";
+import { reconstruct, validateBundle } from "../packages/bundle/src/index.ts";
 import { MEMORY_DB, openStudioDb } from "../src/lib/studio/db.ts";
 import { applyScript, applyTakePatch } from "../src/lib/studio/project-edits.ts";
 import { buildMontage } from "../src/lib/studio/montage/build.ts";
@@ -99,6 +103,7 @@ await mutateProject(key, (p) => applyScript(p, SCRIPT.map((c) => ({ title: c.tit
 let { project, projectDir } = readProject(key, { projectsDir });
 writeFileSync(join(projectDir, "script.md"), `# ${project.title}\n\n${project.sequences.map((s, i) => `${i + 1}. ${s.line}`).join("\n")}\n`);
 check(project.sequences.length === SCRIPT.length && project.sequences.every((s, i) => s.line === SCRIPT[i]!.line), "script saved in project.json", `${project.sequences.length} clips`);
+check(project.script_revisions.length === 1 && project.script_revisions[0]!.id === "r1" && project.variants[0]!.revision === "r1", "the saved script is revision r1 and the main variant points at it", project.script_revisions[0]?.hash);
 
 for (const [i, seq] of project.sequences.entries()) {
   const rel = `takes/${seq.id}/local-1.mp4`;
@@ -156,6 +161,36 @@ check(existsSync(srt) && statSync(srt).size > 0 && cues.length > 0, "caption cue
 check(cues.every((c, i) => c.end_s > c.start_s && (i === 0 || c.start_s >= cues[i - 1]!.start_s)) && cues.at(-1)!.end_s <= duration + 0.1, "cues are ordered and inside the master");
 const spoken = cues.map((c) => c.text).join(" ").toLowerCase().replace(/[^a-z ]/g, "");
 check(SCRIPT.every((c) => c.line.toLowerCase().split(" ").every((w) => spoken.includes(w))), "every scripted word appears in the cues");
+
+// --- 5b. bundle export: the real CLI, then the importer, then the tracks against the timeline ----------
+const exported = spawnSync("bun", ["run", join(HERE, "..", "src", "cli.ts"), "export-bundle", projectDir], { encoding: "utf8", env: { ...process.env, AI_VIDEOS_PROJECTS_DIR: projectsDir } });
+console.log(exported.stdout.trim());
+check(exported.status === 0, "export-bundle command succeeded", exported.status === 0 ? "" : (exported.stderr || exported.stdout).slice(-300));
+const bundleDir = join(projectDir, "export", "bundle-r1");
+const bundleCheck = validateBundle(bundleDir);
+check(bundleCheck.ok, "the bundle passes the importer", bundleCheck.ok ? `${bundleCheck.bundle.assets.length} assets, ${bundleCheck.bundle.tracks.length} tracks, ${bundleCheck.warnings.length} warnings` : JSON.stringify(bundleCheck.errors));
+if (bundleCheck.ok) {
+  const edit = reconstruct(bundleCheck.bundle, bundleCheck.root);
+  const timeline = JSON.parse(readFileSync(join(projectDir, "edit", "work", "timeline.json"), "utf8")) as { clips: Array<{ id: string; start: number; dur: number }>; captions: Array<{ start: number; end: number; words: Array<{ text: string }> }> };
+  const near = (a: number, b: number) => Math.abs(a - b) <= 1500; // microseconds; the timeline file rounds to the millisecond
+  const video = edit.tracks.find((t) => t.kind === "video")!;
+  const voice = edit.tracks.find((t) => t.id === "voice")!;
+  check(video.items.length === timeline.clips.length && video.items.every((it, i) => it.assetId.startsWith(`${timeline.clips[i]!.id}-`) && near(it.at, timeline.clips[i]!.start * 1e6) && near(it.end - it.at, timeline.clips[i]!.dur * 1e6)), "reconstructed video track matches the timeline's clips (order, start, length)");
+  check(voice.items.length === video.items.length && voice.items.every((it, i) => it.assetId === video.items[i]!.assetId && it.srcIn === video.items[i]!.srcIn && it.srcOut === video.items[i]!.srcOut && it.at === video.items[i]!.at), "audio items are aligned with their pictures (same slice, same time)");
+  check(edit.captions.cues.length === timeline.captions.length && edit.captions.cues.every((c, i) => near(c.start, timeline.captions[i]!.start * 1e6) && near(c.end, timeline.captions[i]!.end * 1e6) && c.text === timeline.captions[i]!.words.map((w) => w.text).join(" ")), "reconstructed caption cues match the timeline (timing and text)");
+  check(Math.abs(edit.duration / 1e6 - duration) < 0.05, "the timeline length matches the master", `${(edit.duration / 1e6).toFixed(3)}s vs ${duration.toFixed(3)}s`);
+  check(edit.canvas.width === 1080 && edit.canvas.height === 1920 && edit.frameRate.num === 30 && edit.frameRate.den === 1, "canvas and frame rate are carried", `${edit.canvas.width}x${edit.canvas.height} @ ${edit.frameRate.num}/${edit.frameRate.den}`);
+  const manifestText = readFileSync(join(bundleDir, "manifest.json"), "utf8");
+  check(!manifestText.includes(work) && !/https?:\/\//.test(manifestText), "the manifest names no host path and no URL");
+  // A hostile copy of the same bundle is refused by the same importer.
+  const hostile = join(work, "hostile-bundle");
+  cpSync(bundleDir, hostile, { recursive: true });
+  const hm = JSON.parse(manifestText);
+  hm.assets[0].path = "../../../etc/passwd";
+  writeFileSync(join(hostile, "manifest.json"), JSON.stringify(hm));
+  const refused = validateBundle(hostile);
+  check(!refused.ok && refused.errors.some((e) => e.code === "escape"), "negative control: a bundle whose asset path escapes the folder is refused");
+}
 
 // --- 6. no network ----------------------------------------------------------------------------------
 check(fetchAttempts === 0, "no fetch() call was made by the run", `${fetchAttempts} attempts`);
