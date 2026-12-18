@@ -17,6 +17,7 @@ import { loadEnv, PROJECT_ROOT } from "../../lib/env.ts";
 import { studioDbPath } from "../../lib/studio/db.ts";
 import type { AnyJobKind, RecoveryReport } from "../../lib/studio/jobs.ts";
 import { libraryDirPath } from "../../lib/studio/research/library.ts";
+import { MAX_IMPORT_BYTES } from "../../lib/studio/research/media.ts";
 import { createStudioRuntime, type StudioRuntimeOptions } from "../../lib/studio/runtime.ts";
 import { watchProjects } from "../../lib/studio/watch.ts";
 import { getProjectsRoot } from "../../lib/studio-project.ts";
@@ -33,7 +34,7 @@ import {
   quoteJobRoute,
   retryJobRoute,
 } from "./ui/routes/jobs.ts";
-import { getLibraryItemRoute, listLibraryItemsRoute, listLibraryScrapesRoute, serveLibraryMedia } from "./ui/routes/library.ts";
+import { getLibraryItemRoute, importLibraryMediaRoute, listLibraryItemsRoute, listLibraryScrapesRoute, serveLibraryMedia } from "./ui/routes/library.ts";
 import { exportBundleRoute, getMontageRoute, patchEditRoute, patchMusicRoute, patchVoiceRoute, revealInFinder, revealRoute, serveOverlayRoute } from "./ui/routes/montage.ts";
 import {
   createAssetRoute,
@@ -93,6 +94,7 @@ export const ROUTES: readonly Route[] = [
   // Research library
   ["GET", "/api/library/items", listLibraryItemsRoute],
   ["GET", "/api/library/items/:id", getLibraryItemRoute],
+  ["POST", "/api/library/items/:id/media", importLibraryMediaRoute],
   ["GET", "/api/library/scrapes", listLibraryScrapesRoute],
   ["GET", "/api/library/media/:platform/:file", serveLibraryMedia],
 
@@ -185,6 +187,8 @@ export function createStudioServer(options: StudioServerOptions = {}): StudioSer
       hostname: STUDIO_HOSTNAME,
       port: options.port ?? DEFAULT_STUDIO_PORT,
       development: false,
+      // A local file import is up to 500 MB; JSON routes cap their own bodies far lower.
+      maxRequestBodySize: MAX_IMPORT_BYTES + 1024 * 1024,
       ...(options.idleTimeout === undefined ? {} : { idleTimeout: options.idleTimeout }),
       async fetch(req, srv) {
         const rejected = guardRequest(req, srv.port ?? 0);

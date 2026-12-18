@@ -14,6 +14,7 @@ import { Pager } from "../../../components/Pager.tsx";
 import type { LibraryItem, Reference } from "../../../lib/contract.ts";
 import { compact } from "../../../lib/format.ts";
 import type { Feed } from "../useFeed.ts";
+import { MediaUnavailable } from "../MediaUnavailable.tsx";
 import { ItemPanel } from "./ItemPanel.tsx";
 import { LiftBadge } from "./LiftBadge.tsx";
 import { METRIC_LABEL, shownMetrics, type Skin } from "./skins.ts";
@@ -91,7 +92,9 @@ const Slide = memo(function Slide({
         ) : item.thumb_url ? (
           <img src={item.thumb_url} alt="" decoding="async" />
         ) : null}
-        {!item.proxy_url ? (
+        {!item.proxy_url && item.media_unavailable ? (
+          <MediaUnavailable item={item} className="reel-na" />
+        ) : !item.proxy_url ? (
           <span className="reel-wait" role="status">
             <Icon name="clock" className="spin-slow" />
             {fetching ? "Fetching the video" : current ? "Queued for download" : "Not downloaded"}

@@ -10,6 +10,7 @@ import type {
   JobSpecBody,
   JobState,
   JobsResponse,
+  LibraryItem,
   LibraryItemDetail,
   LibraryItemsResponse,
   LibraryScrapesResponse,
@@ -120,6 +121,9 @@ export const api = {
 
   libraryItems: (feed: FeedQuery) => request<LibraryItemsResponse>(`/api/library/items${query({ ...feed })}`),
   libraryItem: (id: string) => request<LibraryItemDetail>(`/api/library/items/${seg(id)}`),
+  /** Put a local file in place of media that could not be fetched. The bytes go to this server only. */
+  importMedia: (id: string, file: File) =>
+    request<{ item: LibraryItem }>(`/api/library/items/${seg(id)}/media`, { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file }),
   libraryScrapes: (project: string | null, platform: Platform) => request<LibraryScrapesResponse>(`/api/library/scrapes${query({ project, platform })}`),
   saveReference: (key: string, body: ReferenceSaveBody) => send<ProjectDetail>("POST", `/api/projects/${seg(key)}/references`, body),
   patchReference: (key: string, refId: string, body: ReferencePatch) => send<ProjectDetail>("PATCH", `/api/projects/${seg(key)}/references/${seg(refId)}`, body),

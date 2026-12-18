@@ -3,8 +3,8 @@
  * and the cached media. The feeds read only from this cache, which is why they are fast, work
  * offline and need no hole in the Content-Security-Policy.
  */
-import { existsSync, statSync } from "node:fs";
-import { extname } from "node:path";
+import { closeSync, existsSync, mkdirSync, openSync, rmSync, statSync, writeSync } from "node:fs";
+import { extname, join } from "node:path";
 import {
   LIBRARY_SORTS,
   type LibraryItemDetail,
@@ -15,6 +15,7 @@ import {
   type Platform,
 } from "../../../../../apps/studio/src/lib/contract.ts";
 import { MAX_PAGE, toWireItem, toWireScrape } from "../../../../lib/studio/research/library.ts";
+import { importLocalMedia, MAX_IMPORT_BYTES } from "../../../../lib/studio/research/media.ts";
 import { savedInIndex } from "../../../../lib/studio/research/references.ts";
 import { ITEM_ID_RE } from "../../../../lib/studio/research/types.ts";
 import { assertInsideDir } from "../../../../lib/studio-media.ts";
@@ -123,4 +124,48 @@ export function serveLibraryMedia({ req, app, params }: RouteContext): Response 
   if (!existsSync(abs) || !statSync(abs).isFile()) return fail(404, "Media not found");
   // A cached file never changes under its name, so the browser may keep it for the session.
   return streamFile(req, abs, type, "private, max-age=3600");
+}
+
+/**
+ * `POST /api/library/items/:id/media`: the body is the bytes of a local file the operator chose.
+ * It goes to a temporary file inside the library folder, then through `importLocalMedia`, the
+ * operation `bun run src/cli.ts import-media` runs: the type is read from the bytes, must match
+ * the item (video or image), and the file is copied in by an atomic rename. Needs no network.
+ * Answers with the refreshed item, and tells open feeds it changed.
+ */
+export async function importLibraryMediaRoute({ req, app, params }: RouteContext): Promise<Response> {
+  const id = decodeItemId(params.id!);
+  if (!app.library.get(id)) throw new HttpError(404, `Item not found: ${id}`);
+  const declared = Number(req.headers.get("content-length") ?? "0");
+  if (declared > MAX_IMPORT_BYTES) throw new HttpError(413, "That file is larger than the 500 MB import limit");
+  if (!req.body) throw new HttpError(400, "Send the file as the request body");
+
+  const dir = join(app.library.mediaDir, ".incoming");
+  mkdirSync(dir, { recursive: true });
+  const tmp = join(dir, `${crypto.randomUUID()}.upload`);
+  const fd = openSync(tmp, "wx", 0o600);
+  let size = 0;
+  try {
+    for await (const chunk of req.body as unknown as AsyncIterable<Uint8Array>) {
+      size += chunk.byteLength;
+      if (size > MAX_IMPORT_BYTES) throw new HttpError(413, "That file is larger than the 500 MB import limit");
+      writeSync(fd, chunk);
+    }
+    closeSync(fd);
+    try {
+      await importLocalMedia(app.library, id, tmp);
+    } catch (err) {
+      throw new HttpError(400, err instanceof Error ? err.message.replaceAll(tmp, "That file") : "Could not import that file");
+    }
+  } finally {
+    try {
+      closeSync(fd);
+    } catch {
+      // already closed
+    }
+    rmSync(tmp, { force: true });
+  }
+  app.bus.publish("library", { scrape_id: null, added: 0, item_id: id });
+  const row = app.library.get(id)!;
+  return json({ item: toWireItem(row, savedInIndex(app.projectsDir).get(id) ?? []) });
 }

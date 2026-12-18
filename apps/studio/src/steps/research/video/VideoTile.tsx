@@ -72,7 +72,7 @@ export const VideoTile = memo(function VideoTile({
         ) : (
           <span className="vtile-blank">
             <Icon name={PLATFORM_ICON[item.platform]} />
-            <span>{fetching ? "Fetching" : "Hover to fetch"}</span>
+            <span>{item.media_unavailable ? "Media unavailable" : fetching ? "Fetching" : "Hover to fetch"}</span>
           </span>
         )}
         {playing && item.proxy_url ? <video src={item.proxy_url} muted loop autoPlay playsInline preload="auto" disablePictureInPicture aria-hidden="true" /> : null}

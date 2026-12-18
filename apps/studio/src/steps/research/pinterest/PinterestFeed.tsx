@@ -15,6 +15,7 @@ import { Pager } from "../../../components/Pager.tsx";
 import { api } from "../../../lib/api.ts";
 import type { Board, LibraryItem, Reference } from "../../../lib/contract.ts";
 import { fitMasonry, packMasonry, PIN_GAP } from "../../../lib/masonry.ts";
+import { MediaUnavailable } from "../MediaUnavailable.tsx";
 import { flyToDock } from "../MoodboardDock.tsx";
 import type { Feed } from "../useFeed.ts";
 import { PIN_BOARDS, PinCard, SavePill } from "./PinCard.tsx";
@@ -74,7 +75,7 @@ function PinLightbox({
       {pin ? (
         <div className="lb">
           <div className="lb-stage">
-            {pin.media_url || pin.thumb_url ? <img src={pin.media_url ?? pin.thumb_url ?? undefined} alt={pin.title ?? "Pin, full size"} /> : <span className="muted">This pin's image is not cached</span>}
+            {pin.media_url || pin.thumb_url ? <img src={pin.media_url ?? pin.thumb_url ?? undefined} alt={pin.title ?? "Pin, full size"} /> : pin.media_unavailable ? <MediaUnavailable item={pin} /> : <span className="muted">This pin's image is not cached</span>}
             {at > 0 ? (
               <button type="button" className="lb-nav is-prev icon-btn" onClick={() => onMove(at - 1)} aria-label="Previous pin">
                 <Icon name="left" />

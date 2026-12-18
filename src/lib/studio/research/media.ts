@@ -134,7 +134,7 @@ export async function ensureMedia(
 }
 
 /** The most a local import will take in. */
-const MAX_IMPORT_BYTES = 500 * 1024 * 1024;
+export const MAX_IMPORT_BYTES = 500 * 1024 * 1024;
 
 /**
  * Put a local file the operator is authorized to use in place of media that could not be

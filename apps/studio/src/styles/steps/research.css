@@ -1224,3 +1224,23 @@
 @media (prefers-reduced-motion: reduce) {
   .reel-scroll { scroll-behavior: auto; }
 }
+
+/* Media unavailable: why a fetch was refused, and the way forward (import a local file). */
+.media-na {
+  display: grid;
+  gap: 8px;
+  max-width: 280px;
+  padding: 14px 16px;
+  border: 1px solid var(--studio-chip-line);
+  border-radius: 14px;
+  background: var(--studio-chip);
+  color: var(--aiops-text-on-media, #fff);
+  backdrop-filter: blur(6px);
+}
+.media-na-title { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 15px; font-weight: 700; }
+.media-na-title .i { width: 16px; height: 16px; }
+.media-na-note, .media-na-problem { margin: 0; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.media-na-problem { font-weight: 600; }
+.media-na-import { justify-self: start; }
+.reel-na { position: absolute; top: 50%; left: 50%; translate: -50% -50%; z-index: 2; }
+.lb-stage .media-na { color: var(--aiops-text); background: var(--aiops-subtle); border-color: var(--aiops-border); }
