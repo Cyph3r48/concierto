@@ -1,11 +1,15 @@
 // A ugc-bundle/1 folder in, a ProjectState out. This is the import boundary: bundle microseconds become seconds here.
 //
 //   main video track  -> the first EDL (author 'import'); its assets become the project's assets, in order of first use
+//   caption cues      -> mapped back to asset time through the main track, then spread into words: the transcript the
+//                        agents read (no ASR). The Captioner still writes the captions for the new cut.
 //   audio on the clips -> the clips' own audio (an audio track that repeats the main track's items)
 //   other audio        -> pass-through layers (music keeps its gain and fades)
 //   anything else      -> named in `unsupported`, and handed back in the result bundle. Nothing is dropped silently.
 import { reconstruct, validateBundle } from '../../bundle/src/index.ts';
 import type { EditableItem, EditableProject, EditableTrack } from '../../bundle/src/index.ts';
+import { flagFillers } from './archivist.ts';
+import { cuesToSource, spreadWords, wordsOfCues } from './captions-in.ts';
 import { newState } from './state.ts';
 import type { Asset, AudioLayer, Clip, ProjectState, StylePack } from './types.ts';
 import { usToSec } from './units.ts';
@@ -62,6 +66,15 @@ export function importBundle(bundleDir: string, dir: string, brief: string, styl
     }
   }
   for (const l of layers) for (const a of l.assets) a.duration = usToSec(declared.get(a.id)!.duration);
+
+  // Captions: timeline time -> asset time, so the agents get a transcript with no ASR run.
+  const seconds = (i: EditableItem) => ({ assetId: i.assetId, srcIn: usToSec(i.srcIn), srcOut: usToSec(i.srcOut), at: usToSec(i.at) });
+  const cues = edit.captions.cues.map((c) => ({ start: usToSec(c.start), end: usToSec(c.end), text: c.text }));
+  const mapped = cuesToSource(main.items.map(seconds), cues);
+  const words = wordsOfCues(mapped, flagFillers);
+  for (const a of assets) a.words = words.get(a.id) ?? [];
+  const lost = cues.reduce((n, c) => n + spreadWords(c.text, c.start, c.end).length, 0) - mapped.reduce((n, c) => n + spreadWords(c.text, c.srcStart, c.srcEnd).length, 0);
+  if (lost > 0) unsupported.push(`captions: ${lost} word${lost === 1 ? '' : 's'} fall${lost === 1 ? 's' : ''} where no clip of the main video track plays and ${lost === 1 ? 'is' : 'are'} not carried`);
 
   const s = newState(dir, assets, brief, stylePack);
   s.layers = layers;

@@ -75,7 +75,8 @@ export async function indexAssets(assets: Asset[], tools: Indexers = live): Prom
   for (const [i, a] of assets.entries()) {
     const at = reel[i].offset;
     // An asset with no audio stream has no silences and nothing to transcribe; asking ffmpeg for them would fail.
-    const [sil, cuts, w] = await Promise.all([a.hasAudio ? tools.detectSilences(a.path) : [], tools.detectScenes(a.path), a.hasAudio ? tools.transcribe(a.path) : []]);
+    // A transcript that came with the asset (a bundle's captions) replaces ASR.
+    const [sil, cuts, w] = await Promise.all([a.hasAudio ? tools.detectSilences(a.path) : [], tools.detectScenes(a.path), a.words ?? (a.hasAudio ? tools.transcribe(a.path) : [])]);
     words.push(...w.map((x) => ({ ...x, start: x.start + at, end: x.end + at })));
     silences.push(...sil.map((x) => ({ start: x.start + at, end: x.end + at })));
     sceneCuts.push(...cuts.map((t) => t + at));

@@ -14,7 +14,8 @@ export type ReworkAgent = Exclude<AgentName, 'archivist' | 'critic'>;
 export interface Word { text: string; start: number; end: number; filler: boolean }
 
 // One footage file. `duration` is what the importer was told; the Archivist measures the real one.
-export interface Asset { id: string; path: string; duration: number; hasAudio: boolean }
+// `words` is a transcript the importer already has, in asset time; the Archivist uses it instead of running ASR.
+export interface Asset { id: string; path: string; duration: number; hasAudio: boolean; words?: Word[] }
 // Where an asset sits on the reel: `offset` seconds from the start of the reel.
 export interface ReelSlot { assetId: string; offset: number; duration: number }
 
