@@ -122,6 +122,7 @@ export default function ScriptStep({ detail: d }: StepProps) {
       <PageHead icon={STEP_ICON.script} title="Brief & Script" lead={<>{draft.clips.length
               ? `${draft.clips.length} ${draft.clips.length === 1 ? "clip" : "clips"} · ${totals.words} spoken words · est. ${secs(totals.estimate_s)} of speech · ${secs(totals.planned_s, 0)} of clips against a ${secs(target, 0)} target`
               : "No clips written yet"}</>} leadClass="num">
+        {project.variants[0]?.revision ? <span className="muted num" title="Every save that changes the script keeps a revision">Script revision {project.variants[0].revision}</span> : null}
         <span className={`save-state is-${state}`} role="status">
           <Icon name={state === "saved" ? "check" : state === "saving" ? "clock" : state === "dirty" ? "text" : "x"} className={state === "saving" ? "spin-slow" : undefined} />
           {SAVE_TEXT[state]}

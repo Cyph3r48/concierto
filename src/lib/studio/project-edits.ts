@@ -6,7 +6,7 @@
  */
 import type { AssetCreateBody, AssetPatch, Brief, EditPatch, MusicPatch, ScriptClip, SequencePatch, TakePatch, VoicePatch } from "../../../apps/studio/src/lib/contract.ts";
 import { MAX_IMAGE_REFS, nextClipId } from "../../../apps/studio/src/lib/wiring.ts";
-import type { StudioAsset, StudioProject, StudioSequence, StudioTake } from "../studio-project.ts";
+import { hashScript, scriptSnapshot, type StudioAsset, type StudioProject, type StudioSequence, type StudioTake } from "../studio-project.ts";
 
 export class EditRefusal extends Error {
   constructor(
@@ -65,6 +65,23 @@ export function applyScript(project: StudioProject, clips: readonly ScriptClip[]
     if (!byId.has(seq.id)) seq.audio_ref = i === 0 ? null : "voice";
   });
   project.sequences = next;
+  recordScriptRevision(project);
+}
+
+/**
+ * Keep the script as it now stands as a new revision, unless it is the text of the latest one.
+ * Earlier revisions are never changed or removed, and ids are never reused. The variants that
+ * followed the latest revision follow the new one.
+ */
+function recordScriptRevision(project: StudioProject): void {
+  const clips = scriptSnapshot(project.sequences);
+  const hash = hashScript(clips);
+  const latest = project.script_revisions.at(-1);
+  if (latest?.hash === hash) return;
+  const n = Math.max(0, ...project.script_revisions.map((r) => Number(/^r(\d+)$/.exec(r.id)?.[1] ?? 0))) + 1;
+  const revision = { id: `r${n}`, created_at: new Date().toISOString(), hash, clips };
+  project.script_revisions.push(revision);
+  for (const variant of project.variants) if (variant.revision === (latest?.id ?? null)) variant.revision = revision.id;
 }
 
 // ---------------------------------------------------------------------------

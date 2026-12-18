@@ -253,6 +253,21 @@ export interface Edit {
   built_from: string | null;
 }
 
+/** One saved state of the script. Revisions are only appended. */
+export interface ScriptRevision {
+  id: string;
+  created_at: string;
+  hash: string;
+  clips: Array<{ id: string; title: string; line: string; caption: string | null; visual: string; duration_s: number }>;
+}
+
+/** A version of the ad; it points at the script revision it was written from. */
+export interface Variant {
+  id: string;
+  label: string;
+  revision: string | null;
+}
+
 export interface Project {
   schemaVersion: 2;
   slug: string;
@@ -267,6 +282,8 @@ export interface Project {
   references: Reference[];
   assets: Asset[];
   sequences: Sequence[];
+  script_revisions: ScriptRevision[];
+  variants: Variant[];
   final: Final;
   voice: Voice;
   music: Music;

@@ -308,6 +308,24 @@ export interface StudioFinal {
   assembled_at: string | null;
 }
 
+/** One saved state of the script: the clips as they were written. Revisions are only ever appended. */
+export interface StudioScriptRevision {
+  /** `r1`, `r2`, ... Never reused. */
+  id: string;
+  created_at: string;
+  /** First 12 hex of the sha256 of `clips`: two revisions with the same text have the same hash. */
+  hash: string;
+  clips: Array<{ id: string; title: string; line: string; caption: string | null; visual: string; duration_s: number }>;
+}
+
+/** A version of the ad. It points at the script revision it was written from. */
+export interface StudioVariant {
+  id: string;
+  label: string;
+  /** A `StudioScriptRevision.id`; null while the script is empty. */
+  revision: string | null;
+}
+
 export interface StudioProject {
   schemaVersion: typeof STUDIO_SCHEMA_VERSION;
   slug: string;
@@ -322,6 +340,10 @@ export interface StudioProject {
   references: StudioReference[];
   assets: StudioAsset[];
   sequences: StudioSequence[];
+  /** Every saved state of the script, oldest first. Added after v2; `upgradeProject` seeds it. */
+  script_revisions: StudioScriptRevision[];
+  /** Today one, `main`, which follows the latest revision. */
+  variants: StudioVariant[];
   final: StudioFinal;
   /** v2 */
   voice: StudioVoice;
@@ -470,6 +492,15 @@ function fillDeep(target: Loose, defaults: Loose): void {
   }
 }
 
+/** The script as a revision stores it. */
+export function scriptSnapshot(sequences: readonly StudioSequence[]): StudioScriptRevision["clips"] {
+  return sequences.map((s) => ({ id: s.id, title: s.title ?? s.id, line: s.line, caption: s.caption, visual: s.visual, duration_s: s.duration_s }));
+}
+
+export function hashScript(clips: StudioScriptRevision["clips"]): string {
+  return createHash("sha256").update(stableStringify(clips)).digest("hex").slice(0, 12);
+}
+
 /** Which platform a source URL belongs to, when it is one we know. */
 export function platformOfUrl(url: string | null | undefined): StudioPlatform | null {
   if (!url) return null;
@@ -602,6 +633,14 @@ export function upgradeProject(raw: unknown): StudioProject {
   for (const ref of raw.references as unknown[]) if (isRecord(ref)) upgradeReference(ref);
   for (const asset of raw.assets as unknown[]) if (isRecord(asset)) upgradeAsset(asset);
   for (const seq of raw.sequences as unknown[]) if (isRecord(seq)) upgradeSequence(seq);
+
+  // A project from before revisions gets its current script as r1, stamped with its own last save,
+  // so reading it twice gives the same revision.
+  if (!Array.isArray(raw.script_revisions)) {
+    const clips = scriptSnapshot((raw.sequences as StudioSequence[]).filter((q) => isRecord(q) && typeof q.line === "string"));
+    raw.script_revisions = clips.length ? [{ id: "r1", created_at: typeof raw.updated_at === "string" ? raw.updated_at : new Date().toISOString(), hash: hashScript(clips), clips }] : [];
+  }
+  if (!Array.isArray(raw.variants)) raw.variants = [{ id: "main", label: "Main", revision: (raw.script_revisions as StudioScriptRevision[]).at(-1)?.id ?? null }];
 
   for (const [key, defaults] of [
     ["voice", defaultVoice()],
@@ -1154,6 +1193,8 @@ export function createStudioProject(
     references: [],
     assets: [],
     sequences: [],
+    script_revisions: [],
+    variants: [{ id: "main", label: "Main", revision: null }],
     final: emptyFinal(),
     voice: defaultVoice(),
     music: defaultMusic(),
