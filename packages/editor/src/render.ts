@@ -1,0 +1,102 @@
+// EDL + captions -> one ffmpeg command. Also frame sampling and loudness measurement for the Critic.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { run, probeDuration } from './proc.ts';
+import { mapCues, tlDuration, toAss } from './timeline.ts';
+import type { ProjectState, Render } from './types.ts';
+
+export interface Frame { t: number; path: string }
+export interface Loudness { lufs: number; truePeak: number }
+
+// The seam the director and Critic use, so tests can stub ffmpeg.
+export interface RenderTools {
+  render(s: ProjectState, kind: Render['kind'], onProgress?: (p: number) => void): Promise<Render>;   // p is 0..1
+  sampleFrames(r: Render, n: number): Promise<Frame[]>;
+  loudness(r: Render): Promise<Loudness>;
+  duration(source: string): Promise<number>;     // source length in seconds, for job.start before any media index exists
+}
+
+const PROXY_HEIGHT = 540;
+const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
+
+export function outputSize(media: { width: number; height: number }, kind: Render['kind']) {
+  if (kind === 'final') return { width: media.width, height: media.height };
+  return { width: even((media.width * PROXY_HEIGHT) / media.height), height: PROXY_HEIGHT };
+}
+
+export function buildArgs(s: ProjectState, kind: Render['kind'], out: string, assFile: string): string[] {
+  const media = s.media;
+  const edl = s.edls.at(-1);
+  if (!media || !edl) throw new Error('render needs a media index and an EDL');
+  const { width, height } = outputSize(media, kind);
+  const parts: string[] = [];
+  edl.clips.forEach((c, i) => {
+    parts.push(`[0:v]trim=start=${c.srcIn}:end=${c.srcOut},setpts=PTS-STARTPTS,scale=${width}:${height},setsar=1[v${i}]`);
+    parts.push(`[0:a]atrim=start=${c.srcIn}:end=${c.srcOut},asetpts=PTS-STARTPTS[a${i}]`);
+  });
+  const ins = edl.clips.map((_, i) => `[v${i}][a${i}]`).join('');
+  parts.push(`${ins}concat=n=${edl.clips.length}:v=1:a=1[vc][ac]`);
+  parts.push(`[vc]subtitles=${basename(assFile)}[vo]`);
+  parts.push(`[ac]loudnorm=I=${s.stylePack.audio.lufs}:TP=-1.5:LRA=11[ao]`);
+  const encode = kind === 'proxy'
+    ? ['-c:v', 'libx264', '-preset', 'fast', '-crf', '28']
+    : ['-c:v', 'libx264', '-preset', 'medium', '-crf', '18'];
+  return ['-y', '-v', 'error', '-i', media.source, '-filter_complex', parts.join(';'), '-map', '[vo]', '-map', '[ao]',
+    ...encode, '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-movflags', '+faststart', out];
+}
+
+// ffmpeg's `-progress pipe:1` prints key=value lines; out_time_us is the output position so far.
+export function progressParser(expected: number, onProgress: (p: number) => void): (chunk: string) => void {
+  let pending = '';
+  return (chunk) => {
+    const lines = (pending + chunk).split('\n');
+    pending = lines.pop()!;
+    for (const line of lines) {
+      const m = line.match(/^out_time_us=(\d+)$/);
+      if (m && expected > 0) onProgress(Math.min(1, Number(m[1]) / 1e6 / expected));
+    }
+  };
+}
+
+async function render(s: ProjectState, kind: Render['kind'], onProgress?: (p: number) => void): Promise<Render> {
+  const edl = s.edls.at(-1);
+  if (!s.media || !edl) throw new Error('render needs a media index and an EDL');
+  const id = `r${s.renders.length + 1}`;
+  const dir = join(s.dir, 'renders');
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, `${kind}-${id}.mp4`);
+  const assFile = join(dir, `${kind}-${id}.ass`);
+  writeFileSync(assFile, toAss(mapCues(edl, s.captions ?? []), s.stylePack.captions, outputSize(s.media, kind)));
+  const args = buildArgs(s, kind, path, assFile);
+  if (!onProgress) await run('ffmpeg', args, { cwd: dir });
+  else {
+    await run('ffmpeg', ['-progress', 'pipe:1', '-nostats', ...args], { cwd: dir, onStdout: progressParser(tlDuration(edl), onProgress) });
+    onProgress(1);
+  }
+  return { id, kind, edlVersion: edl.version, path };
+}
+
+async function sampleFrames(r: Render, n: number): Promise<Frame[]> {
+  const dur = await probeDuration(r.path);
+  const dir = join(dirname(r.path), `frames-${r.id}`);
+  mkdirSync(dir, { recursive: true });
+  const frames: Frame[] = [];
+  for (let i = 0; i < n; i++) {
+    const t = (dur * (i + 0.5)) / n;
+    const path = join(dir, `f${String(i).padStart(2, '0')}.jpg`);
+    await run('ffmpeg', ['-y', '-v', 'error', '-ss', t.toFixed(3), '-i', r.path, '-frames:v', '1', '-q:v', '4', path]);
+    frames.push({ t, path });
+  }
+  return frames;
+}
+
+async function loudness(r: Render): Promise<Loudness> {
+  const { stderr } = await run('ffmpeg', ['-nostats', '-v', 'info', '-i', r.path, '-af', 'ebur128=peak=true', '-f', 'null', '-']);
+  const summary = stderr.slice(stderr.lastIndexOf('Summary:'));
+  const lufs = summary.match(/I:\s+(-?[\d.]+|-inf) LUFS/)?.[1];
+  const peak = summary.match(/Peak:\s+(-?[\d.]+|-inf) dBFS/)?.[1];
+  if (lufs === undefined || peak === undefined) throw new Error('could not parse ebur128 output');
+  return { lufs: Number(lufs), truePeak: Number(peak) };
+}
+
+export const liveRender: RenderTools = { render, sampleFrames, loudness, duration: probeDuration };

@@ -1,0 +1,30 @@
+{
+  "name": "Cinematic Founder",
+  "version": "0.1.0",
+  "pacing": { "maxPause": 0.6, "targetLength": [45, 90], "hookMax": 5 },
+  "captions": { "font": "Liberation Sans", "size": 64, "color": "#FFFFFF", "emphasisColor": "#F5C542", "maxWords": 4, "position": "bottom" },
+  "audio": { "lufs": -14 },
+  "rubric": [
+    { "id": "hook-5s", "text": "The hook lands in the first 5 seconds: a concrete claim or question, not a greeting or throat-clearing.", "owner": "storyEditor" },
+    { "id": "single-idea", "text": "The video makes one clear point that matches the brief, and every beat serves it.", "owner": "storyEditor" },
+    { "id": "no-tangents", "text": "No tangents, repeated takes or false starts remain in the transcript.", "owner": "storyEditor" },
+    { "id": "ends-on-point", "text": "The last sentence closes the argument or gives a call to action; it does not trail off.", "owner": "storyEditor" },
+    { "id": "length", "text": "Total length falls inside the pack's target length range.", "owner": "storyEditor" },
+    { "id": "no-long-pause", "text": "No pause over 0.6 s: sampled frames never show a held, silent beat and the transcript has no gaps over 0.6 s.", "owner": "cutter" },
+    { "id": "no-filler", "text": "No filler words (um, uh, you know, like) remain in the cut transcript.", "owner": "cutter" },
+    { "id": "no-word-clipping", "text": "No clip starts or ends mid-word; every cut sits on a word boundary.", "owner": "cutter" },
+    { "id": "caption-safe-zone", "text": "Captions never cover the lower 8% of the frame.", "owner": "captioner" },
+    { "id": "caption-max-words", "text": "No more than 4 words are on screen at once.", "owner": "captioner" },
+    { "id": "caption-sync", "text": "Captions match the spoken words in the transcript, in order, with no missing or invented words.", "owner": "captioner" },
+    { "id": "caption-emphasis", "text": "At most two words per caption are emphasised, and they are the words carrying the meaning.", "owner": "captioner" },
+    { "id": "caption-face", "text": "Captions do not cover the speaker's face in any sampled frame.", "owner": "captioner" }
+  ],
+  "banned": [
+    "bouncy or pop-in animated captions",
+    "all-caps captions on every cue",
+    "stock whoosh or riser on every cut",
+    "greeting openers such as 'hey guys' or 'welcome back'",
+    "more than one emphasis colour",
+    "text within 5% of the frame edge"
+  ]
+}

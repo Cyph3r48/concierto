@@ -1,0 +1,98 @@
+#!/usr/bin/env node
+import { readFileSync } from 'node:fs';
+import { basename, extname, join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { defaultAgents, direct } from './director.ts';
+import { liveLLM } from './llm.ts';
+import { liveRender } from './render.ts';
+import { startServer } from './serve.ts';
+import { simulate } from './simulate.ts';
+import { loadState, newState } from './state.ts';
+import { fmt, tlDuration } from './timeline.ts';
+import type { ProjectState } from './types.ts';
+
+const HELP = `atelier: Phase 0 taste-loop CLI
+
+  node src/cli.ts run <video> --brief "<text>" --pack stylepacks/<name>.json [--name <project>]
+      Run the pipeline and the Critic rework loop, then the final render.
+      Re-running with the same project name resumes from the last completed step.
+      Needs ANTHROPIC_API_KEY after the Archivist step. Projects live in ./project/<name>/.
+  node src/cli.ts report <project>
+      Per-round score, tickets with status, and EDL version history.
+  node src/cli.ts simulate [--name demo] [--speed 1] [--seed 1] [--minutes 8] [--fresh] [--escalate]
+      Play a scripted 5-minute editing job through the real director, with no API key or footage.
+      Writes project/<name>/ like a real run. Refuses to touch an existing project unless --fresh,
+      and --fresh only replaces projects that simulate made. --escalate adds a round that ends in
+      an escalated ticket. A job takes about --minutes at speed 1; --speed divides every wait.
+  node src/cli.ts serve [--port 4317]
+      Serve project/*/events.ndjson as Server-Sent Events on 127.0.0.1: GET /events?project=<name>, GET /projects.
+      Run it in a second terminal beside simulate or run.
+
+Env: ATELIER_WHISPER_MODEL (default "small")`;
+
+function report(s: ProjectState): string {
+  const out: string[] = [`Project ${basename(s.dir)}: ${s.brief}`, '', 'Scores'];
+  if (!s.reviews.length) out.push('  (no critiques yet)');
+  s.reviews.forEach((r, i) => {
+    const fails = Object.entries(r.perRubric).filter(([, ok]) => !ok).map(([id]) => id);
+    out.push(`  round ${i + 1}: ${r.score}/100  render ${r.renderId}${fails.length ? `  failing: ${fails.join(', ')}` : ''}`);
+  });
+  out.push('', 'Tickets');
+  if (!s.tickets.length) out.push('  (none)');
+  for (const t of s.tickets) out.push(`  ${t.id} [${t.status}] ${t.agent} / ${t.rubricRef} at ${fmt(t.tl[0])}-${fmt(t.tl[1])}, rounds ${t.round}: ${t.note}`);
+  out.push('', 'EDL history');
+  if (!s.edls.length) out.push('  (none)');
+  for (const e of s.edls) out.push(`  v${e.version} by ${e.author}: ${e.clips.length} clips, ${tlDuration(e).toFixed(1)} s. ${e.reason}`);
+  const fin = s.renders.find((r) => r.kind === 'final');
+  out.push('', fin ? `Final render: ${fin.path}` : 'Final render: not yet');
+  return out.join('\n');
+}
+
+async function main(argv: string[]) {
+  const { values, positionals } = parseArgs({
+    args: argv, allowPositionals: true,
+    options: { brief: { type: 'string' }, pack: { type: 'string' }, name: { type: 'string' }, speed: { type: 'string' }, port: { type: 'string' }, seed: { type: 'string' }, minutes: { type: 'string' },
+      fresh: { type: 'boolean' }, escalate: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
+  });
+  const [cmd, arg] = positionals;
+  if (values.help || !cmd) { console.log(HELP); return; }
+
+  if (cmd === 'report') {
+    if (!arg) throw new Error('usage: report <project>');
+    const s = loadState(join('project', arg));
+    if (!s) throw new Error(`no project "${arg}" (looked in project/${arg}/state.json)`);
+    console.log(report(s));
+    return;
+  }
+  if (cmd === 'run') {
+    if (!arg || !values.brief || !values.pack) throw new Error('usage: run <video> --brief "<text>" --pack <pack.json> [--name <project>]');
+    const name = values.name ?? basename(arg, extname(arg));
+    const dir = resolve('project', name);
+    const s = loadState(dir) ?? newState(dir, resolve(arg), values.brief, JSON.parse(readFileSync(values.pack, 'utf8')));
+    await direct(s, { llm: liveLLM(), agents: defaultAgents(), render: liveRender });
+    console.log(`\nDone. See: node src/cli.ts report ${name}`);
+    return;
+  }
+  if (cmd === 'simulate') {
+    const num = (v: string | undefined, d: number, what: string) => {
+      const n = v === undefined ? d : Number(v);
+      if (!Number.isFinite(n) || n <= 0) throw new Error(`--${what} must be a positive number, got "${v}"`);
+      return n;
+    };
+    await simulate({
+      name: values.name ?? 'demo', speed: num(values.speed, 1, 'speed'), seed: num(values.seed, 1, 'seed'), minutes: num(values.minutes, 8, 'minutes'),
+      fresh: !!values.fresh, escalate: !!values.escalate,
+    });
+    return;
+  }
+  if (cmd === 'serve') {
+    const port = values.port === undefined ? 4317 : Number(values.port);
+    if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`--port must be 0-65535, got "${values.port}"`);
+    const server = await startServer({ port, root: resolve('project') });
+    console.log(`Streaming project/*/events.ndjson at http://127.0.0.1:${(server.address() as { port: number }).port}/events?project=<name>`);
+    return;
+  }
+  throw new Error(`unknown command "${cmd}". Try --help.`);
+}
+
+main(process.argv.slice(2)).catch((e) => { console.error(`error: ${e instanceof Error ? e.message : e}`); process.exit(1); });
