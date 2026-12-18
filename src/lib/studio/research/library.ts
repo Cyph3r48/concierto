@@ -14,7 +14,7 @@
 import type { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import type {
   ItemAnalysis,
   LibraryItem,
@@ -25,6 +25,7 @@ import type {
   Transcript,
 } from "../../../../apps/studio/src/lib/contract.ts";
 import { PROJECT_ROOT } from "../../env.ts";
+import { assertInsideDir } from "../../studio-media.ts";
 import { igNativeId } from "./adapters/instagram.ts";
 import { tiktokNativeId } from "./adapters/tiktok.ts";
 import type { Availability } from "./availability.ts";
@@ -157,6 +158,8 @@ export interface ImportReport {
   /** Items whose video and proxy were brought into the library's media folder. */
   videos: number;
   scrapes: string[];
+  /** `item-id: field` for every manifest file path refused because it leaves the folder. */
+  refused: string[];
 }
 
 export interface Library {
@@ -274,6 +277,24 @@ export function toWireScrape(row: ScrapeRow): LibraryScrape {
 }
 
 /** Put `src` at `dest` without a second copy on disk when the filesystem allows a hard link. */
+/**
+ * A manifest's file path, resolved to a regular file that really sits inside `root`.
+ * `null` when the manifest names none or the file is not there; `"refused"` when the path is
+ * absolute, uses `..` or a backslash, or reaches outside `root` through a link.
+ */
+function fileInside(root: string, rel: string | null | undefined): string | null | "refused" {
+  if (!rel) return null;
+  if (typeof rel !== "string" || isAbsolute(rel) || rel.includes("\\") || rel.includes("\0")) return "refused";
+  let real: string;
+  try {
+    real = assertInsideDir(root, rel);
+  } catch {
+    return "refused";
+  }
+  if (!existsSync(real)) return null;
+  return statSync(real).isFile() ? real : "refused";
+}
+
 function placeFile(src: string, dest: string): void {
   if (existsSync(dest)) return;
   mkdirSync(dirname(dest), { recursive: true });
@@ -479,7 +500,7 @@ export function createLibrary(db: Database, options: LibraryOptions = {}): Libra
     const root = resolve(dir);
     const manifest = JSON.parse(readFileSync(join(root, "manifest.json"), "utf8")) as { query?: string; created_at?: string; items?: ManifestItem[] };
     const queryText = manifest.query?.trim() || basename(root);
-    const report: ImportReport = { dir: root, query: queryText, items: 0, videos: 0, scrapes: [] };
+    const report: ImportReport = { dir: root, query: queryText, items: 0, videos: 0, scrapes: [], refused: [] };
 
     const byPlatform = new Map<Platform, Array<{ item: NormalizedItem; source: ManifestItem }>>();
     for (const source of manifest.items ?? []) {
@@ -523,20 +544,22 @@ export function createLibrary(db: Database, options: LibraryOptions = {}): Libra
       report.items += entries.length;
 
       for (const { item, source } of entries) {
-        const raw = source.local_file ? join(root, source.local_file) : null;
-        const proxy = source.proxy_file ? join(root, source.proxy_file) : null;
+        const found = { local_file: fileInside(root, source.local_file), proxy_file: fileInside(root, source.proxy_file) };
+        for (const [field, path] of Object.entries(found)) if (path === "refused") report.refused.push(`${item.id}: ${field}`);
+        const raw = found.local_file === "refused" ? null : found.local_file;
+        const proxy = found.proxy_file === "refused" ? null : found.proxy_file;
         const patch: FilesPatch = {};
-        if (raw && existsSync(raw)) {
+        if (raw) {
           const target = fileFor(item.id, "media");
           placeFile(raw, target.abs);
           patch.media_file = target.rel;
         }
-        if (proxy && existsSync(proxy)) {
+        if (proxy) {
           const target = fileFor(item.id, "proxy");
           placeFile(proxy, target.abs);
           patch.proxy_file = target.rel;
         }
-        const playable = proxy && existsSync(proxy) ? proxy : raw && existsSync(raw) ? raw : null;
+        const playable = proxy ?? raw;
         if (playable) {
           const thumb = fileFor(item.id, "thumb");
           try {
