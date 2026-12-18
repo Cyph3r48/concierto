@@ -3,7 +3,9 @@
 This file records what Concierto may connect to, what was removed from the upstream
 code, how the dependencies were reviewed, and the judgment calls made along the way.
 It describes branch `security-baseline`, built on upstream commit `833432c`
-(tag `baseline-audited`). Upstream's MIT `LICENSE` is unchanged.
+(tag `baseline-audited`), and branch `bundle-v1` on top of it, which adds the project bundle
+(section 10) and closes the gaps step 1 left (sections 4, 8 and 9). Upstream's MIT `LICENSE`
+is unchanged.
 
 Every claim is marked **measured** (a command or test produced it), **inferred** (reasoned
 from code or documents) or **unverified** (not checked; see Open items).
@@ -120,6 +122,21 @@ third-party host return in shipped source, skills, README or `.env.example`.
 - Transcribe and teardown on an item with no media file fail with that status text.
 - The UI uses system fonts instead of Google Fonts.
 - Remote access through a tunnel no longer exists.
+- **Library items with unavailable media show it.** The feed tile, the vertical player and the
+  Pinterest lightbox say "Media unavailable", show the item's `media_note`, and offer **Import a
+  local file**. The button sends the chosen file's bytes to `POST /api/library/items/:id/media`
+  on this server, which runs the same `importLocalMedia` operation as `import-media`: the type is
+  read from the bytes, must match the item, the size limit is 500 MB, and the file is copied in by
+  an atomic rename. The upload goes to a temporary file in `library/.incoming` that is removed
+  afterwards. Nothing is sent anywhere else.
+- **Script revisions.** Each Script save that changes the text appends a revision (`r1`, `r2`, ...)
+  with a content hash to `project.json`; earlier revisions are kept. A variant (`main` today)
+  points at a revision and follows the latest. A project saved before this gets its script as `r1`.
+- `importManifest` refuses a `local_file` or `proxy_file` that is absolute, uses `..` or a
+  backslash, is a directory, or reaches outside the manifest folder through a link. The item is
+  imported without that file and the report lists it under `refused`.
+- `bun run src/cli.ts export-bundle <project>` and `POST /api/projects/:key/export-bundle`
+  write a project bundle (section 10).
 
 ## 5. Dependency and build-script review
 
@@ -167,7 +184,12 @@ bun run audit:scripts                              # install-time scripts, for r
 | `net/authed-fetch.test.ts` | Apify, ElevenLabs, Assist redirects refused; voice sample through the downloader |
 | `skills-redirect.test.ts` | Both Python scripts refuse a redirect and a foreign URL (loopback server) |
 | `no-bypass.test.ts` | The removed paths stay removed |
-| `montage/*.test.ts` | Engine environment; caption cue export |
+| `montage/*.test.ts` | Engine environment; caption cue export; bundle export (round trip, no secrets in the manifest, revisions, refusals, the API route) |
+| `packages/bundle/test/*.test.ts` | The importer against hostile bundles, and write, validate, reconstruct |
+| `research/import-manifest.test.ts` | `local_file` containment (`..`, absolute, backslash, symlink, directory) |
+| `research/import-api.test.ts` | The UI's import route: refused files leave nothing behind, a real clip becomes playable, origin check |
+| `project-edits.test.ts` | Script revisions, variants, a project from before revisions, the Script step's save over HTTP |
+| `db-migration.test.ts` | A copy of a baseline-schema database and a baseline `project.json` migrate with rows, links and file references intact |
 
 Fixtures use a controlled resolver, fixture transports and dummy credentials. The only socket
 tests open is `127.0.0.1` on an ephemeral port (TLS test, redirect test), closed afterwards.
@@ -183,11 +205,32 @@ no-network namespace, and the file restored:
 - Fix 2: setting the authed client to `redirect: "follow"` fails 2 tests; restoring the unfixed
   `ref_to_prompt.py` fails 3 tests in `skills-redirect.test.ts`.
 
+**Mutation check of the bundle importer (measured).** `bun run scripts/mutation-check.ts` breaks
+the importer one rule at a time (31 mutants: absolute paths, `..`, backslashes, the ASCII
+allowlist, case and Unicode folding, symlinks, hard links, FIFOs, the real-path check, the entry,
+total and per-file caps, trim bounds, inverted trims, fades, cue bounds, item and cue ordering,
+fractional times, the range check, schema version, missing and wrong timebase, duplicate ids,
+unknown assets, path collisions, the magic-byte kind, the checksum, the SRT comparison) and runs
+the bundle tests against each. All 31 are killed. Mutants that disable a defence which exists in
+two layers (symlinks, hard links, FIFOs) remove both layers. The check also found one equivalent
+mutant (a missing timebase is also caught by the "wrong timebase" branch), so that mutant
+removes both branches.
+
+**`importManifest` fix (measured).** Replacing `fileInside` with the old `join(root, rel)` makes
+`import-manifest.test.ts` fail: the suite's setup throws when it tries to link a directory into
+the library. The test that no outside bytes land in the library was not seen failing by itself.
+
 ## 7. Offline end-to-end
 
 `bun run e2e:offline` (`scripts/offline-e2e.sh`) starts `scripts/offline-e2e.ts` under
 `unshare -rn`: a new user and network namespace, so the process sees only a loopback device
 and has no route out. It needs no sudo.
+
+After the Montage the run executes the `export-bundle` command, validates the bundle with the
+importer, reconstructs the tracks and compares them with the engine's `timeline.json` (track
+order, clip start and length, audio alignment, caption timing and text, canvas, frame rate). It
+also refuses a copy whose asset path is `../../../etc/passwd`, and checks the saved script is
+revision `r1`. All of that runs inside the same no-network namespace.
 
 What that proves: if any step had tried to reach a host, it would have failed with no route
 or no DNS and the run would have failed. The script prints the interface list from
@@ -213,9 +256,12 @@ Where the specification was ambiguous or could not be met, the safer reading was
    named, refused host.
 5. **Fonts removed, not self-hosted.** Self-hosting needs a font file whose licence has been
    checked; follow-up.
-6. **Script revisions are not modeled at this revision.** The code has no revision history for a
-   script; the e2e saves the script through the existing project persistence (`applyScript`,
-   `script.md`, a `script_saved` event). Versioned revisions the spec describes are not built.
+6. **Script revisions** (was: not modeled). `applyScript` appends a revision when the text of the
+   script differs from the latest revision, so saving the same text twice, or a brief-only save,
+   makes none. This reads "each save makes a new revision" as "each save that changes the script",
+   to keep a retry from burying real history. Ids are never reused. There is one variant, `main`;
+   the three-hook by two-CTA matrix is not built, only the pointer from a variant to a revision.
+   The revision seeded for an old project is stamped with that project's own `updated_at`.
 7. **The e2e uses a Whisper stand-in** (`scripts/e2e/fake-whisper.py`): the real transcriber is
    `mlx_whisper` (Apple silicon, downloads a model), unavailable here. Word timings come from a
    fixture, so real transcription is not exercised. The audio, loudness, render and mux are real.
@@ -223,12 +269,30 @@ Where the specification was ambiguous or could not be met, the safer reading was
    the take's model is `local-file` and its price is 0, which is what tells them apart.
 9. **Proxies are not honored** by the downloader (it connects to validated addresses itself).
    A machine that can reach the internet only through a proxy needs local import.
-10. **No library UI for import.** `import-media` (CLI) and `importLocalMedia` exist; the
-    frontend shows the `media_unavailable` field in the wire format but no import button was built.
+10. **Library UI import** (was: none). A browser cannot give a server a file path, so the button
+    uploads the file's bytes to this loopback server and the server runs the existing
+    `importLocalMedia`. Reading a typed path was rejected because it would let a page ask the
+    server to read any file the Studio can.
 11. **CDN allowlists use suffix patterns** because the platforms rotate host names.
     That is wider than a list of exact hosts; narrow it after observing real output.
 12. **`image` CLI spends only under an explicit cap**: it quotes first and generates only when
     `--max-total-usd` covers the quoted total.
+13. **The bundle is a folder, not a zip.** No decompressor means no zip-slip or zip-bomb surface,
+    and the editor runs on the same machine. A zip can be added later behind the same checks.
+14. **Bundle paths are ASCII-only and links are refused outright**, even a symlink pointing inside
+    the bundle and a hard link anywhere. This is stricter than "escaping links", chosen because
+    the writer generates the names and a stricter importer costs nothing.
+15. **Bundle durations are declared, not measured.** The importer has no decoder. The Studio writes
+    durations the engine measured (`cuts.json`, `build.json`) or `ffprobe` measured (music).
+16. **Export needs a current Montage, not an approved one.** It refuses a missing or stale Montage
+    (`edit.built_from` differs from the project) but does not require `final.approved`, since
+    sending a cut to the editor is how an operator would improve it.
+17. **No workspace wiring.** `packages/bundle` has its own `package.json` but the root has no
+    `workspaces` entry, so `bun.lock` and `--frozen-lockfile` installs are unchanged. The Studio
+    imports it by relative path. Add the workspace when a second package needs it.
+18. **The architecture PNG was re-rendered offline.** Its source loads Google Fonts; with the
+    network blocked Chromium used its fallback fonts, so the picture differs in type from the
+    original. The tunnel card is gone from both the HTML and the PNG.
 
 ## 9. Open items
 
@@ -236,10 +300,61 @@ Where the specification was ambiguous or could not be met, the safer reading was
   host against ElevenLabs' own documentation. No provider was connected.
 - **Unverified:** the Python skill scripts against the live VidLab API (tested against a
   loopback fake only).
-- `importManifest` in `research/library.ts` accepts a `local_file` path without checking that it
-  stays inside the library folder. Not changed here.
-- `docs/visuals/ugc-architecture.html` still draws the removed Cloudflare Tunnel.
+- `docs/visuals/ugc-architecture.html` and `ugc-pipeline.html` still link Google Fonts (the app
+  does not). They are documents, not shipped UI, and were left alone.
 - Docker base image is a floating tag, the container runs as root, and `EXPOSE` is moot because
   the app listens on `127.0.0.1` only. Not changed.
 - The `.env` file is read by provider code on demand; a real key file is outside this review.
-- The frontend does not yet render `media_unavailable`.
+- **Unverified:** the Pinterest lightbox's unavailable state was type-checked and built but not
+  driven in a browser; the tile and the vertical player were.
+- **Unverified:** the 500 MB streaming cap of the import route (a test would need a 500 MB body).
+- **Bundle:** a local attacker who swaps a folder for a link inside the bundle between the walk and
+  the open is not stopped (`O_NOFOLLOW` covers only the last path segment); durations are not
+  checked against the media; the bundle is not tested against the editor, which does not exist yet.
+- **Bundle:** word-level caption timing and loudness/ducking gains are not carried (listed in
+  `unsupported` on every export); the editor re-derives them.
+
+## 10. Project bundle (`ugc-bundle/1`)
+
+The only thing the editor reads from the Studio. Code in `packages/bundle` (types, writer,
+importer, reconstruct), the exporter in `src/lib/studio/montage/export-bundle.ts`. Shape, spec
+changes and the importer's checks are in `packages/bundle/README.md`.
+
+**What the manifest holds.** Built from an allow-list: ids, bundle-relative paths, integer
+microsecond times with `timebase: "us"`, a rational frame rate, gains and fades, caption cues and
+style, the render's length and loudness, and the list of effects not expressed. It never copies
+`project.json`, so a prompt, a provider or job id, a quote, a signed link, a key or an absolute
+path cannot get in. `export-bundle.test.ts` plants a dummy key, a signed URL and a job id in the
+project and the environment and asserts none reaches any file of the bundle (measured).
+
+**Containment rules the importer enforces** (each has hostile fixtures; 31 mutants killed):
+
+1. A manifest path is ASCII `[A-Za-z0-9._-]` segments separated by `/`. Absolute paths, drive
+   letters, `~`, backslashes, NUL, `..`, `%2e`, full-width and other Unicode look-alikes,
+   leading-dot segments, trailing dots and Windows device names are refused.
+2. Paths that are equal after NFKC and lower-casing are refused, in the manifest (the
+   manifest's own name included) and among files on disk.
+3. The folder is walked without following links before anything is opened. A symlink, a hard link,
+   a device file, FIFO or socket anywhere is an error. Caps: 500 entries, 8 GiB total, 4 GiB per
+   file, 4 MiB manifest, 8 levels deep. The walk stops at the first cap.
+4. Each named file is reached segment by segment with `lstat`, its real path must stay under the
+   real bundle root, and it is opened with `O_NOFOLLOW | O_NONBLOCK` and checked on the open
+   descriptor (regular, link count 1, within the size cap).
+5. Media type is decided by magic bytes, never by name: video, audio, image, an MP4 render, a
+   UTF-8 SRT. `sha256` is recomputed when present.
+6. The importer returns `{ ok, errors, warnings, unsupported }` and does not throw on bad input.
+   The writer runs the importer on what it wrote and deletes a bundle that fails.
+
+Render workers still get only local files and no network; the export step is not a render worker
+and uses `ffprobe` only for music and converted-voice length.
+
+## 11. Gaps from step 1, and where they went
+
+| Gap | Status |
+|---|---|
+| Versioned script revisions | Closed (decision 6) |
+| UI button to import a local file | Closed (decision 10) |
+| UI shows media unavailable with the note | Closed |
+| `importManifest` path containment | Closed, tested |
+| Tunnel in the architecture diagram | Closed (decision 18) |
+| Migration verified against a copy of existing data | Done: `db-migration.test.ts` |

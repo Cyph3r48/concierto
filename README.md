@@ -127,11 +127,24 @@ The Studio is single-user and loopback-only: it binds `127.0.0.1` and answers on
 
 ---
 
+## Export for the editor
+
+A built Montage can be exported as a versioned **project bundle** (`ugc-bundle/1`): the approved source media, the rendered MP4, the caption cues as SRT, and a `manifest.json` with the tracks, trims, timings and gains. It needs no running Studio and no provider key to read.
+
+```bash
+bun run src/cli.ts export-bundle <project> [--out DIR]   # default: <project>/export/bundle-r<N>
+```
+
+The Studio's UI can call `POST /api/projects/:key/export-bundle` for the same thing. Each export is a new revision beside the earlier ones. The command refuses a project with no Montage or one that changed since it was built. The shape, the importer's rules and how to validate a bundle are in [`packages/bundle/README.md`](packages/bundle/README.md).
+
+---
+
 ## Repository Layout
 
 ```text
 machinas-ugc-studio/
 ├── apps/studio/            # React 19 + Vite visual Studio UI
+├── packages/bundle/        # ugc-bundle/1: types, writer, importer (no dependencies)
 ├── src/                    # Bun + SQLite + FFmpeg backend & CLI
 ├── skills/
 │   ├── ugc-teardown/       # Gemini vision + audio ad teardowns
