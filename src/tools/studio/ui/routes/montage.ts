@@ -10,6 +10,7 @@ import { dirname, extname, join } from "node:path";
 import type { CaptionPreset, EditPatch, MontageCut, MontageState, MontageTimeline, MusicPatch, RevealBody, VoicePatch } from "../../../../../apps/studio/src/lib/contract.ts";
 import { CAPTION_PRESETS, MONTAGE_STAGES } from "../../../../../apps/studio/src/lib/contract.ts";
 import { MontageError, overlayTemplate, readBuildLog } from "../../../../lib/studio/montage/engine.ts";
+import { ExportRefusal, exportBundle } from "../../../../lib/studio/montage/export-bundle.ts";
 import { applyEditPatch, applyMusicPatch, applyVoicePatch, MAX_CHUNK_CHARS, MAX_CHUNKS } from "../../../../lib/studio/project-edits.ts";
 import { isVoiceId } from "../../../../lib/studio/providers/elevenlabs.ts";
 import { assertInsideDir } from "../../../../lib/studio-media.ts";
@@ -338,4 +339,21 @@ export async function revealInFinder(abs: string): Promise<void> {
   const proc = Bun.spawn(["/usr/bin/open", "-R", abs], { stdout: "ignore", stderr: "pipe" });
   const [stderr, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
   if (code !== 0) throw new Error(`Finder could not show the file: ${stderr.trim().slice(-200)}`);
+}
+
+/**
+ * `POST /api/projects/:key/export-bundle`: write the built Montage as a new bundle revision under
+ * the project's `export/` folder. The answer names the folder relative to the project and never an
+ * absolute path of this machine. 409 when there is no current Montage to export.
+ */
+export async function exportBundleRoute({ app, params }: RouteContext): Promise<Response> {
+  const key = decodeId(params.key!, "project key");
+  resolveProject(app.projectsDir, key);
+  try {
+    const { bundle, relativeDir } = await exportBundle(key, { projectsDir: app.projectsDir });
+    return json({ revision: bundle.revision, dir: relativeDir, assets: bundle.assets.length, tracks: bundle.tracks.length, cues: bundle.captions.cues.length, unsupported: bundle.unsupported }, 201);
+  } catch (err) {
+    if (err instanceof ExportRefusal) throw new HttpError(409, err.message);
+    throw err;
+  }
 }

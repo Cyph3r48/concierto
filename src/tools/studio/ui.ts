@@ -34,7 +34,7 @@ import {
   retryJobRoute,
 } from "./ui/routes/jobs.ts";
 import { getLibraryItemRoute, listLibraryItemsRoute, listLibraryScrapesRoute, serveLibraryMedia } from "./ui/routes/library.ts";
-import { getMontageRoute, patchEditRoute, patchMusicRoute, patchVoiceRoute, revealInFinder, revealRoute, serveOverlayRoute } from "./ui/routes/montage.ts";
+import { exportBundleRoute, getMontageRoute, patchEditRoute, patchMusicRoute, patchVoiceRoute, revealInFinder, revealRoute, serveOverlayRoute } from "./ui/routes/montage.ts";
 import {
   createAssetRoute,
   createProjectRoute,
@@ -88,6 +88,7 @@ export const ROUTES: readonly Route[] = [
   ["PATCH", "/api/projects/:key/music", patchMusicRoute],
   ["PATCH", "/api/projects/:key/edit", patchEditRoute],
   ["POST", "/api/projects/:key/reveal", revealRoute],
+  ["POST", "/api/projects/:key/export-bundle", exportBundleRoute],
 
   // Research library
   ["GET", "/api/library/items", listLibraryItemsRoute],
