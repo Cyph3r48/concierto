@@ -11,7 +11,7 @@
     "start": "bun run src/cli.ts start",
     "dev": "bun run src/cli.ts start --open",
     "new": "bun run src/cli.ts new",
-    "typecheck": "bunx tsc --noEmit && cd apps/studio && bun run typecheck",
+    "typecheck": "bunx tsc --noEmit && bunx tsc --noEmit -p packages/editor && cd apps/studio && bun run typecheck",
     "test": "bun test",
     "audit:scripts": "node scripts/lifecycle-scripts.mjs . apps/studio",
     "e2e:offline": "scripts/offline-e2e.sh"
