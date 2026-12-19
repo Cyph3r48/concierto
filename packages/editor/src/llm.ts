@@ -22,11 +22,21 @@ export function loadLLMConfig(flags: { provider?: string } = {}): LLMConfig {
 export function liveLLM(config: LLMConfig = loadLLMConfig()): LLM {
   const complete = adapter(config);
   return async (req: LLMRequest) => {
-    const answer = await complete(req);
-    checkShape(req.schema as Schema, answer);
-    return answer;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const answer = await complete(req);
+        checkShape(req.schema as Schema, answer);
+        return answer;
+      } catch (e) {
+        // Models now and then skip the forced call or bend the shape; one fresh ask fixes most. Transport errors are not retried.
+        if (attempt === 2 || !BAD_ANSWER.test((e as Error).message)) throw e;
+      }
+    }
   };
 }
+
+// shortcut: matches the adapters' own error messages; give answer errors a class if a third kind appears.
+const BAD_ANSWER = /no JSON object|did not call the submit tool|malformed result|arguments are not JSON/;
 
 function adapter(config: LLMConfig): (req: LLMRequest) => Promise<unknown> {
   switch (config.provider) {

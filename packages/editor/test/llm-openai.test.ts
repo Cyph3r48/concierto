@@ -108,3 +108,13 @@ test('a request that outlives the timeout fails instead of hanging', async () =>
   } finally { await f.close(); }
 });
 
+
+test('a bad answer is asked again once, and the second good answer is returned', async () => {
+  const f = await fake();
+  try {
+    let n = 0;
+    f.reply = () => ({ json: n++ === 0 ? textMsg('Sure, here it is.') : toolCall(GOOD) });
+    assert.deepEqual(await liveLLM(ollama(f))(req()), GOOD);
+    assert.equal(f.seen.length, 2);
+  } finally { await f.close(); }
+});
