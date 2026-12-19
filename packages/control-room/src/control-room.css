@@ -1,0 +1,26 @@
+/* The Control Room's own styles. Everything is under .cr-root, so it cannot touch the app around it. */
+.cr-root { position: relative; overflow: hidden; background: #04060a; color: #c9ced8; font: 12px/1.4 ui-sans-serif, system-ui, sans-serif; border-radius: 12px; isolation: isolate; }
+.cr-root .cr-stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.cr-root .cr-hud { position: absolute; pointer-events: none; }
+.cr-root .cr-top { top: 14px; left: 18px; }
+.cr-root .cr-top h1 { margin: 0 0 4px; font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: #8a91a0; font-weight: 500; }
+.cr-root .cr-phase { font-size: 15px; color: #eef0f4; text-transform: capitalize; margin-right: 10px; }
+.cr-root .cr-clock { color: #7d8594; font-variant-numeric: tabular-nums; }
+.cr-root .cr-bar { width: 140px; height: 2px; background: #1a1e27; margin-top: 8px; }
+.cr-root .cr-meter { height: 2px; background: linear-gradient(90deg, #6d7b99, #ffe2b8); width: 0; }
+.cr-root .cr-feed { bottom: 14px; left: 18px; right: 18px; max-width: 520px; color: #8d94a2; }
+.cr-root .cr-feed div:last-child { color: #dfe3ea; }
+.cr-root .cr-tags { position: absolute; inset: 0; pointer-events: none; }
+.cr-root .cr-tag { position: absolute; left: 0; top: 0; white-space: nowrap; text-align: center; font-size: 9.5px; letter-spacing: .03em; color: #aab1be; opacity: 0; transition: opacity .3s; text-shadow: 0 0 3px #04060a, 0 0 8px #04060a; padding: 1px 6px; border-radius: 8px; background: rgba(4, 6, 10, .62); pointer-events: none; }
+.cr-root .cr-tag b { font-weight: 600; color: var(--hue); }
+.cr-root .cr-tag i { font-style: normal; margin-left: 5px; color: #7d8594; }
+.cr-root .cr-tag u { text-decoration: none; color: #7d8594; }
+.cr-root .cr-tag span { display: none; max-width: 260px; white-space: normal; color: #dfe3ea; margin-top: 2px; }
+.cr-root .cr-tag[data-state="working"], .cr-root .cr-tag[data-state="thinking"] { opacity: .95; }
+.cr-root .cr-tag[data-state="blocked"] { opacity: 1; }
+.cr-root .cr-tag[data-state="blocked"] i { color: #ff6a50; }
+.cr-root .cr-tag.cr-panel { opacity: .8; background: none; color: #dcd2c0; font-variant-numeric: tabular-nums; }
+.cr-root .cr-tag.cr-hover { opacity: 1; }
+.cr-root .cr-tag.cr-covered { opacity: 0; }
+.cr-root .cr-tag.cr-hover span { display: block; }
+.cr-root.cr-still .cr-tag { transition: none; }

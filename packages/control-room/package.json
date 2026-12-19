@@ -1,0 +1,17 @@
+{
+  "name": "@concierto/control-room",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The Control Room: the Maestro crew (three.js plush bots) working a video edit, as a React component fed by SceneEvents.",
+  "main": "src/index.ts",
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0"
+  }
+}

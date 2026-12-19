@@ -1,0 +1,68 @@
+/**
+ * The Control Room as a React component: one canvas that owns a three.js scene, fed by SceneEvents.
+ *
+ *   <ControlRoom events={events} />
+ *
+ * `events` is the job's events in order and only ever grows; the component hands each new one to
+ * the scene once. Mount a fresh component (a new `key`) for another job. The size of a bot is
+ * `botpx` CSS px (32 to 160, default 64), or `?botpx=` in the page's URL when the prop is left out,
+ * as in the prototype. `?calm` and `?shells=` work the same way.
+ */
+import { useEffect, useRef } from "react";
+import "./control-room.css";
+import { mountRoom, type Room, type SceneEvent } from "./room.js";
+
+export interface ControlRoomProps {
+  events: readonly SceneEvent[];
+  /** How tall a bot stands on screen, in CSS px. Default 64, clamped to 32..160. */
+  botpx?: number;
+  /** Reduced motion: no gait, a fixed camera. Default: the user's setting, or `?calm`. */
+  reduced?: boolean;
+  /** Fur layers per furry bot, 1..48. Default 10, or `?shells=`. */
+  shells?: number;
+  className?: string;
+  /** Called once the scene is up, with the handle a test or a screenshot tool can read (`snapshot`, `info`, `measure`). */
+  onReady?: (room: Room) => void;
+}
+
+const param = (name: string) => new URLSearchParams(window.location.search).get(name);
+
+export function ControlRoom({ events, botpx, reduced, shells, className, onReady }: ControlRoomProps) {
+  const host = useRef<HTMLDivElement>(null);
+  const room = useRef<Room | null>(null);
+  const fed = useRef(0);
+  const latest = useRef(events);
+  latest.current = events;
+  const ready = useRef(onReady);
+  ready.current = onReady;
+
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const next = mountRoom(el, {
+      botpx: botpx ?? (param("botpx") ? Number(param("botpx")) : undefined),
+      reduced: reduced ?? (window.matchMedia("(prefers-reduced-motion: reduce)").matches || window.location.search.includes("calm")),
+      shells: shells ?? (Number(param("shells")) || 10),
+    });
+    room.current = next;
+    fed.current = 0;
+    // A scene that mounts late (or again, in strict mode) is caught up with everything so far.
+    for (const e of latest.current) next.dispatch(e);
+    fed.current = latest.current.length;
+    ready.current?.(next);
+    return () => {
+      next.dispose();
+      room.current = null;
+    };
+    // The scene is rebuilt only when how it is drawn changes, never for new events.
+  }, [botpx, reduced, shells]);
+
+  useEffect(() => {
+    const r = room.current;
+    if (!r) return;
+    for (let i = fed.current; i < events.length; i++) r.dispatch(events[i]!);
+    fed.current = events.length;
+  }, [events]);
+
+  return <div ref={host} className={className} role="img" aria-label="The Maestro crew at work on the edit" />;
+}
