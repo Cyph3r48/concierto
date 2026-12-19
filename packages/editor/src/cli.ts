@@ -79,10 +79,11 @@ async function main(argv: string[]) {
   }
   if (cmd === 'run') {
     if (!arg || !values.brief || !values.pack) throw new Error('usage: run <video> --brief "<text>" --pack <pack.json> [--name <project>]');
+    const llm = liveLLM(loadLLMConfig({ provider: values.llm }));   // a bad provider fails before any work
     const name = values.name ?? basename(arg, extname(arg));
     const dir = resolve('project', name);
     const s = loadState(dir) ?? newState(dir, [await assetFromFile('a1', resolve(arg))], values.brief, JSON.parse(readFileSync(values.pack, 'utf8')));
-    await direct(s, { llm: liveLLM(loadLLMConfig({ provider: values.llm })), agents: defaultAgents(), render: liveRender });
+    await direct(s, { llm, agents: defaultAgents(), render: liveRender });
     console.log(`\nDone. See: bun src/cli.ts report ${name}`);
     return;
   }
