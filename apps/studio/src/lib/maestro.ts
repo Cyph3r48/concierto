@@ -1,0 +1,133 @@
+/**
+ * Maestro on the client: edit jobs, and the scene events of the job a page is watching.
+ *
+ * The live stream carries every scene event of every edit, but only a page that watches a job
+ * keeps them. A page that opens mid-run first reads the history (`GET /api/maestro/jobs/:id/scene`)
+ * and then takes live events from the `seq` it ended at; live events that arrive while the
+ * history is still loading are held and folded in after it. A gap (a missed event) is
+ * repaired by reading the history again.
+ */
+import { useEffect, useSyncExternalStore } from "react";
+import { api } from "./api.ts";
+import { JOB_KIND_EDIT_RUN, type EditRunResult, type Job, type SceneEventWire, type SceneFrame, type SceneHistory } from "./contract.ts";
+import { createStore, jobsStore, useStore, type Store } from "./store.ts";
+
+export interface SceneFeed {
+  events: readonly SceneEventWire[];
+  /** The seq the next live event must have. */
+  next: number;
+  loaded: boolean;
+}
+
+export const EMPTY_FEED: SceneFeed = { events: [], next: 0, loaded: false };
+
+/** Add one live frame: already seen, the next one, or a gap. */
+export function withFrame(feed: SceneFeed, frame: SceneFrame): SceneFeed | "gap" {
+  if (frame.seq < feed.next) return feed;
+  if (frame.seq > feed.next) return "gap";
+  return { events: [...feed.events, frame.event], next: feed.next + 1, loaded: feed.loaded };
+}
+
+/** The history, then every held frame that follows it. `"gap"` when a held frame skips ahead of it. */
+export function fromHistory(history: SceneHistory, held: Iterable<SceneFrame>): SceneFeed | "gap" {
+  let feed: SceneFeed = { events: history.events, next: history.next, loaded: true };
+  for (const frame of [...held].sort((a, b) => a.seq - b.seq)) {
+    const next = withFrame(feed, frame);
+    if (next === "gap") return "gap";
+    feed = next;
+  }
+  return feed;
+}
+
+interface Watched {
+  store: Store<SceneFeed>;
+  held: Map<number, SceneFrame>;
+  users: number;
+  loading: boolean;
+}
+
+const watched = new Map<string, Watched>();
+
+async function load(jobId: string, w: Watched): Promise<void> {
+  if (w.loading) return;
+  w.loading = true;
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const history = await api.scene(jobId);
+      const feed = fromHistory(history, w.held.values());
+      if (feed !== "gap") {
+        w.held.clear();
+        w.store.set(feed);
+        return;
+      }
+    }
+  } catch {
+    // offline or the job is gone: the page shows what it has, and the next stream open reloads
+  } finally {
+    w.loading = false;
+  }
+}
+
+/** A `scene` event from the live stream. Dropped unless a page is watching that job. */
+export function onSceneFrame(frame: SceneFrame): void {
+  const w = watched.get(frame.job_id);
+  if (!w) return;
+  const feed = w.store.get();
+  if (!feed.loaded) {
+    w.held.set(frame.seq, frame);
+    return;
+  }
+  const next = withFrame(feed, frame);
+  if (next === "gap") {
+    w.held.set(frame.seq, frame);
+    void load(frame.job_id, w);
+  } else w.store.set(next);
+}
+
+/** The stream opened again: whatever was missed while it was down is read back. */
+export function reloadWatchedScenes(): void {
+  for (const [id, w] of watched) void load(id, w);
+}
+
+/** The events of one edit job, kept current while the page that calls this is mounted. */
+export function useScene(jobId: string): SceneFeed {
+  let w = watched.get(jobId);
+  if (!w) watched.set(jobId, (w = { store: createStore(EMPTY_FEED), held: new Map(), users: 0, loading: false }));
+  const entry = w;
+  useEffect(() => {
+    entry.users++;
+    void load(jobId, entry);
+    return () => {
+      if (--entry.users === 0) watched.delete(jobId);
+    };
+  }, [jobId, entry]);
+  return useSyncExternalStore(entry.store.subscribe, entry.store.get, entry.store.get);
+}
+
+// ---------------------------------------------------------------------------
+// Edit jobs
+// ---------------------------------------------------------------------------
+
+export const isEditJob = (job: Job): boolean => job.kind === JOB_KIND_EDIT_RUN;
+
+/** What an edit job leaves behind, once it has succeeded. */
+export const editResult = (job: Job): EditRunResult | null => (job.state === "succeeded" && job.result && typeof job.result === "object" ? (job.result as EditRunResult) : null);
+
+export const editRenderUrl = (job: Job): string => `/api/maestro/jobs/${encodeURIComponent(job.id)}/render`;
+
+export function useEditJobs(): Job[] {
+  const jobs = useStore(jobsStore);
+  return jobs.filter(isEditJob);
+}
+
+/** The edit jobs that came from one project's Montage, newest first. */
+export function useProjectEdits(project: string): Job[] {
+  const jobs = useStore(jobsStore);
+  return jobs.filter((j) => isEditJob(j) && j.project_key === project);
+}
+
+/** The brief the user wrote, for a list row. */
+export const briefOf = (job: Job): string => (typeof job.input.brief === "string" ? job.input.brief : "Edit");
+
+/** Where the edit came from: the project, or footage imported on the Maestro tab. */
+export const sourceOf = (job: Job): string => (job.project_key ? job.project_key : "imported footage");

@@ -1,0 +1,39 @@
+/* Maestro: the queue, the new-edit form, the job page, and the Maestro section of Montage. */
+
+.maestro-form, .maestro-send { display: grid; gap: 16px; padding: 20px; }
+.maestro-form-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 24px; }
+.maestro-form-row .field { min-width: 260px; flex: 1 1 260px; max-width: 420px; }
+.maestro-hint { font-size: 14px; line-height: 20px; }
+.maestro-check { display: inline-flex; align-items: flex-start; gap: 10px; min-height: 44px; font-size: 15px; font-weight: 600; cursor: pointer; }
+.maestro-check input { width: 18px; height: 18px; margin-top: 3px; accent-color: var(--aiops-accent); }
+.maestro-check small { display: block; font-weight: 400; font-size: 13px; line-height: 18px; }
+
+.maestro-queue { padding: 0; overflow: visible; }
+.maestro-brief { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--aiops-text); text-decoration: none; }
+.maestro-brief:hover { text-decoration: underline; }
+
+.maestro-status { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
+.maestro-status-bar { flex: 1; min-width: 0; display: grid; gap: 6px; }
+
+/* The crew's stage: 16:9, as the prototype's layout is drawn for. The bots stay about 64 px tall at any size of it. */
+.maestro-stage { width: 100%; }
+.crew-stage { width: 100%; aspect-ratio: 16 / 9; min-height: 360px; max-height: 78vh; border: 1px solid var(--aiops-border); }
+.crew-loading { min-height: 360px; }
+
+.maestro-result-grid { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 24px; align-items: start; }
+.maestro-phone { width: 100%; }
+.maestro-phone video, .maestro-render video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+.maestro-notes { display: grid; gap: 16px; padding: 20px; }
+.maestro-escalated { padding: 12px 14px; border: 1px solid var(--aiops-border-strong); border-radius: 10px; background: var(--aiops-subtle); }
+.maestro-escalated ul, .maestro-unsupported { margin: 6px 0 0; padding-left: 18px; font-size: 14px; line-height: 20px; }
+
+.from-maestro .maestro-send { margin-bottom: 16px; }
+.maestro-renders { display: flex; flex-wrap: wrap; gap: 20px; margin: 16px 0 0; padding: 0; list-style: none; }
+.maestro-render { display: grid; gap: 10px; width: 200px; }
+.maestro-render-meta { display: grid; gap: 6px; justify-items: start; font-size: 14px; }
+
+@media (max-width: 859px) {
+  .maestro-result-grid { grid-template-columns: minmax(0, 1fr); }
+  .maestro-phone { max-width: 300px; }
+  .crew-stage { min-height: 260px; }
+}

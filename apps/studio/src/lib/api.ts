@@ -4,6 +4,7 @@ import type {
   Caps,
   CatalogResponse,
   Costs,
+  EditJobBody,
   EditPatch,
   Job,
   JobKindInfo,
@@ -25,6 +26,7 @@ import type {
   Quote,
   ReferencePatch,
   ReferenceSaveBody,
+  SceneHistory,
   SequencePatch,
   TakePatch,
   VoicePatch,
@@ -110,8 +112,9 @@ export const api = {
   patchTake: (key: string, seqId: string, takeId: string, body: TakePatch) =>
     send<ProjectDetail>("PATCH", `/api/projects/${seg(key)}/sequences/${seg(seqId)}/takes/${seg(takeId)}`, body),
 
-  jobs: (filter: { project?: string | null; state?: JobState | null } = {}) =>
-    request<JobsResponse>(`/api/jobs${query({ project: filter.project, state: filter.state })}`),
+  jobs: (filter: { project?: string | null; kind?: string | null; state?: JobState | null } = {}) =>
+    request<JobsResponse>(`/api/jobs${query({ project: filter.project, kind: filter.kind, state: filter.state })}`),
+  job: (id: string) => request<{ job: Job }>(`/api/jobs/${seg(id)}`),
   jobKinds: () => request<{ kinds: JobKindInfo[] }>("/api/jobs/kinds"),
   quoteJob: (spec: JobSpecBody) => send<Quote>("POST", "/api/jobs/quote", spec),
   /** Rejects with an ApiFailure (status 409, `body.quote`) when the budget needs confirmation. */
@@ -141,6 +144,12 @@ export const api = {
   reveal: (key: string, file: string) => send<{ ok: true; file: string; abs: string }>("POST", `/api/projects/${seg(key)}/reveal`, { file }),
   /** The ElevenLabs voices. Always answers; `problem` says why the list is empty. */
   voices: () => request<VoicesResponse>("/api/catalog/voices"),
+  /** Montage → Maestro: export the bundle and queue an edit-run on it. */
+  sendToMaestro: (key: string, body: EditJobBody) => send<{ job: Job; revision: number; bundle: string }>("POST", `/api/projects/${seg(key)}/maestro`, body),
+  /** Hand a video to Maestro for a standalone edit; the bytes go to this server only. Returns the id an edit-run names. */
+  importFootage: (file: File) => request<{ footage: string; bytes: number }>("/api/maestro/footage", { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file }),
+  /** Every scene event of an edit job so far, for a page opened mid-run. */
+  scene: (jobId: string) => request<SceneHistory>(`/api/maestro/jobs/${seg(jobId)}/scene`),
   setCaps: (caps: Partial<Caps>) => send<{ caps: Caps }>("PUT", "/api/costs/caps", caps),
 };
 

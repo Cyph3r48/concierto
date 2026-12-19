@@ -9,6 +9,8 @@
  *   /p/<key>/clips/<clipId?>          Clips
  *   /p/<key>/audio                    Voice & Music
  *   /p/<key>/montage                  Montage & Export
+ *   /maestro                          Maestro: the edit queue and the new-job form
+ *   /maestro/<jobId>                  one edit job: the Control Room live, then the result
  *
  * The v1 paths still resolve: /p/<key>/assets → images, /p/<key>/sequences?seq=<id> → clips.
  */
@@ -31,9 +33,11 @@ export interface Route {
   step: StepId | null;
   /** The step's own selection: a research tab, an asset id, a clip id. */
   sub: string | null;
+  /** On the Maestro tab (`/maestro`, `/maestro/<jobId>`); then `key`, `step` and `sub` are null. */
+  maestro: { job: string | null } | null;
 }
 
-const HOME: Route = { key: null, step: null, sub: null };
+const HOME: Route = { key: null, step: null, sub: null, maestro: null };
 
 /** Steps that take a second path segment. */
 const HAS_SUB: ReadonlySet<StepId> = new Set(["research", "images", "clips"]);
@@ -48,14 +52,15 @@ function decode(part: string): string {
 
 export function parseRoute(pathname: string, search = ""): Route {
   const parts = pathname.split("/").filter(Boolean).map(decode);
+  if (parts[0] === "maestro") return { ...HOME, maestro: { job: parts[1] ?? null } };
   if (parts[0] !== "p" || !parts[1]) return HOME;
   const key = parts[1];
   const segment = parts[2] ?? null;
-  if (segment === "assets") return { key, step: "images", sub: null };
-  if (segment === "sequences") return { key, step: "clips", sub: new URLSearchParams(search).get("seq") };
+  if (segment === "assets") return { ...HOME, key, step: "images" };
+  if (segment === "sequences") return { ...HOME, key, step: "clips", sub: new URLSearchParams(search).get("seq") };
   const step = STEPS.find((s) => s === segment) ?? null;
-  if (!step) return { key, step: null, sub: null };
-  return { key, step, sub: HAS_SUB.has(step) ? (parts[3] ?? null) : null };
+  if (!step) return { ...HOME, key };
+  return { ...HOME, key, step, sub: HAS_SUB.has(step) ? (parts[3] ?? null) : null };
 }
 
 export function hrefFor(route: { key: string | null; step?: StepId | null; sub?: string | null }): string {
@@ -64,6 +69,11 @@ export function hrefFor(route: { key: string | null; step?: StepId | null; sub?:
   if (!route.step) return base;
   const sub = route.sub && HAS_SUB.has(route.step) ? `/${encodeURIComponent(route.sub)}` : "";
   return `${base}/${route.step}${sub}`;
+}
+
+/** `/maestro`, or one edit job's page. */
+export function maestroHref(job?: string | null): string {
+  return job ? `/maestro/${encodeURIComponent(job)}` : "/maestro";
 }
 
 /** Where a project is up to: its first step that is not done, or Montage when all are. */

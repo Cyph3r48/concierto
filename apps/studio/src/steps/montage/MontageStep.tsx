@@ -23,6 +23,7 @@ import { useMontage } from "../../lib/useMontage.ts";
 import "../../styles/steps/montage.css";
 import { BuildPanel, ExportPanel } from "./BuildPanel.tsx";
 import { CaptionEditor, OverlayCards } from "./CaptionEditor.tsx";
+import { FromMaestro } from "./FromMaestro.tsx";
 import { CutPreview, type PlayerHandle } from "./OverlayPreview.tsx";
 import { Timeline } from "./Timeline.tsx";
 
@@ -224,6 +225,8 @@ export default function MontageStep({ detail: d }: StepProps) {
           <BuildPanel d={d} montage={montage} />
         </div>
       </div>
+
+      <FromMaestro d={d} />
 
       <section aria-labelledby="timeline-title" className="sec-gap">
         <div className="sec-head">

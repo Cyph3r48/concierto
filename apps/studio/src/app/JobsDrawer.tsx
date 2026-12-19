@@ -9,6 +9,8 @@ import { Icon } from "../components/Icon.tsx";
 import { api, describeError } from "../lib/api.ts";
 import type { Job, JobState } from "../lib/contract.ts";
 import { ago, usd } from "../lib/format.ts";
+import { briefOf, isEditJob } from "../lib/maestro.ts";
+import { linkClick, maestroHref } from "../lib/router.ts";
 import { isActive, jobsStore, upsertJob, useStore } from "../lib/store.ts";
 import { useStudio } from "./studio.tsx";
 
@@ -20,7 +22,7 @@ const STATE_LABEL: Record<JobState, string> = {
   canceled: "Canceled",
 };
 
-function JobRow({ job }: { job: Job }) {
+function JobRow({ job, onNavigate }: { job: Job; onNavigate: () => void }) {
   const { notify } = useStudio();
   const [busy, setBusy] = useState(false);
 
@@ -43,7 +45,9 @@ function JobRow({ job }: { job: Job }) {
   return (
     <li className={`job is-${job.state}`}>
       <div className="job-head">
-        <span className="job-kind mono">{job.kind}</span>
+        <span className="job-kind mono" title={isEditJob(job) ? briefOf(job) : undefined}>
+          {isEditJob(job) ? `Maestro · ${briefOf(job)}` : job.kind}
+        </span>
         <span className={`badge${job.state === "succeeded" ? " is-ok" : job.state === "running" ? " is-wait" : ""}`}>
           {job.state === "succeeded" ? <Icon name="check" /> : job.state === "running" ? <Icon name="clock" className="spin-slow" /> : null}
           {STATE_LABEL[job.state]}
@@ -64,6 +68,19 @@ function JobRow({ job }: { job: Job }) {
           {job.provider} · {ago(job.finished_at ?? job.started_at ?? job.created_at)}
           {job.attempts > 1 ? ` · attempt ${job.attempts}` : ""}
         </span>
+        {isEditJob(job) ? (
+          <a
+            className="btn-ghost"
+            href={maestroHref(job.id)}
+            onClick={(e) => {
+              linkClick(maestroHref(job.id))(e);
+              onNavigate();
+            }}
+          >
+            <Icon name="baton" />
+            Open in Maestro
+          </a>
+        ) : null}
         {active ? (
           <button type="button" className="btn-ghost" disabled={busy} onClick={() => act(() => api.cancelJob(job.id))}>
             <Icon name="x" />
@@ -134,7 +151,7 @@ export function JobsDrawer({ open, onClose }: { open: boolean; onClose: () => vo
           {shown.length ? (
             <ul className="jobs">
               {shown.map((job) => (
-                <JobRow key={job.id} job={job} />
+                <JobRow key={job.id} job={job} onNavigate={onClose} />
               ))}
             </ul>
           ) : (

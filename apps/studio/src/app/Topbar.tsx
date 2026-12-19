@@ -1,7 +1,8 @@
 /** Top bar: wordmark, the open project (opens the switcher), jobs, spend, freshness, theme. */
 import { useMemo } from "react";
 import { Icon } from "../components/Icon.tsx";
-import { linkClick } from "../lib/router.ts";
+import { isEditJob } from "../lib/maestro.ts";
+import { linkClick, maestroHref, type Route } from "../lib/router.ts";
 import { isActive, jobsStore, useStore } from "../lib/store.ts";
 import { toggleTheme } from "../lib/theme.ts";
 import { CostChip } from "./CostChip.tsx";
@@ -27,7 +28,27 @@ function JobsPill({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   );
 }
 
-export function Topbar({ onOpenSwitcher, onToggleJobs, jobsOpen }: { onOpenSwitcher: () => void; onToggleJobs: () => void; jobsOpen: boolean }) {
+/** Projects and Maestro: the two sections of the app. Maestro is a tab here, not a step of the stepper. */
+function Tabs({ route }: { route: Route }) {
+  const jobs = useStore(jobsStore);
+  const editing = useMemo(() => jobs.filter((j) => isEditJob(j) && isActive(j)).length, [jobs]);
+  const onMaestro = route.maestro !== null;
+  return (
+    <nav className="tabs" aria-label="Sections">
+      <a className={`tab${onMaestro ? "" : " is-current"}`} href="/" aria-current={onMaestro ? undefined : "page"} onClick={linkClick("/")}>
+        <Icon name="film" />
+        Projects
+      </a>
+      <a className={`tab${onMaestro ? " is-current" : ""}`} href={maestroHref()} aria-current={onMaestro ? "page" : undefined} onClick={linkClick(maestroHref())}>
+        <Icon name="baton" />
+        Maestro
+        {editing ? <span className="tab-count num">{editing}</span> : null}
+      </a>
+    </nav>
+  );
+}
+
+export function Topbar({ route, onOpenSwitcher, onToggleJobs, jobsOpen }: { route: Route; onOpenSwitcher: () => void; onToggleJobs: () => void; jobsOpen: boolean }) {
   const { projects, activeKey, detail, live, lastSync } = useStudio();
   const title = detail?.project.title ?? projects?.find((p) => p.key === activeKey)?.title ?? (activeKey ? activeKey : "All projects");
 
@@ -40,6 +61,7 @@ export function Topbar({ onOpenSwitcher, onToggleJobs, jobsOpen }: { onOpenSwitc
           </span>
           <span>Concierto</span>
         </a>
+        <Tabs route={route} />
         <button type="button" className="switch-btn" onClick={onOpenSwitcher} aria-haspopup="dialog" aria-keyshortcuts="Meta+K" title="Switch project · ⌘K">
           <Icon name={activeKey ? "film" : "grid"} />
           <span className="switch-title">{title}</span>

@@ -30,6 +30,7 @@ import { cpSync } from "node:fs";
 import { reconstruct, validateBundle } from "../packages/bundle/src/index.ts";
 import { streamProblems } from "../packages/editor/src/stream-check.ts";
 import type { EDL, ProjectState, SceneEvent } from "../packages/editor/src/types.ts";
+import { maestroSection } from "./e2e/maestro.ts";
 import { MEMORY_DB, openStudioDb } from "../src/lib/studio/db.ts";
 import { applyScript, applyTakePatch } from "../src/lib/studio/project-edits.ts";
 import { buildMontage } from "../src/lib/studio/montage/build.ts";
@@ -278,6 +279,12 @@ if (bundleCheck.ok) {
   }
 }
 
+// --- 5d. Send to Maestro through the app: the job, the live stream, the result in Montage, the crew in a browser -----------
+const shotsFlag = argv.indexOf("--shots");
+const maestro = await maestroSection({
+  check, work, projectsDir, key, projectDir, localFetch: realFetch, loudness: loudnessOf, shots: shotsFlag >= 0 ? resolve(argv[shotsFlag + 1]!) : null,
+});
+
 // --- 6. no network ----------------------------------------------------------------------------------
 check(fetchAttempts === 0, "no fetch() call was made by the run", `${fetchAttempts} attempts`);
 if (argv.includes("--probe-network")) {
@@ -295,6 +302,6 @@ if (argv.includes("--probe-network")) {
 const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : [join(d, e.name)]));
 const logText = readFileSync(join(projectDir, "edit", "work", "build.log"), "utf8");
 check(!/https?:\/\/(?!www\.tiktok\.com)/.test(logText), "the build log names no remote address");
-console.log(JSON.stringify({ work, editor, master, width: v.width, height: v.height, duration_s: duration, lufs, true_peak_dbfs: peak, cues: cues.length, project_files: files(projectDir).length }, null, 2));
+console.log(JSON.stringify({ work, editor, ...maestro.summary, master, width: v.width, height: v.height, duration_s: duration, lufs, true_peak_dbfs: peak, cues: cues.length, project_files: files(projectDir).length }, null, 2));
 console.log(failures.length ? `\n${failures.length} check(s) FAILED` : "\nALL CHECKS PASSED");
 process.exit(failures.length ? 1 : 0);

@@ -1232,3 +1232,27 @@ kbd {
 @media (max-width: 859px) {
   .studio-cols, .studio-cols.is-empty { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---------- Top bar tabs: Projects and Maestro ---------- */
+
+.tabs { display: inline-flex; align-items: center; gap: 4px; margin-right: 4px; }
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: var(--aiops-radius-control);
+  color: var(--aiops-text-muted);
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+.tab:hover { color: var(--aiops-text); background: var(--aiops-hover); }
+.tab.is-current { color: var(--aiops-text); background: var(--aiops-subtle); border-color: var(--aiops-border-strong); }
+.tab .i { width: 18px; height: 18px; }
+.tab-count { min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--aiops-accent); color: var(--aiops-accent-text); font-size: 13px; line-height: 20px; text-align: center; }
+@media (max-width: 859px) { .tab { padding: 0 10px; } .tab .i { display: none; } }

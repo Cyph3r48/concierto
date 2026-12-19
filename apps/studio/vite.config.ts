@@ -9,6 +9,8 @@ const STUDIO_ORIGIN = process.env.STUDIO_ORIGIN ?? "http://127.0.0.1:7777";
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
   plugins: [react()],
+  // packages/control-room is a workspace package with its own copy of react (a peer dependency): one React, the app's.
+  resolve: { dedupe: ["react", "react-dom"] },
   build: {
     outDir: "dist",
     emptyOutDir: true,

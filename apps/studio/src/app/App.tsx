@@ -13,6 +13,7 @@ import { StudioProvider, useStudio, type StepProps } from "./studio.tsx";
 import { Topbar } from "./Topbar.tsx";
 
 const ProjectsHome = lazy(() => import("../steps/home/ProjectsHome.tsx"));
+const MaestroPage = lazy(() => import("../maestro/MaestroPage.tsx"));
 
 const STEP_VIEWS: Record<StepId, LazyExoticComponent<ComponentType<StepProps>>> = {
   research: lazy(() => import("../steps/research/ResearchStep.tsx")),
@@ -78,7 +79,9 @@ function Main({ route }: { route: Route }) {
   }, [landing, route.key]);
 
   let body;
-  if (projects === null) {
+  if (route.maestro) {
+    body = <MaestroPage job={route.maestro.job} />;
+  } else if (projects === null) {
     body =
       live === "offline" ? (
         <Empty icon="inbox" title="Can't reach the Studio server">
@@ -110,7 +113,7 @@ function Main({ route }: { route: Route }) {
     <>
       {route.key && detail ? <Stepper route={route} steps={detail.summary.steps} /> : null}
       <main className="main" id="main">
-        <div className="page" key={`${route.key ?? "home"}:${route.step ?? ""}`}>
+        <div className="page" key={route.maestro ? "maestro" : `${route.key ?? "home"}:${route.step ?? ""}`}>
           <Suspense fallback={<Skeleton />}>{body}</Suspense>
         </div>
       </main>
@@ -131,7 +134,7 @@ export function App() {
       <a className="skip" href="#main">
         Skip to content
       </a>
-      <Topbar onOpenSwitcher={() => setSwitcher(true)} onToggleJobs={toggleJobs} jobsOpen={jobs} />
+      <Topbar route={route} onOpenSwitcher={() => setSwitcher(true)} onToggleJobs={toggleJobs} jobsOpen={jobs} />
       <Main route={route} />
       <ProjectSwitcher open={switcher} route={route} onClose={() => setSwitcher(false)} />
       <JobsDrawer open={jobs} onClose={() => setJobs(false)} />
