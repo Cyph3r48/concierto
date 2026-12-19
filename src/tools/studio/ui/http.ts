@@ -11,6 +11,7 @@ import type { MontageEngine } from "../../../lib/studio/montage/engine.ts";
 import type { ElevenLabsClient } from "../../../lib/studio/providers/elevenlabs.ts";
 import type { VidlabClient } from "../../../lib/studio/providers/vidlab.ts";
 import type { Library } from "../../../lib/studio/research/library.ts";
+import type { SettingsStore } from "../../../lib/studio/settings.ts";
 import type { Downloader } from "../../../lib/studio/net/downloader.ts";
 import {
   createRouter as createLocalRouter,
@@ -60,6 +61,8 @@ export interface StudioApp {
   elevenlabs: ElevenLabsClient;
   /** The montage engine: what is built, what is stale. */
   montage: MontageEngine;
+  /** The saved AI-model settings. */
+  settings: SettingsStore;
   /** Show an absolute path in Finder. */
   reveal: (abs: string) => Promise<void>;
   /** A downloader with a fixture resolver and transport (tests). Undefined in a real server. */

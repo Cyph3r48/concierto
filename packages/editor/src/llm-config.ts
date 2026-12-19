@@ -92,7 +92,7 @@ function parseProvider(v: string): Provider {
 }
 
 // "127.0.0.1:11434" and "http://host:11434/" both work, as they do for the ollama CLI.
-function ollamaBase(host: string): string {
+export function ollamaBase(host: string): string {
   const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(host) ? host : `http://${host}`;
   let url: URL;
   try { url = new URL(withScheme); } catch { throw new Error(`OLLAMA_HOST "${host}" is not a host or URL`); }

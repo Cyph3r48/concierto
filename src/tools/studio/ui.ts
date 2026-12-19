@@ -19,12 +19,14 @@ import type { AnyJobKind, RecoveryReport } from "../../lib/studio/jobs.ts";
 import { libraryDirPath } from "../../lib/studio/research/library.ts";
 import { MAX_IMPORT_BYTES } from "../../lib/studio/research/media.ts";
 import { createStudioRuntime, type StudioRuntimeOptions } from "../../lib/studio/runtime.ts";
+import { createSettingsStore, type SettingsStore, settingsPath } from "../../lib/studio/settings.ts";
 import { watchProjects } from "../../lib/studio/watch.ts";
 import { getProjectsRoot } from "../../lib/studio-project.ts";
 import { createRouter, fail, guardRequest, HttpError, type Route, type StudioApp } from "./ui/http.ts";
 import { serveProjectMedia } from "./ui/media.ts";
 import { listModelsRoute, listVoicesRoute, voicePreviewRoute } from "./ui/routes/catalog.ts";
 import { getCostsRoute, putCapsRoute } from "./ui/routes/costs.ts";
+import { getLLMSettingsRoute, llmModelsRoute, putLLMSettingsRoute, testLLMRoute } from "./ui/routes/settings.ts";
 import {
   cancelJobRoute,
   createJobRoute,
@@ -116,6 +118,12 @@ export const ROUTES: readonly Route[] = [
   ["POST", "/api/jobs/:id/retry", retryJobRoute],
   ["GET", "/api/events", serveEvents],
 
+  // Settings: the AI model
+  ["GET", "/api/settings/llm", getLLMSettingsRoute],
+  ["PUT", "/api/settings/llm", putLLMSettingsRoute],
+  ["GET", "/api/settings/llm/models", llmModelsRoute],
+  ["POST", "/api/settings/llm/test", testLLMRoute],
+
   // Costs and the model catalogue
   ["GET", "/api/costs", getCostsRoute],
   ["PUT", "/api/costs/caps", putCapsRoute],
@@ -143,6 +151,11 @@ export interface StudioServerOptions {
   editsDir?: string;
   /** Where library media is kept. Defaults to a scratch folder; the CLI passes `libraryDirPath()`. */
   libraryDir?: string;
+  /**
+   * Where the AI-model settings are saved. Defaults to null, an in-memory store, so a server made in a test or a
+   * script never touches the real `data/settings.json`. The CLI passes `settingsPath()`.
+   */
+  settingsFile?: string | null;
   /** Stand-ins for the providers and local tools the jobs call (tests). */
   services?: Pick<StudioRuntimeOptions, "apify" | "assist" | "vidlab" | "elevenlabs" | "montage" | "editor" | "media" | "transcriber" | "downloader" | "scrapePollMs" | "autoDownload">;
   /** Shows a file in Finder. Tests pass a stand-in; the default runs `open -R`. */
@@ -171,7 +184,8 @@ export function createStudioServer(options: StudioServerOptions = {}): StudioSer
   const projectsDir = getProjectsRoot(options.projectsDir);
   const distDir = resolve(options.distDir ?? DEFAULT_DIST_DIR);
 
-  const runtime = createStudioRuntime({ dbPath: options.dbPath, projectsDir, libraryDir: options.libraryDir, editsDir: options.editsDir, kinds: options.kinds, ...options.services });
+  const settings: SettingsStore = createSettingsStore(options.settingsFile ?? null);
+  const runtime = createStudioRuntime({ llmEnv: () => settings.llmEnv(), dbPath: options.dbPath, projectsDir, libraryDir: options.libraryDir, editsDir: options.editsDir, kinds: options.kinds, ...options.services });
   const { db, bus, ledger, runner, library } = runtime;
   const app: StudioApp = {
     projectsDir,
@@ -185,6 +199,7 @@ export function createStudioServer(options: StudioServerOptions = {}): StudioSer
     vidlab: runtime.vidlab,
     elevenlabs: runtime.elevenlabs,
     montage: runtime.montage,
+    settings,
     reveal: options.reveal ?? revealInFinder,
     downloader: runtime.downloader,
     heartbeatMs: options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS,
@@ -267,6 +282,7 @@ function formatHelp(): string {
     "  --open       Open the UI in the default browser",
     "  -h, --help   Show this help message",
     "",
+    "AI-model settings and keys are kept in data/settings.json (override with STUDIO_SETTINGS), mode 0600.",
     "Jobs, costs and the research library index are kept in data/studio.db (override with STUDIO_DB);",
     "projects in projects/ (override with AI_VIDEOS_PROJECTS_DIR); library media in library/ (override with STUDIO_LIBRARY_DIR).",
     "First run: bun run setup && bun run start",
@@ -306,7 +322,7 @@ export async function run(args: string[]): Promise<number> {
 
   let handle: StudioServerHandle;
   try {
-    handle = createStudioServer({ port, dbPath: studioDbPath(), libraryDir: libraryDirPath() });
+    handle = createStudioServer({ port, dbPath: studioDbPath(), libraryDir: libraryDirPath(), settingsFile: settingsPath() });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(

@@ -15,7 +15,8 @@ import { type AnyJobKind, createJobRunner, type JobLane, type JobRunner } from "
 import type { EditorRunner } from "./kinds/edit-run.ts";
 import type { FinishServices } from "./kinds/finish.ts";
 import type { GenerateServices } from "./kinds/generation.ts";
-import { editJobKinds, finishJobKinds, generateJobKinds, researchJobKinds, STUDIO_JOB_KINDS } from "./kinds/index.ts";
+import { DEFAULT_OLLAMA_HOST } from "../../../packages/editor/src/llm-config.ts";
+import { editJobKinds, finishJobKinds, generateJobKinds, researchJobKinds, settingsJobKinds, STUDIO_JOB_KINDS } from "./kinds/index.ts";
 import type { ResearchServices } from "./kinds/services.ts";
 import { createLedger, type Ledger } from "./ledger.ts";
 import { localMediaTools, type MediaTools } from "./media-tools.ts";
@@ -38,6 +39,8 @@ export interface StudioRuntimeOptions {
   editsDir?: string;
   /** Runs the editor for `edit-run` jobs. Tests pass a stand-in; the default spawns the editor CLI. */
   editor?: EditorRunner;
+  /** The environment live model settings are read from at the start of each job: `process.env` with the saved Settings filled in. Default `process.env`. */
+  llmEnv?: () => NodeJS.ProcessEnv;
   /** Replaces the whole kind list (tests). Default: every built-in kind. */
   kinds?: readonly AnyJobKind[];
   /** Added to the built-in kinds. */
@@ -119,7 +122,8 @@ export function createStudioRuntime(options: StudioRuntimeOptions = {}): StudioR
     pollMs: options.scrapePollMs,
     autoDownload: options.autoDownload,
   };
-  const kinds = options.kinds ?? [...STUDIO_JOB_KINDS, ...researchJobKinds(services), ...generateJobKinds(generate), ...finishJobKinds(finish), ...editJobKinds({ bus, projectsDir, editsDir, editor: options.editor }), ...(options.extraKinds ?? [])];
+  const llmEnv = options.llmEnv ?? (() => process.env);
+  const kinds = options.kinds ?? [...STUDIO_JOB_KINDS, ...researchJobKinds(services), ...generateJobKinds(generate), ...finishJobKinds(finish), ...editJobKinds({ bus, projectsDir, editsDir, editor: options.editor, env: llmEnv }), ...settingsJobKinds({ host: () => llmEnv().OLLAMA_HOST?.trim() || DEFAULT_OLLAMA_HOST }), ...(options.extraKinds ?? [])];
   runner = createJobRunner({ db, bus, ledger, kinds, lanes: options.lanes });
 
   return {

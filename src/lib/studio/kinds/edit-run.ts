@@ -31,8 +31,9 @@ import { onlyFields } from "./generation.ts";
 
 /**
  * THE place provider settings reach the editor child: exactly the editor's own `LLM_ENV_KEYS`
- * (MAESTRO_LLM, MAESTRO_MODEL, MAESTRO_LLM_TIMEOUT_MS, ANTHROPIC_API_KEY, OPENAI_API_KEY,
- * OLLAMA_HOST), copied from the Studio's environment. A live run (`simulate: false`) gets them; a
+ * (MAESTRO_LLM, MAESTRO_MODEL, MAESTRO_MODEL_<AGENT>, MAESTRO_LLM_TIMEOUT_MS, ANTHROPIC_API_KEY,
+ * OPENAI_API_KEY, OLLAMA_HOST), copied from the Studio's environment with the saved Settings filled in
+ * (`EditServices.env`, read each time a run starts, so a change needs no restart). A live run (`simulate: false`) gets them; a
  * simulated run gets none, so it needs no provider and no key.
  */
 export const PROVIDER_ENV_KEYS: readonly string[] = LLM_ENV_KEYS;
@@ -77,6 +78,8 @@ export interface EditServices {
   editsDir: string;
   /** Runs the editor. Tests pass a stand-in; the default spawns the CLI. */
   editor?: EditorRunner;
+  /** The environment a live run's provider settings are read from. Default `process.env`; the server passes it merged with the saved Settings. */
+  env?: () => NodeJS.ProcessEnv;
 }
 
 export interface EditorRun {
@@ -98,11 +101,11 @@ export const eventsFile = (editsDir: string, jobId: string) => join(jobFolder(ed
 // ---------------------------------------------------------------------------
 
 /** The real runner: `bun packages/editor/src/cli.ts edit ...` in its own process group, killed on abort. */
-export const spawnEditor: EditorRunner = ({ jobDir, bundleDir, brief, pack, simulate, signal }) =>
+export const spawnEditor = (env: () => NodeJS.ProcessEnv = () => process.env): EditorRunner => ({ jobDir, bundleDir, brief, pack, simulate, signal }) =>
   new Promise<void>((done, fail) => {
     // `--brief=<text>` so a brief that starts with "-" is a value, not a flag.
     const args = [EDITOR_CLI, "edit", bundleDir, `--brief=${brief}`, "--pack", packFile(pack), "--name", EDITOR_JOB_NAME, ...(simulate ? ["--simulate"] : [])];
-    const child: ChildProcess = spawn(process.execPath, args, { cwd: jobDir, env: editorEnv(simulate), detached: true, stdio: ["ignore", "ignore", "pipe"] });
+    const child: ChildProcess = spawn(process.execPath, args, { cwd: jobDir, env: editorEnv(simulate, env()), detached: true, stdio: ["ignore", "ignore", "pipe"] });
     let stderr = "";
     child.stderr!.on("data", (chunk) => {
       stderr = (stderr + String(chunk)).slice(-2000);
@@ -263,7 +266,7 @@ const latestResult = (dir: string): { dir: string; revision: number } | null => 
 };
 
 export function createEditRunKind(services: EditServices): JobKind<EditRunInput> {
-  const editor = services.editor ?? spawnEditor;
+  const editor = services.editor ?? spawnEditor(services.env);
 
   /** Which bundle folder the job edits, built first when it comes from footage. */
   async function resolveBundle(ctx: JobContext<EditRunInput>, jobDir: string): Promise<string> {

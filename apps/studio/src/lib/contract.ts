@@ -808,6 +808,81 @@ export interface MaestroLLMStatus {
   missing?: string[];
 }
 
+// ---------------------------------------------------------------------------
+// Settings: the AI model
+// ---------------------------------------------------------------------------
+
+export const LLM_ROLE_IDS = ["storyEditor", "cutter", "captioner", "critic"] as const;
+export type LLMRoleId = (typeof LLM_ROLE_IDS)[number];
+/** Where a setting's value comes from: an environment variable beats the saved file, which beats the built-in default. */
+export type LLMSource = "env" | "saved" | "default";
+
+export interface LLMProviderInfo {
+  id: string;
+  label: string;
+  blurb: string;
+  /** Which key field the provider uses. */
+  key: "anthropic" | "openai" | null;
+  /** Runs through Ollama: its hosted (`cloud`) models, or the ones on this machine (`local`). */
+  ollama: "cloud" | "local" | null;
+  /** Null means "no --model flag": Pi uses the model its own login picks. */
+  defaults: Record<LLMRoleId, string | null>;
+  known: string[];
+  recommend: Array<{ model: string; size: string; note: string }>;
+}
+
+/** `GET|PUT /api/settings/llm`. Carries no key: `keys` says only whether one is set and where it came from. */
+export interface LLMSettings {
+  providers: LLMProviderInfo[];
+  provider: { id: string; source: LLMSource };
+  /** The model each agent uses with the provider in force. */
+  models: Record<LLMRoleId, { model: string | null; source: LLMSource }>;
+  /** What is saved for each provider, so the page can show it when you switch. */
+  saved_models: Record<string, Partial<Record<LLMRoleId, string>>>;
+  ollama_host: { value: string; source: LLMSource; loopback: boolean };
+  keys: { anthropic: "env" | "saved" | null; openai: "env" | "saved" | null };
+  /** Why the settings in force cannot run, in words; null when they can. */
+  config_error: string | null;
+  /** Where the settings are saved, relative to the project; null in memory. */
+  file: string | null;
+}
+
+export interface LLMModelOption {
+  id: string;
+  /** Can read images: the Critic needs it. Null when it is not known. */
+  vision: boolean | null;
+  tools: boolean | null;
+  /** On disk, in bytes (Ollama). */
+  size: number | null;
+}
+
+/** `GET /api/settings/llm/models?provider=`: the models a picker can offer, live where the provider has a list. */
+export interface LLMModelList {
+  provider: string;
+  source: "live" | "static";
+  /** A live list could not be read: the reason, for the page to show. */
+  error: string | null;
+  models: LLMModelOption[];
+  /** Ollama only: the models of the other kind (hosted ones when asking for local, and the reverse). */
+  other_count: number;
+}
+
+/** `POST /api/settings/llm/test`. */
+export interface LLMTestResult {
+  provider: string;
+  ok: boolean;
+  detail: string;
+  missing?: string[];
+  /** Present when a real call was asked for. */
+  call?: { ok: boolean; model: string; ms: number; detail: string };
+}
+
+/** What the `ollama.pull` job returns. */
+export interface OllamaPullResult {
+  model: string;
+}
+export const JOB_KIND_OLLAMA_PULL = "ollama.pull";
+
 export interface EditJobBody {
   brief: string;
   pack?: StylePackId;

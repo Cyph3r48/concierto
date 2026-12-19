@@ -9,7 +9,8 @@ import { closeSync, existsSync, mkdirSync, openSync, readSync, renameSync, rmSyn
 import { extname, join } from "node:path";
 import { type EditJobBody, type EditRunResult, JOB_KIND_EDIT_RUN, type MaestroLLMStatus, type SceneHistory, STYLE_PACKS, type StylePackId } from "../../../../../apps/studio/src/lib/contract.ts";
 import { detectMedia, HEAD_BYTES } from "../../../../../packages/bundle/src/media.ts";
-import { checkLLM, loadLLMConfig } from "../../../../../packages/editor/src/llm.ts";
+import { checkLLM } from "../../../../../packages/editor/src/llm.ts";
+import { parseLLMConfig } from "../../../../../packages/editor/src/llm-config.ts";
 import { eventsFile, jobFolder, readEvents } from "../../../../lib/studio/kinds/edit-run.ts";
 import { JobError } from "../../../../lib/studio/jobs.ts";
 import { ExportRefusal, exportBundle } from "../../../../lib/studio/montage/export-bundle.ts";
@@ -117,11 +118,11 @@ function editJob(app: RouteContext["app"], rawId: string) {
   return job;
 }
 
-/** `GET /api/maestro/llm`: the provider a live edit would use and whether it is ready. Never calls a model; never returns a key. */
-export async function llmStatusRoute(): Promise<Response> {
+/** `GET /api/maestro/llm`: the provider a live edit would use (the environment, else the saved Settings) and whether it is ready. Never calls a model; never returns a key. */
+export async function llmStatusRoute({ app }: RouteContext): Promise<Response> {
   let body: MaestroLLMStatus;
   try {
-    body = await checkLLM(loadLLMConfig());
+    body = await checkLLM(parseLLMConfig(app.settings.llmEnv()));
   } catch (err) {
     body = { provider: null, ok: false, detail: err instanceof Error ? err.message : String(err) };
   }
