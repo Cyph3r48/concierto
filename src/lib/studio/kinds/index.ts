@@ -12,6 +12,7 @@ import { createAssistQaKind } from "./assist-qa.ts";
 import { createAssistTeardownKind } from "./assist-teardown.ts";
 import { createClipGenerateKind } from "./clip-generate.ts";
 import { debugSleep } from "./debug-sleep.ts";
+import { createEditRunKind, type EditServices } from "./edit-run.ts";
 import type { FinishServices } from "./finish.ts";
 import type { GenerateServices } from "./generation.ts";
 import { createImageEditKind } from "./image-edit.ts";
@@ -44,4 +45,8 @@ export function generateJobKinds(services: GenerateServices): AnyJobKind[] {
 
 export function finishJobKinds(services: FinishServices): AnyJobKind[] {
   return [createVoiceConvertKind(services), createMusicGenerateKind(services), createMontageBuildKind(services)];
+}
+
+export function editJobKinds(services: EditServices): AnyJobKind[] {
+  return [createEditRunKind(services)];
 }

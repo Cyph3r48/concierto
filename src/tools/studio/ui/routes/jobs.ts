@@ -61,10 +61,12 @@ export async function createJobRoute({ req, app }: RouteContext): Promise<Respon
   return json({ job: await withRunner(() => app.runner.enqueue(spec)) }, 202);
 }
 
-/** `GET /api/jobs?project&state&limit` — newest first. */
+/** `GET /api/jobs?project&kind&state&limit` — newest first. */
 export function listJobsRoute({ url, app }: RouteContext): Response {
   const project = url.searchParams.get("project");
   if (project !== null && !PROJECT_KEY_RE.test(project)) throw new HttpError(400, "Invalid project key");
+  const kind = url.searchParams.get("kind");
+  if (kind !== null && !/^[a-z][a-z0-9.-]{0,63}$/.test(kind)) throw new HttpError(400, "Invalid kind");
   const state = url.searchParams.get("state");
   if (state !== null && !JOB_STATES.includes(state as JobState)) {
     throw new HttpError(400, `state must be one of ${JOB_STATES.join(", ")}`);
@@ -74,7 +76,7 @@ export function listJobsRoute({ url, app }: RouteContext): Response {
   if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIST)) {
     throw new HttpError(400, `limit must be an integer between 1 and ${MAX_LIST}`);
   }
-  const body: JobsResponse = { jobs: app.runner.list({ project, state: state as JobState | null, limit }) };
+  const body: JobsResponse = { jobs: app.runner.list({ project, kind, state: state as JobState | null, limit }) };
   return json(body);
 }
 

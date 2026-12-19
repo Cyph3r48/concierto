@@ -1,75 +1,21 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { reconstruct, validateBundle } from "../../../../packages/bundle/src/index.ts";
 import { createStudioServer } from "../../../tools/studio/ui.ts";
-import { createStudioProject, hashEditInputs, mutateProject, readProject, type StudioTake } from "../../studio-project.ts";
-import { applyScript, applyTakePatch } from "../project-edits.ts";
+import { createStudioProject, hashEditInputs, mutateProject } from "../../studio-project.ts";
+import { builtProject, CAPTIONS, CUTS, SECRET, SIGNED } from "./built-project.fixture.ts";
 import { ExportRefusal, exportBundle, rationalFps } from "./export-bundle.ts";
 
 const root = mkdtempSync(join(tmpdir(), "export-bundle-test-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-const mp4 = (tag: number) => Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypisom"), Buffer.alloc(4), Buffer.from("isomiso2"), Buffer.alloc(300, tag)]);
-const mp3 = () => Buffer.concat([Buffer.from("ID3"), Buffer.alloc(300, 9)]);
-
-const SECRET = "DUMMY-VIDLAB-KEY-123";
-const SIGNED = "https://cdn.vidlab.ai/out.mp4?X-Amz-Signature=abcdef0123";
-const CUTS = [
-  { id: "c1", file: "takes/c1/local-1.mp4", src_dur: 4, onset: 0.3, offset: 3.6, t_in: 0.1666666667, t_out: 3.6, dur: 3.4333333333, start: 0 },
-  { id: "c2", file: "takes/c2/local-1.mp4", src_dur: 4, onset: 0.3, offset: 3.6, t_in: 0.1666666667, t_out: 3.6, dur: 3.4333333333, start: 3.4333333333 },
-];
-const CAPTIONS = [
-  { start: 0.083, end: 0.743, clip: "c1", words: [{ text: "Meet" }, { text: "Concierto" }] },
-  { start: 0.743, end: 2.063, clip: "c1", words: [{ text: "the" }, { text: "studio" }] },
-  { start: 3.516, end: 5.0, clip: "c2", words: [{ text: "Every" }, { text: "clip" }] },
-];
-
-/** A project as the Montage leaves it: picked takes on disk, the engine's work files, a recorded master. */
-async function builtProject(name: string, extra: { music?: boolean; sts?: boolean } = {}) {
-  const projectsDir = join(root, name);
-  const { project } = createStudioProject({ slug: name, format: "ugc-ads", projectsDir, date: "2026-01-01", title: name, brief: { goal: "g", product: "p" } });
-  const key = project.dirName;
-  await mutateProject(key, (p) => applyScript(p, CUTS.map((c) => ({ title: c.id, line: "x", caption: null, visual: "v", duration_s: 4 }))), { projectsDir });
-  const dir = readProject(key, { projectsDir }).projectDir;
-  for (const [i, c] of CUTS.entries()) {
-    mkdirSync(join(dir, "takes", c.id), { recursive: true });
-    writeFileSync(join(dir, c.file), mp4(i + 1));
-    const take: StudioTake = {
-      take_id: "local-1", model: "local-file", job_id: "job-secret-1", prompt: `see ${SIGNED}`, file: c.file, proxy_file: null, status: "completed", duration_s: 4, fps: 30, has_audio: true,
-      credits: null, qa_score: null, qa_notes: null, picked: false, in_s: null, out_s: null, note: SIGNED, created_at: "2026-01-01T00:00:00.000Z", provider: "vidlab", price_usd: 0,
-    };
-    await mutateProject(key, (p) => {
-      p.sequences[i]!.takes.push(take);
-      applyTakePatch(p, c.id, "local-1", { picked: true });
-    }, { projectsDir });
-  }
-  if (extra.music) {
-    mkdirSync(join(dir, "audio"), { recursive: true });
-    writeFileSync(join(dir, "audio", "bed.mp3"), mp3());
-    await mutateProject(key, (p) => void p.music.tracks.push({ id: "bed", file: "audio/bed.mp3", model: null, prompt: SIGNED, price_usd: null, picked: true }), { projectsDir });
-  }
-  mkdirSync(join(dir, "edit", "work"), { recursive: true });
-  mkdirSync(join(dir, "final"), { recursive: true });
-  if (extra.sts) writeFileSync(join(dir, "edit", "work", "voice_elevenlabs.mp3"), mp3());
-  writeFileSync(join(dir, "final", "final.mp4"), mp4(7));
-  writeFileSync(join(dir, "edit", "work", "cuts.json"), JSON.stringify(CUTS));
-  writeFileSync(join(dir, "edit", "work", "timeline.json"), JSON.stringify({ width: 1080, height: 1920, fps: 30, duration: 6.867, style: { font_px: 62, y_px: 1410, preset: "tiktok-native" }, clips: [], captions: CAPTIONS, overlays: [] }));
-  writeFileSync(join(dir, "edit", "work", "build.json"), JSON.stringify({ measured: { bgm_lufs: -18.4, final: { width: 1080, height: 1920, fps: 30, duration: 6.866667, lufs: -14, tp: -9.2 } } }));
-  await mutateProject(key, (p) => {
-    if (extra.sts) p.voice.sts.enabled = true;
-    p.final.raw_file = "final/final.mp4";
-    p.edit.built_from = hashEditInputs(p);
-  }, { projectsDir });
-  return { projectsDir, key, dir };
-}
-
 const probe = async () => 20;
 
 describe("export-bundle", () => {
   test("writes a bundle the importer accepts, whose tracks match the engine's cut", async () => {
-    const { projectsDir, key, dir } = await builtProject("roundtrip", { music: true });
+    const { projectsDir, key, dir } = await builtProject(root, "roundtrip", { music: true });
     const out = await exportBundle(key, { projectsDir, probeDuration: probe });
     expect(out.relativeDir).toBe("export/bundle-r1");
     expect(out.dir).toBe(join(dir, "export", "bundle-r1"));
@@ -104,7 +50,7 @@ describe("export-bundle", () => {
   test("the manifest holds no key, signed link, job id, prompt or absolute path", async () => {
     process.env.VIDLAB_API_KEY = SECRET;
     try {
-      const { projectsDir, key, dir } = await builtProject("leaks", { music: true });
+      const { projectsDir, key, dir } = await builtProject(root, "leaks", { music: true });
       const out = await exportBundle(key, { projectsDir, probeDuration: probe });
       const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : [join(d, e.name)]));
       for (const file of files(out.dir).filter((f) => /\.(json|srt)$/.test(f))) {
@@ -124,7 +70,7 @@ describe("export-bundle", () => {
   });
 
   test("each export is a new revision beside the earlier ones", async () => {
-    const { projectsDir, key, dir } = await builtProject("revisions");
+    const { projectsDir, key, dir } = await builtProject(root, "revisions");
     const a = await exportBundle(key, { projectsDir });
     const b = await exportBundle(key, { projectsDir });
     expect([a.bundle.revision, b.bundle.revision]).toEqual([1, 2]);
@@ -133,7 +79,7 @@ describe("export-bundle", () => {
   });
 
   test("with Speech-to-Speech on, the voice track is the converted voice", async () => {
-    const { projectsDir, key } = await builtProject("sts", { sts: true });
+    const { projectsDir, key } = await builtProject(root, "sts", { sts: true });
     const out = await exportBundle(key, { projectsDir, probeDuration: async () => 6.9 });
     const voice = out.bundle.tracks.find((t) => t.id === "voice")!;
     expect(voice.items).toHaveLength(1);
@@ -148,13 +94,13 @@ describe("export-bundle", () => {
   });
 
   test("a Montage that is stale is refused, so the bundle never disagrees with the project", async () => {
-    const { projectsDir, key } = await builtProject("stale");
+    const { projectsDir, key } = await builtProject(root, "stale");
     await mutateProject(key, (p) => void (p.sequences[0]!.caption = "changed after the build"), { projectsDir });
     await expect(exportBundle(key, { projectsDir })).rejects.toBeInstanceOf(ExportRefusal);
   });
 
   test("a take file that escapes the project is refused", async () => {
-    const { projectsDir, key } = await builtProject("escape");
+    const { projectsDir, key } = await builtProject(root, "escape");
     await mutateProject(key, (p) => {
       p.sequences[0]!.takes[0]!.file = "../../outside.mp4";
       p.edit.built_from = hashEditInputs(p);
@@ -172,7 +118,7 @@ describe("export-bundle", () => {
 
 describe("POST /api/projects/:key/export-bundle", () => {
   test("exports and answers with relative paths only; a refusal is a 409", async () => {
-    const { projectsDir, key } = await builtProject("api");
+    const { projectsDir, key } = await builtProject(root, "api");
     const unbuilt = createStudioProject({ slug: "api-unbuilt", format: "ugc-ads", projectsDir, date: "2026-01-01", title: "u", brief: { goal: "g", product: "p" } }).project.dirName;
     const server = createStudioServer({ port: 0, projectsDir, watch: false, dbPath: ":memory:", libraryDir: join(root, "lib") });
     try {

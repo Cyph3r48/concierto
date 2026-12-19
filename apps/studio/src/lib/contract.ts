@@ -734,13 +734,80 @@ export const DEFAULT_MODELS: Readonly<Record<ModelKind, string>> = { image: "ugc
 /** `GET /api/events` (SSE). The event name is `type`; `data` is the JSON payload. */
 export type LiveEvent =
   | { type: "job"; data: Job }
+  /** One SceneEvent of an `edit-run` job, as the editor wrote it to events.ndjson. `seq` is its line number there. */
+  | { type: "scene"; data: SceneFrame }
   | { type: "project"; data: { key: string; updated_at: string | null } }
   /** `added` rows joined `scrape_id`, or (with `item_id`) one item's media, transcript or analysis changed. */
   | { type: "library"; data: { scrape_id: string | null; added: number; item_id?: string | null } }
   | { type: "cost"; data: { project: string | null; usd_actual: number; usd_pending: number } };
 
 export type LiveEventType = LiveEvent["type"];
-export const LIVE_EVENT_TYPES: readonly LiveEventType[] = ["job", "project", "library", "cost"];
+export const LIVE_EVENT_TYPES: readonly LiveEventType[] = ["job", "scene", "project", "library", "cost"];
+
+// ---------------------------------------------------------------------------
+// Maestro: edit jobs and the scene events they stream
+// ---------------------------------------------------------------------------
+
+/** A SceneEvent as written to events.ndjson (the editor's contract: `packages/editor/src/types.ts`). */
+export interface SceneEventWire {
+  t: string;
+  kind: string;
+  msg: string;
+  [field: string]: unknown;
+}
+
+export interface SceneFrame {
+  job_id: string;
+  seq: number;
+  event: SceneEventWire;
+}
+
+/** `GET /api/maestro/jobs/:id/scene`: every event so far; `next` is the seq of the next one to arrive live. */
+export interface SceneHistory {
+  events: SceneEventWire[];
+  next: number;
+}
+
+export const JOB_KIND_EDIT_RUN = "edit-run";
+export const STYLE_PACKS = ["ugc-vertical", "cinematic-founder"] as const;
+export type StylePackId = (typeof STYLE_PACKS)[number];
+/** A live (paid) edit is quoted at this flat rough ceiling: 4 review passes x 5 agents x about $0.10. It is an estimate, not a price list. */
+export const MAESTRO_LIVE_ESTIMATE_USD = 2;
+
+export interface EditTicket {
+  id: string;
+  agent: string;
+  rubricRef: string;
+  note: string;
+  status: "open" | "fixed" | "escalated";
+}
+
+/** What a finished `edit-run` job leaves in `Job.result`. */
+export interface EditRunResult {
+  /** The result render, served at `/api/maestro/jobs/:id/render`. */
+  render: string;
+  duration_s: number;
+  /** The Critic's last score, 0-100. */
+  score: number | null;
+  tickets: EditTicket[];
+  /** The tickets still waiting for the user. */
+  escalated: EditTicket[];
+  revision: number;
+  warnings: number;
+  unsupported: string[];
+  events: number;
+  simulated: boolean;
+}
+
+/** `POST /api/projects/:key/maestro` and the Maestro tab's form. */
+export interface EditJobBody {
+  brief: string;
+  pack?: StylePackId;
+  /** Default true: the scripted model, no key, no network. */
+  simulate?: boolean;
+  /** A live run must say how much it may cost; at least `MAESTRO_LIVE_ESTIMATE_USD`. */
+  approved_usd?: number;
+}
 
 // ---------------------------------------------------------------------------
 // Research library

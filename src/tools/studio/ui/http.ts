@@ -46,6 +46,8 @@ export const PROJECT_KEY_RE = /^[a-z0-9][a-z0-9-]{0,127}$/;
 /** Everything a route handler can reach. Built once by createStudioServer(). */
 export interface StudioApp {
   projectsDir: string;
+  /** Maestro edit jobs and imported footage. */
+  editsDir: string;
   distDir: string;
   db: Database;
   bus: StudioEventBus;

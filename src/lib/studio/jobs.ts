@@ -21,7 +21,7 @@ import type { Job, JobKindInfo, JobState, Quote, StepId } from "../../../apps/st
 import type { StudioEventBus } from "./events.ts";
 import type { Ledger } from "./ledger.ts";
 
-export type JobLane = "apify" | "vidlab" | "elevenlabs" | "local-media" | "montage";
+export type JobLane = "apify" | "vidlab" | "elevenlabs" | "local-media" | "montage" | "maestro";
 
 /** How many jobs of one lane run at once. One ffmpeg master at a time; takes in parallel. */
 export const DEFAULT_LANE_LIMITS: Readonly<Record<JobLane, number>> = {
@@ -30,6 +30,8 @@ export const DEFAULT_LANE_LIMITS: Readonly<Record<JobLane, number>> = {
   elevenlabs: 2,
   "local-media": 2,
   montage: 1,
+  /** One edit at a time: an edit renders video and may call a paid model. */
+  maestro: 1,
 };
 
 export const INTERRUPTED = "interrupted";
@@ -91,6 +93,7 @@ export interface JobSpec {
 
 export interface JobFilter {
   project?: string | null;
+  kind?: string | null;
   state?: JobState | null;
   limit?: number;
 }
@@ -512,6 +515,10 @@ export function createJobRunner(options: JobRunnerOptions): JobRunner {
       if (filter.project) {
         where.push("project_key = ?");
         args.push(filter.project);
+      }
+      if (filter.kind) {
+        where.push("kind = ?");
+        args.push(filter.kind);
       }
       if (filter.state) {
         where.push("state = ?");

@@ -7,14 +7,15 @@
  */
 import type { Database } from "bun:sqlite";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { getProjectsRoot } from "../studio-project.ts";
 import { MEMORY_DB, openStudioDb } from "./db.ts";
 import { createEventBus, type StudioEventBus } from "./events.ts";
 import { type AnyJobKind, createJobRunner, type JobLane, type JobRunner } from "./jobs.ts";
+import type { EditorRunner } from "./kinds/edit-run.ts";
 import type { FinishServices } from "./kinds/finish.ts";
 import type { GenerateServices } from "./kinds/generation.ts";
-import { finishJobKinds, generateJobKinds, researchJobKinds, STUDIO_JOB_KINDS } from "./kinds/index.ts";
+import { editJobKinds, finishJobKinds, generateJobKinds, researchJobKinds, STUDIO_JOB_KINDS } from "./kinds/index.ts";
 import type { ResearchServices } from "./kinds/services.ts";
 import { createLedger, type Ledger } from "./ledger.ts";
 import { localMediaTools, type MediaTools } from "./media-tools.ts";
@@ -33,6 +34,10 @@ export interface StudioRuntimeOptions {
   projectsDir?: string;
   /** Where library media is kept. Defaults to a scratch folder unless a real database is named. */
   libraryDir?: string;
+  /** Where Maestro edit jobs and imported footage are kept. Defaults to `edits/` beside the database, or a scratch folder for a throwaway one. */
+  editsDir?: string;
+  /** Runs the editor for `edit-run` jobs. Tests pass a stand-in; the default spawns the editor CLI. */
+  editor?: EditorRunner;
   /** Replaces the whole kind list (tests). Default: every built-in kind. */
   kinds?: readonly AnyJobKind[];
   /** Added to the built-in kinds. */
@@ -73,6 +78,7 @@ export interface StudioRuntime {
   /** The montage engine: plans and builds. */
   montage: MontageEngine;
   projectsDir: string;
+  editsDir: string;
   /** The downloader this runtime was given (tests), if any. */
   downloader: Downloader | undefined;
   close(): void;
@@ -98,6 +104,7 @@ export function createStudioRuntime(options: StudioRuntimeOptions = {}): StudioR
   const elevenlabs = typeof options.elevenlabs === "function" ? options.elevenlabs(previewDir) : (options.elevenlabs ?? createElevenLabs({ apiKey: resolveElevenLabsKey, previewDir, usdPerThousandCredits: resolveCreditRate() }));
   const montage = options.montage ?? createPythonMontage();
   const finish: FinishServices = { ...generate, elevenlabs, montage };
+  const editsDir = options.editsDir ?? (dbPath === MEMORY_DB ? join(tmpdir(), `concierto-edits-${process.pid}`) : join(dirname(dbPath), "edits"));
   const services: ResearchServices = {
     db,
     bus,
@@ -112,7 +119,7 @@ export function createStudioRuntime(options: StudioRuntimeOptions = {}): StudioR
     pollMs: options.scrapePollMs,
     autoDownload: options.autoDownload,
   };
-  const kinds = options.kinds ?? [...STUDIO_JOB_KINDS, ...researchJobKinds(services), ...generateJobKinds(generate), ...finishJobKinds(finish), ...(options.extraKinds ?? [])];
+  const kinds = options.kinds ?? [...STUDIO_JOB_KINDS, ...researchJobKinds(services), ...generateJobKinds(generate), ...finishJobKinds(finish), ...editJobKinds({ bus, projectsDir, editsDir, editor: options.editor }), ...(options.extraKinds ?? [])];
   runner = createJobRunner({ db, bus, ledger, kinds, lanes: options.lanes });
 
   return {
@@ -125,6 +132,7 @@ export function createStudioRuntime(options: StudioRuntimeOptions = {}): StudioR
     elevenlabs,
     montage,
     projectsDir,
+    editsDir,
     downloader: options.downloader,
     close() {
       runner?.stop();

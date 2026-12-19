@@ -1,0 +1,219 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type EditRunResult, MAESTRO_LIVE_ESTIMATE_USD, type SceneFrame } from "../../../../apps/studio/src/lib/contract.ts";
+import { validateBundle } from "../../../../packages/bundle/src/index.ts";
+import { JobFailure } from "../jobs.ts";
+import { builtProject } from "../montage/built-project.fixture.ts";
+import { exportBundle } from "../montage/export-bundle.ts";
+import { createStudioRuntime, type StudioRuntime } from "../runtime.ts";
+import { createEditRunKind, editorEnv, eventsFile, footageBundle, parseEvent, PROVIDER_ENV_KEYS, summarize, tailLines } from "./edit-run.ts";
+import { fakeEditor, SCRIPT } from "./edit-run.fixture.ts";
+
+const root = mkdtempSync(join(tmpdir(), "edit-run-test-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+const hasFfmpeg = Bun.which("ffmpeg") !== null && Bun.which("ffprobe") !== null;
+
+const kind = createEditRunKind({ bus: undefined as never, projectsDir: root, editsDir: root });
+const parse = (input: Record<string, unknown>) => kind.parse(input);
+const BUNDLE = "export/bundle-r1";
+
+describe("edit-run input", () => {
+  test("a bundle edit is simulated by default, with the ugc pack", () => {
+    expect(parse({ brief: "  tighten it  ", bundle: BUNDLE })).toEqual({ brief: "tighten it", pack: "ugc-vertical", simulate: true, approved_usd: null, bundle: BUNDLE, footage: null });
+  });
+
+  test("exactly one source, and only a project's own bundle folder", () => {
+    expect(() => parse({ brief: "x" })).toThrow(/exactly one source/);
+    expect(() => parse({ brief: "x", bundle: BUNDLE, footage: "f_0123456789ab" })).toThrow(/exactly one source/);
+    for (const bundle of ["../../etc", "/abs/export/bundle-r1", "export/bundle-r1/../../x", "export/other", "export/bundle-r"]) expect(() => parse({ brief: "x", bundle })).toThrow(/bundle must look like/);
+    expect(() => parse({ brief: "x", footage: "../x" })).toThrow(/footage must be an id/);
+  });
+
+  test("a bad brief, pack or field is refused with words the user can act on", () => {
+    expect(() => parse({ bundle: BUNDLE })).toThrow(/brief is required/);
+    expect(() => parse({ brief: "x".repeat(2001), bundle: BUNDLE })).toThrow(/at most 2000/);
+    expect(() => parse({ brief: "x", bundle: BUNDLE, pack: "../../x" })).toThrow(/pack must be one of/);
+    expect(() => parse({ brief: "x", bundle: BUNDLE, argv: "--simulate" })).toThrow(/Unknown field/);
+  });
+
+  test("a live edit is paid, so it needs an approval that covers the estimate", () => {
+    expect(() => parse({ brief: "x", bundle: BUNDLE, simulate: false })).toThrow(/paid model/);
+    expect(() => parse({ brief: "x", bundle: BUNDLE, simulate: false, approved_usd: MAESTRO_LIVE_ESTIMATE_USD - 0.5 })).toThrow(/paid model/);
+    const live = parse({ brief: "x", bundle: BUNDLE, simulate: false, approved_usd: MAESTRO_LIVE_ESTIMATE_USD });
+    expect(live.simulate).toBe(false);
+    expect(kind.quote!(live, { project_key: null })).toMatchObject({ estimate_usd: MAESTRO_LIVE_ESTIMATE_USD });
+    expect(kind.quote!(parse({ brief: "x", bundle: BUNDLE }), { project_key: null })).toMatchObject({ estimate_usd: 0 });
+  });
+});
+
+describe("the editor child's environment", () => {
+  const parent = { PATH: "/bin", HOME: "/h", LANG: "C", ANTHROPIC_API_KEY: "sk-a", OPENAI_API_KEY: "sk-o", MAESTRO_LLM: "x", APIFY_TOKEN: "t", HTTPS_PROXY: "http://p" };
+
+  test("a simulated run gets tool locations and no provider setting at all", () => {
+    expect(editorEnv(true, parent)).toEqual({ PATH: "/bin", HOME: "/h", LANG: "C" });
+  });
+
+  test("a live run also gets exactly the names in PROVIDER_ENV_KEYS, and never a proxy or another provider's token", () => {
+    const env = editorEnv(false, parent);
+    expect(Object.keys(env).sort()).toEqual(["HOME", "LANG", "PATH", ...PROVIDER_ENV_KEYS.filter((k) => k in parent)].sort());
+    expect(env.APIFY_TOKEN).toBeUndefined();
+    expect(env.HTTPS_PROXY).toBeUndefined();
+  });
+});
+
+describe("following events.ndjson", () => {
+  test("reports whole lines in order, waits for the rest of a half-written line, skips what an earlier attempt wrote", async () => {
+    const file = join(root, "tail.ndjson");
+    writeFileSync(file, "old1\nold2\n");
+    const seen: Array<[string, number]> = [];
+    const tail = tailLines(file, (l, i) => seen.push([l, i]), 2, 10);
+    appendFileSync(file, "a\nb");
+    await new Promise((r) => setTimeout(r, 60));
+    expect(seen).toEqual([["a", 2]]);
+    appendFileSync(file, "\nc\n");
+    await tail.stop();
+    expect(seen).toEqual([["a", 2], ["b", 3], ["c", 4]]);
+  });
+
+  test("a line that is not a SceneEvent is not one", () => {
+    expect(parseEvent("not json")).toBeNull();
+    expect(parseEvent(JSON.stringify({ t: "x", kind: "rm -rf", msg: "m" }))).toBeNull();
+    expect(parseEvent(JSON.stringify({ kind: "phase", msg: "m" }))).toBeNull();
+    expect(parseEvent(JSON.stringify(SCRIPT[1]))).toMatchObject({ kind: "phase" });
+  });
+
+  test("the score is the Critic's last, and a ticket is as it stands at the end", () => {
+    const fixed = { ...SCRIPT[4]!, ticket: { ...(SCRIPT[4] as { ticket: object }).ticket, status: "fixed" } };
+    const sum = summarize([...SCRIPT, fixed] as never);
+    expect(sum.score).toBe(81);
+    expect(sum.tickets).toEqual([{ id: "t1", agent: "cutter", rubricRef: "cap-len", note: "Caption too long", status: "fixed" }]);
+  });
+});
+
+describe("running an edit job", () => {
+  let rt: StudioRuntime;
+  let projectsDir: string;
+  let key: string;
+  const calls: Parameters<ReturnType<typeof fakeEditor>>[0][] = [];
+  const scenes: SceneFrame[] = [];
+
+  async function boot(editor: ReturnType<typeof fakeEditor>, name: string) {
+    const built = await builtProject(root, name);
+    projectsDir = built.projectsDir;
+    key = built.key;
+    await exportBundle(key, { projectsDir });
+    rt = createStudioRuntime({ projectsDir, editsDir: join(root, `${name}-edits`), editor });
+    scenes.length = 0;
+    rt.bus.subscribe((e) => e.type === "scene" && scenes.push(e.data));
+  }
+  const queue = (extra: Record<string, unknown> = {}) => rt.runner.enqueue({ kind: "edit-run", project_key: key, input: { brief: "Tighten it", bundle: BUNDLE, ...extra } });
+
+  beforeAll(async () => {
+    await boot(fakeEditor({ calls }), "run");
+  });
+  afterAll(() => rt.close());
+
+  test("a bundle goes in, the SceneEvents stream out in order, and the result render is recorded", async () => {
+    const job = await rt.runner.wait((await queue()).id);
+    expect(job.state).toBe("succeeded");
+    expect(job.provider).toBe("maestro");
+    expect(job.cost_usd).toBe(0);
+    const result = job.result as EditRunResult;
+    expect(result).toMatchObject({ score: 81, revision: 2, events: SCRIPT.length, simulated: true, duration_s: 8, unsupported: ["a note the editor carried"] });
+    expect(result.escalated.map((t) => t.id)).toEqual(["t1"]);
+    expect(existsSync(join(rt.editsDir, job.id, result.render))).toBe(true);
+
+    expect(scenes.map((s) => s.seq)).toEqual(SCRIPT.map((_, i) => i));
+    expect(scenes.every((s) => s.job_id === job.id)).toBe(true);
+    expect(scenes.map((s) => s.event.kind)).toEqual(SCRIPT.map((e) => e.kind));
+    // The runner got the editor the project's own exported bundle, the brief, the pack and the simulate flag.
+    const call = calls.at(-1)!;
+    expect(call).toMatchObject({ brief: "Tighten it", pack: "ugc-vertical", simulate: true });
+    expect(call.bundleDir).toBe(join(projectsDir, key, "export", "bundle-r1"));
+    expect(validateBundle(call.bundleDir).ok).toBe(true);
+  });
+
+  test("the progress label follows the phases", async () => {
+    const labels: string[] = [];
+    const off = rt.bus.subscribe((e) => e.type === "job" && e.data.state === "running" && e.data.progress_label && labels.push(e.data.progress_label));
+    await rt.runner.wait((await queue()).id);
+    off();
+    expect(labels).toContain("Ingest.");
+    expect(labels).toContain("Critique.");
+  });
+
+  test("a bundle path that points outside the project, or is gone, fails the job and says so", async () => {
+    const gone = await rt.runner.wait((await queue({ bundle: "export/bundle-r99" })).id);
+    expect(gone.state).toBe("failed");
+    expect(gone.error).toContain("gone from the project");
+    expect(gone.retryable).toBe(false);
+  });
+
+  test("a failed editor fails the job with its reason, and a retry resumes with seq numbers that carry on", async () => {
+    let attempt = 0;
+    const editor = fakeEditor({ events: 3, before: () => { if (++attempt === 1) throw new JobFailure("Maestro stopped: the model refused", true); } });
+    const shared = [] as SceneFrame[];
+    const rt2 = createStudioRuntime({ projectsDir, editsDir: join(root, "retry-edits"), editor });
+    rt2.bus.subscribe((e) => e.type === "scene" && shared.push(e.data));
+    const job = await rt2.runner.enqueue({ kind: "edit-run", project_key: key, input: { brief: "x", bundle: BUNDLE } });
+    const failed = await rt2.runner.wait(job.id);
+    expect(failed).toMatchObject({ state: "failed", retryable: true, error: "Maestro stopped: the model refused" });
+    // The first attempt wrote nothing; the second writes 3 events. Seeded as an earlier attempt's lines:
+    mkdirSync(join(rt2.editsDir, job.id, "project", "run"), { recursive: true });
+    writeFileSync(eventsFile(rt2.editsDir, job.id), `${JSON.stringify(SCRIPT[0])}\n${JSON.stringify(SCRIPT[1])}\n`);
+    rt2.runner.retry(job.id);
+    const done = await rt2.runner.wait(job.id);
+    expect(done.state).toBe("succeeded");
+    // Two lines were already there, so the three new ones are seq 2, 3, 4.
+    expect(shared.map((s) => s.seq)).toEqual([2, 3, 4]);
+    expect(readFileSync(eventsFile(rt2.editsDir, job.id), "utf8").trim().split("\n")).toHaveLength(5);
+    rt2.close();
+  });
+
+  test("cancel stops the editor and leaves the job canceled", async () => {
+    let started!: () => void;
+    const running = new Promise<void>((r) => (started = r));
+    let aborted = false;
+    const editor = fakeEditor({ before: (run) => new Promise<void>((_, reject) => { started(); run.signal.addEventListener("abort", () => { aborted = true; reject(new Error("aborted")); }); }) });
+    const rt3 = createStudioRuntime({ projectsDir, editsDir: join(root, "cancel-edits"), editor });
+    const job = await rt3.runner.enqueue({ kind: "edit-run", project_key: key, input: { brief: "x", bundle: BUNDLE } });
+    await running;
+    expect(rt3.runner.cancel(job.id).state).toBe("canceled");
+    await rt3.runner.idle();
+    expect(aborted).toBe(true);
+    expect(rt3.runner.get(job.id)!.state).toBe("canceled");
+    rt3.close();
+  });
+
+  test("one edit at a time", async () => {
+    let live = 0;
+    let peak = 0;
+    const editor = fakeEditor({ before: async () => { peak = Math.max(peak, ++live); await new Promise((r) => setTimeout(r, 30)); live--; } });
+    const rt4 = createStudioRuntime({ projectsDir, editsDir: join(root, "lane-edits"), editor });
+    const a = await rt4.runner.enqueue({ kind: "edit-run", project_key: key, input: { brief: "a", bundle: BUNDLE } });
+    const b = await rt4.runner.enqueue({ kind: "edit-run", project_key: key, input: { brief: "b", bundle: BUNDLE } });
+    await Promise.all([rt4.runner.wait(a.id), rt4.runner.wait(b.id)]);
+    expect(peak).toBe(1);
+    rt4.close();
+  });
+});
+
+describe("footage", () => {
+  const needsFfmpeg = hasFfmpeg ? test : test.skip;
+
+  needsFfmpeg("an imported video becomes a bundle the importer accepts, with its audio on its own track", async () => {
+    const clip = join(root, "talk.mp4");
+    Bun.spawnSync(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x568:rate=30:duration=2", "-f", "lavfi", "-i", "sine=frequency=220:duration=2", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-c:a", "aac", "-shortest", clip]);
+    const out = join(root, "footage-bundle");
+    await footageBundle(clip, out, "maestro-test");
+    const checked = validateBundle(out);
+    expect(checked.ok).toBe(true);
+    if (!checked.ok) return;
+    expect(checked.bundle).toMatchObject({ producedBy: "studio", canvas: { width: 320, height: 568 }, frameRate: { num: 30, den: 1 } });
+    expect(checked.bundle.tracks.map((t) => `${t.id}:${t.items.length}`)).toEqual(["video:1", "voice:1"]);
+    expect(checked.bundle.tracks[0]!.items[0]!.srcOut).toBeGreaterThan(1_900_000);
+    expect(checked.bundle.captions.cues).toEqual([]);
+  });
+});

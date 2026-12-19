@@ -9,7 +9,7 @@
  *   ui/media.ts           contained file resolution and 206 range streaming
  *   ui/static.ts          the built SPA, its fallback and its CSP
  *   ui/sse.ts             GET /api/events
- *   ui/routes/*.ts        projects, montage, library, jobs, costs, catalog
+ *   ui/routes/*.ts        projects, montage, maestro, library, jobs, costs, catalog
  */
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -34,6 +34,7 @@ import {
   quoteJobRoute,
   retryJobRoute,
 } from "./ui/routes/jobs.ts";
+import { editRenderRoute, importFootageRoute, sceneHistoryRoute, sendToMaestroRoute } from "./ui/routes/maestro.ts";
 import { getLibraryItemRoute, importLibraryMediaRoute, listLibraryItemsRoute, listLibraryScrapesRoute, serveLibraryMedia } from "./ui/routes/library.ts";
 import { exportBundleRoute, getMontageRoute, patchEditRoute, patchMusicRoute, patchVoiceRoute, revealInFinder, revealRoute, serveOverlayRoute } from "./ui/routes/montage.ts";
 import {
@@ -91,6 +92,12 @@ export const ROUTES: readonly Route[] = [
   ["POST", "/api/projects/:key/reveal", revealRoute],
   ["POST", "/api/projects/:key/export-bundle", exportBundleRoute],
 
+  // Maestro: the editor, as `edit-run` jobs
+  ["POST", "/api/projects/:key/maestro", sendToMaestroRoute],
+  ["POST", "/api/maestro/footage", importFootageRoute],
+  ["GET", "/api/maestro/jobs/:id/scene", sceneHistoryRoute],
+  ["GET", "/api/maestro/jobs/:id/render", editRenderRoute],
+
   // Research library
   ["GET", "/api/library/items", listLibraryItemsRoute],
   ["GET", "/api/library/items/:id", getLibraryItemRoute],
@@ -131,10 +138,12 @@ export interface StudioServerOptions {
   dbPath?: string;
   /** Job kinds to register. Defaults to every built-in kind. */
   kinds?: readonly AnyJobKind[];
+  /** Where Maestro edit jobs are kept. Defaults to a scratch folder for a throwaway database, `edits/` beside a real one. */
+  editsDir?: string;
   /** Where library media is kept. Defaults to a scratch folder; the CLI passes `libraryDirPath()`. */
   libraryDir?: string;
   /** Stand-ins for the providers and local tools the jobs call (tests). */
-  services?: Pick<StudioRuntimeOptions, "apify" | "assist" | "vidlab" | "elevenlabs" | "montage" | "media" | "transcriber" | "downloader" | "scrapePollMs" | "autoDownload">;
+  services?: Pick<StudioRuntimeOptions, "apify" | "assist" | "vidlab" | "elevenlabs" | "montage" | "editor" | "media" | "transcriber" | "downloader" | "scrapePollMs" | "autoDownload">;
   /** Shows a file in Finder. Tests pass a stand-in; the default runs `open -R`. */
   reveal?: (abs: string) => Promise<void>;
   /** Publish a `project` event when a project.json changes on disk. Default true. */
@@ -161,10 +170,11 @@ export function createStudioServer(options: StudioServerOptions = {}): StudioSer
   const projectsDir = getProjectsRoot(options.projectsDir);
   const distDir = resolve(options.distDir ?? DEFAULT_DIST_DIR);
 
-  const runtime = createStudioRuntime({ dbPath: options.dbPath, projectsDir, libraryDir: options.libraryDir, kinds: options.kinds, ...options.services });
+  const runtime = createStudioRuntime({ dbPath: options.dbPath, projectsDir, libraryDir: options.libraryDir, editsDir: options.editsDir, kinds: options.kinds, ...options.services });
   const { db, bus, ledger, runner, library } = runtime;
   const app: StudioApp = {
     projectsDir,
+    editsDir: runtime.editsDir,
     distDir,
     db,
     bus,
