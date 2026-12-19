@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import type Anthropic from '@anthropic-ai/sdk';
 import { modelFor, parseLLMConfig } from './llm-config.ts';
 import type { LLMConfig } from './llm-config.ts';
+import { chatComplete } from './llm-openai.ts';
 import { checkShape } from './schema.ts';
 import type { Schema } from './schema.ts';
 import type { LLM, LLMRequest } from './types.ts';
@@ -28,7 +29,15 @@ export function liveLLM(config: LLMConfig = loadLLMConfig()): LLM {
 function adapter(config: LLMConfig): (req: LLMRequest) => Promise<unknown> {
   switch (config.provider) {
     case 'anthropic': return anthropic(config);
-    default: return () => { throw new Error(`the ${config.provider} provider is not wired yet`); };
+    case 'openai': {
+      return (req) => {
+        if (!config.apiKey) throw new Error('OPENAI_API_KEY is not set. Export it to run the agents on OpenAI (the Archivist step needs no key).');
+        return chatComplete({ baseUrl: config.baseUrl, apiKey: config.apiKey, model: modelFor(config, req.role)!, timeoutMs: config.timeoutMs, tokenParam: 'max_completion_tokens' }, req);
+      };
+    }
+    case 'ollama':
+      return (req) => chatComplete({ baseUrl: config.baseUrl, model: modelFor(config, req.role)!, timeoutMs: config.timeoutMs, tokenParam: 'max_tokens' }, req);
+    case 'pi': return () => { throw new Error('the pi provider is not wired yet'); };
   }
 }
 

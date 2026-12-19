@@ -21,3 +21,19 @@ export function checkShape(schema: Schema, v: unknown, path = 'result'): void {
     case 'boolean': if (typeof v !== 'boolean') bad('expected a boolean'); return;
   }
 }
+
+// For a model that answered in text instead of the forced call: the JSON value in it, or an error. Accepts the bare
+// value, a fenced block, or the first balanced object in prose. The caller still runs checkShape on the result.
+export function extractJson(text: string): unknown {
+  const t = text.trim();
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(t)?.[1]?.trim();
+  for (const c of [t, fenced]) {
+    if (!c) continue;
+    try { return JSON.parse(c); } catch { /* try the next reading */ }
+  }
+  const start = t.indexOf('{');
+  for (let end = t.lastIndexOf('}'); start >= 0 && end > start; end = t.lastIndexOf('}', end - 1)) {
+    try { return JSON.parse(t.slice(start, end + 1)); } catch { /* shrink to the previous brace */ }
+  }
+  throw new Error('the model answered in text with no JSON object in it');
+}
