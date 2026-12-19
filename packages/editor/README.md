@@ -3,8 +3,8 @@
 The agentic video editor core: code name Atelier, called Maestro in the Studio. It takes a
 `ugc-bundle/1` folder from the Studio, cuts it with five agents (Archivist, Story Editor, Cutter,
 Captioner, Critic) under a Director, and writes a result bundle that the bundle importer has
-validated. It runs under Bun, imports no Studio code, and is not wired into the Studio's jobs,
-routes or UI yet (that is the next step: the Maestro tab and an `edit-run` job).
+validated. It runs under Bun and imports no Studio code. The Studio runs it as a child process
+through its `edit-run` job (`src/lib/studio/kinds/edit-run.ts`) and shows it in the Maestro tab.
 
 Imported from the atelier repo at commit `217155c`, then changed in small commits (see
 `git log -- packages/editor`).

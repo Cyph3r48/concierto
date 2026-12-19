@@ -129,6 +129,17 @@ The Studio is single-user and loopback-only: it binds `127.0.0.1` and answers on
 
 ---
 
+## Maestro: the editing crew
+
+The **Maestro** tab (top bar, next to Projects) is the AI editor. Each edit is an `edit-run` job in the same queue as everything else: it takes a `ugc-bundle/1` and a brief, runs the editor (`packages/editor`) as a child process, and keeps the result as its own render.
+
+- **From a project:** on the Montage step, *Send to Maestro* exports the Montage as a new bundle revision and queues an edit. The finished render shows up on the Montage step labelled **from Maestro**, beside the Montage render and never in place of it.
+- **From a video of your own:** `/maestro` has a form: import a video, write a brief, pick a style pack.
+- **Watching it:** `/maestro/<job>` shows the crew (three.js bots from [`packages/control-room`](packages/control-room/README.md)) acting out the job's events live, then the result, the Critic's score and any tickets that need you. Edits also appear in the Jobs drawer.
+- **Simulate** (the default) uses the editor's scripted model: free, offline, no key. A **live** edit uses the provider chosen by `MAESTRO_LLM` (`anthropic`, `openai`, `ollama` or `pi`), needs you to approve its estimate, and passes the editor exactly `LLM_ENV_KEYS` from the server's environment; `/maestro` shows whether the chosen provider is ready. Providers and keys are described in [`packages/editor/README.md`](packages/editor/README.md).
+
+---
+
 ## Export for the editor
 
 A built Montage can be exported as a versioned **project bundle** (`ugc-bundle/1`): the approved source media, the rendered MP4, the caption cues as SRT, and a `manifest.json` with the tracks, trims, timings and gains. It needs no running Studio and no provider key to read.
@@ -148,6 +159,7 @@ machinas-ugc-studio/
 ├── apps/studio/            # React 19 + Vite visual Studio UI
 ├── packages/bundle/        # ugc-bundle/1: types, writer, importer (no dependencies)
 ├── packages/editor/        # Maestro's editor core: agents, EDL, render; edits a bundle offline (see its README)
+├── packages/control-room/  # the crew: three.js bots as a React component, fed by an edit job's events
 ├── src/                    # Bun + SQLite + FFmpeg backend & CLI
 ├── skills/
 │   ├── ugc-teardown/       # Gemini vision + audio ad teardowns

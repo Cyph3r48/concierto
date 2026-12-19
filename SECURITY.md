@@ -256,6 +256,16 @@ the manifest holds no host path, URL or key, and checks `events.ndjson` (starts 
 `job.done`, known kinds, handoffs before work, spans inside the cut, render progress). All of it
 runs in the same no-network namespace.
 
+Last, the run starts the Studio's own server in that process and does what the Maestro tab
+does: `POST /api/projects/<key>/maestro` (Send to Maestro, simulate) queues an `edit-run` job that
+runs the editor as a child, and the script follows it on `GET /api/events` (every SceneEvent must
+arrive once, in order, and form a valid stream), checks the render the app serves and that the
+Montage render is byte-identical afterwards. It then opens the built app in headless Chromium
+that can resolve no host but `127.0.0.1`, and checks `/maestro`, the Montage step ("from
+Maestro"), the job page with the three.js crew and the Jobs drawer, that the page made no request
+to any other origin, and that the browser logged no error. `--shots DIR` saves screenshots.
+Needs `bun run build` in `apps/studio`, `chromium` and `playwright-core`.
+
 What that proves: if any step had tried to reach a host, it would have failed with no route
 or no DNS and the run would have failed. The script prints the interface list from
 `/proc/net/dev` (only `lo` inside) and, as a negative control, makes one outbound request that
