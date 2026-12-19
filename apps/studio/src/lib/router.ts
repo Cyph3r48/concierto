@@ -11,6 +11,7 @@
  *   /p/<key>/montage                  Montage & Export
  *   /maestro                          Maestro: the edit queue and the new-job form
  *   /maestro/<jobId>                  one edit job: the Control Room live, then the result
+ *   /settings                         Settings: the AI model
  *
  * The v1 paths still resolve: /p/<key>/assets → images, /p/<key>/sequences?seq=<id> → clips.
  */
@@ -35,9 +36,11 @@ export interface Route {
   sub: string | null;
   /** On the Maestro tab (`/maestro`, `/maestro/<jobId>`); then `key`, `step` and `sub` are null. */
   maestro: { job: string | null } | null;
+  /** On the Settings page (`/settings`); then `key`, `step`, `sub` and `maestro` are null. */
+  settings: boolean;
 }
 
-const HOME: Route = { key: null, step: null, sub: null, maestro: null };
+const HOME: Route = { key: null, step: null, sub: null, maestro: null, settings: false };
 
 /** Steps that take a second path segment. */
 const HAS_SUB: ReadonlySet<StepId> = new Set(["research", "images", "clips"]);
@@ -53,6 +56,7 @@ function decode(part: string): string {
 export function parseRoute(pathname: string, search = ""): Route {
   const parts = pathname.split("/").filter(Boolean).map(decode);
   if (parts[0] === "maestro") return { ...HOME, maestro: { job: parts[1] ?? null } };
+  if (parts[0] === "settings") return { ...HOME, settings: true };
   if (parts[0] !== "p" || !parts[1]) return HOME;
   const key = parts[1];
   const segment = parts[2] ?? null;
@@ -75,6 +79,8 @@ export function hrefFor(route: { key: string | null; step?: StepId | null; sub?:
 export function maestroHref(job?: string | null): string {
   return job ? `/maestro/${encodeURIComponent(job)}` : "/maestro";
 }
+
+export const SETTINGS_HREF = "/settings";
 
 /** Where a project is up to: its first step that is not done, or Montage when all are. */
 export function firstOpenStep(steps: Steps): StepId {

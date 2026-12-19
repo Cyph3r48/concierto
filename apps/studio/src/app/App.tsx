@@ -14,6 +14,7 @@ import { Topbar } from "./Topbar.tsx";
 
 const ProjectsHome = lazy(() => import("../steps/home/ProjectsHome.tsx"));
 const MaestroPage = lazy(() => import("../maestro/MaestroPage.tsx"));
+const SettingsPage = lazy(() => import("../settings/SettingsPage.tsx"));
 
 const STEP_VIEWS: Record<StepId, LazyExoticComponent<ComponentType<StepProps>>> = {
   research: lazy(() => import("../steps/research/ResearchStep.tsx")),
@@ -79,7 +80,9 @@ function Main({ route }: { route: Route }) {
   }, [landing, route.key]);
 
   let body;
-  if (route.maestro) {
+  if (route.settings) {
+    body = <SettingsPage />;
+  } else if (route.maestro) {
     body = <MaestroPage job={route.maestro.job} />;
   } else if (projects === null) {
     body =
@@ -113,7 +116,7 @@ function Main({ route }: { route: Route }) {
     <>
       {route.key && detail ? <Stepper route={route} steps={detail.summary.steps} /> : null}
       <main className="main" id="main">
-        <div className="page" key={route.maestro ? "maestro" : `${route.key ?? "home"}:${route.step ?? ""}`}>
+        <div className="page" key={route.settings ? "settings" : route.maestro ? "maestro" : `${route.key ?? "home"}:${route.step ?? ""}`}>
           <Suspense fallback={<Skeleton />}>{body}</Suspense>
         </div>
       </main>

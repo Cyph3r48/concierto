@@ -9,6 +9,7 @@
  * is set and where it came from.
  */
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
+import { availableParallelism, freemem, totalmem } from "node:os";
 import { dirname, join } from "node:path";
 import type { LLMSettings } from "../../../apps/studio/src/lib/contract.ts";
 import { DEFAULT_OLLAMA_HOST, isLoopbackHost, LLM_ROLES, parseLLMConfig, PROVIDER_TABLE, PROVIDERS, ROLE_MODEL_ENV } from "../../../packages/editor/src/llm-config.ts";
@@ -270,6 +271,7 @@ export function describeLLM(env: NodeJS.ProcessEnv, saved: SavedLLM, extra: { pr
     },
     config_error: configError ?? extra.problem ?? null,
     file: extra.file ?? null,
+    machine: { memory_gb: Math.round(totalmem() / 2 ** 30), free_gb: Math.round((freemem() / 2 ** 30) * 10) / 10, cpus: availableParallelism() },
   };
 }
 

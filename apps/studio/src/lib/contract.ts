@@ -845,6 +845,8 @@ export interface LLMSettings {
   config_error: string | null;
   /** Where the settings are saved, relative to the project; null in memory. */
   file: string | null;
+  /** This computer, so the page can say plainly how a local model will run. */
+  machine: { memory_gb: number; free_gb: number; cpus: number };
 }
 
 export interface LLMModelOption {

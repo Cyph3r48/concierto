@@ -2,7 +2,7 @@
 import { useMemo } from "react";
 import { Icon } from "../components/Icon.tsx";
 import { isEditJob } from "../lib/maestro.ts";
-import { linkClick, maestroHref, type Route } from "../lib/router.ts";
+import { linkClick, maestroHref, type Route, SETTINGS_HREF } from "../lib/router.ts";
 import { isActive, jobsStore, useStore } from "../lib/store.ts";
 import { toggleTheme } from "../lib/theme.ts";
 import { CostChip } from "./CostChip.tsx";
@@ -33,9 +33,10 @@ function Tabs({ route }: { route: Route }) {
   const jobs = useStore(jobsStore);
   const editing = useMemo(() => jobs.filter((j) => isEditJob(j) && isActive(j)).length, [jobs]);
   const onMaestro = route.maestro !== null;
+  const onProjects = !onMaestro && !route.settings;
   return (
     <nav className="tabs" aria-label="Sections">
-      <a className={`tab${onMaestro ? "" : " is-current"}`} href="/" aria-current={onMaestro ? undefined : "page"} onClick={linkClick("/")}>
+      <a className={`tab${onProjects ? " is-current" : ""}`} href="/" aria-current={onProjects ? "page" : undefined} onClick={linkClick("/")}>
         <Icon name="film" />
         Projects
       </a>
@@ -71,6 +72,9 @@ export function Topbar({ route, onOpenSwitcher, onToggleJobs, jobsOpen }: { rout
           <JobsPill open={jobsOpen} onToggle={onToggleJobs} />
           <CostChip />
           <LiveChip state={live} lastSync={lastSync} />
+          <a className="theme-btn" href={SETTINGS_HREF} onClick={linkClick(SETTINGS_HREF)} aria-label="Settings" aria-current={route.settings ? "page" : undefined} title="Settings">
+            <Icon name="gear" />
+          </a>
           <button type="button" className="theme-btn" onClick={toggleTheme} aria-label="Switch light or dark">
             <Icon name="sun" className="sun" />
             <Icon name="moon" className="moon" />

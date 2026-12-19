@@ -21,7 +21,9 @@ type App = RouteContext["app"];
 
 const view = (app: App): LLMSettings => {
   const { saved, problem } = app.settings.read();
-  return describeLLM(process.env, saved, { problem, file: app.settings.path ? relative(PROJECT_ROOT, app.settings.path) : null });
+  // Inside the project: `data/settings.json`. Elsewhere (STUDIO_SETTINGS): the full path.
+  const rel = app.settings.path ? relative(PROJECT_ROOT, app.settings.path) : null;
+  return describeLLM(process.env, saved, { problem, file: rel === null || rel.startsWith("..") ? app.settings.path : rel });
 };
 
 const refused = (err: unknown): never => {

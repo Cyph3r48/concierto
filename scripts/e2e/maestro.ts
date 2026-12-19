@@ -229,6 +229,20 @@ export async function maestroSection(c: MaestroContext): Promise<{ summary: Reco
     const drawer = await page.evaluate(() => [...document.querySelectorAll("dialog.drawer .job")].filter((j) => j.textContent?.includes("Maestro")).map((j) => j.querySelector("a")?.getAttribute("href") ?? null));
     check(drawer.some((h: string | null) => h === `/maestro/${job.id}`), "maestro: the Jobs drawer lists edit jobs with a link to their page", `${drawer.length} edit job(s)`);
 
+    // Settings: the gear opens it; a key typed there is saved, and neither the page nor the API shows it again
+    const E2E_KEY = "sk-ant-e2e-0123456789abcdef";
+    await page.goto(`${server.url}/maestro`, { waitUntil: "load" });
+    await page.click("a[aria-label=Settings]");
+    await page.waitForSelector(".llm-choices input[type=radio]", { timeout: 20_000 });
+    const choices = await page.evaluate(() => ({ path: location.pathname, radios: document.querySelectorAll(".llm-choices input[type=radio]").length, roles: document.querySelectorAll(".llm-role select").length }));
+    await page.fill("#llm-key-anthropic", E2E_KEY);
+    await page.click("text=Save changes");
+    await page.waitForSelector("text=Key saved", { timeout: 10_000 });
+    const shown = await page.evaluate((k: string) => document.documentElement.outerHTML.includes(k) || [...document.querySelectorAll("input")].some((i) => i.value.includes(k)), E2E_KEY);
+    const apiText = await (await api("/api/settings/llm")).text();
+    check(choices.path === "/settings" && choices.radios === 5 && choices.roles === 4 && !shown && !apiText.includes(E2E_KEY) && apiText.includes('"anthropic":"saved"'), "settings: the gear opens /settings with five providers and a model per agent; a saved key is never shown again, in the page or the API", `${choices.radios} providers, ${choices.roles} agents`);
+    await shoot("settings.png");
+
     const outside = requested.filter((u) => !u.startsWith(server.url) && !u.startsWith("data:") && !u.startsWith("blob:"));
     check(outside.length === 0, "maestro: the browser asked for nothing but this server (no CDN, no font host)", `${requested.length} requests, ${outside.length} elsewhere${outside.length ? `: ${outside.slice(0, 3).join(", ")}` : ""}`);
     check(consoleErrors.length === 0, "maestro: no console error or CSP violation in the browser", consoleErrors.slice(0, 2).join(" | "));

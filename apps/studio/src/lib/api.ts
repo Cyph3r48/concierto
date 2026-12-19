@@ -27,6 +27,9 @@ import type {
   ReferencePatch,
   ReferenceSaveBody,
   MaestroLLMStatus,
+  LLMModelList,
+  LLMSettings,
+  LLMTestResult,
   SceneHistory,
   SequencePatch,
   TakePatch,
@@ -151,6 +154,12 @@ export const api = {
   importFootage: (file: File) => request<{ footage: string; bytes: number }>("/api/maestro/footage", { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file }),
   /** Which provider a live edit would use and whether it is ready. */
   maestroLLM: () => request<MaestroLLMStatus>("/api/maestro/llm"),
+
+  llmSettings: () => request<LLMSettings>("/api/settings/llm"),
+  /** Keys are write-only: pass one to save it, `null` to remove it. The answer never carries a key. */
+  saveLLMSettings: (body: Record<string, unknown>) => send<LLMSettings>("PUT", "/api/settings/llm", body),
+  llmModels: (provider: string) => request<LLMModelList>(`/api/settings/llm/models${query({ provider })}`),
+  testLLM: (call: boolean) => send<LLMTestResult>("POST", "/api/settings/llm/test", { call }),
   /** Every scene event of an edit job so far, for a page opened mid-run. */
   scene: (jobId: string) => request<SceneHistory>(`/api/maestro/jobs/${seg(jobId)}/scene`),
   setCaps: (caps: Partial<Caps>) => send<{ caps: Caps }>("PUT", "/api/costs/caps", caps),
