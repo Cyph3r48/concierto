@@ -3,12 +3,13 @@
 // the same checkShape here, so a model that ignores the forced call and writes JSON text is accepted only if it fits.
 import { readFileSync } from 'node:fs';
 import type Anthropic from '@anthropic-ai/sdk';
-import { modelFor, parseLLMConfig } from './llm-config.ts';
+import { LLM_ROLES, modelFor, parseLLMConfig } from './llm-config.ts';
 import type { LLMConfig } from './llm-config.ts';
-import { chatComplete } from './llm-openai.ts';
-import { piComplete } from './llm-pi.ts';
+import { chatComplete, listOllamaModels } from './llm-openai.ts';
+import { piComplete, piEnv } from './llm-pi.ts';
 import { checkShape } from './schema.ts';
 import type { Schema } from './schema.ts';
+import { run } from './proc.ts';
 import type { LLM, LLMRequest } from './types.ts';
 
 export * from './llm-config.ts';
@@ -69,4 +70,38 @@ function anthropic(config: Extract<LLMConfig, { provider: 'anthropic' }>) {
     if (!block || block.type !== 'tool_use') throw new Error(`${model} did not call the submit tool`);
     return block.input;
   };
+}
+
+export interface LLMStatus { provider: LLMConfig['provider']; ok: boolean; detail: string; missing?: string[] }
+
+// Can this provider be used right now? Never throws and never calls a model. A UI can show `detail` as is.
+export async function checkLLM(config: LLMConfig): Promise<LLMStatus> {
+  const { provider } = config;
+  const status = (ok: boolean, detail: string, missing?: string[]): LLMStatus => ({ provider, ok, detail, ...(missing ? { missing } : {}) });
+  try {
+    switch (config.provider) {
+      case 'anthropic': return config.apiKey ? status(true, 'ANTHROPIC_API_KEY is set') : status(false, 'ANTHROPIC_API_KEY is not set');
+      case 'openai': return config.apiKey ? status(true, 'OPENAI_API_KEY is set') : status(false, 'OPENAI_API_KEY is not set');
+      case 'ollama': {
+        const host = config.baseUrl.replace(/\/v1$/, '');
+        const have = await listOllamaModels(config.baseUrl, Math.min(config.timeoutMs, 5000)).catch((e: unknown) => {
+          throw new Error(`Ollama is not reachable at ${host} (${e instanceof Error ? e.message : e}). Start it with "ollama serve", or set OLLAMA_HOST.`);
+        });
+        const want = [...new Set(LLM_ROLES.map((r) => modelFor(config, r)!))];
+        const missing = want.filter((m) => !have.includes(m));
+        return missing.length ? status(true, `Ollama is up at ${host}; models not listed there yet: ${missing.join(', ')}`, missing) : status(true, `Ollama is up at ${host} with every model the agents use`);
+      }
+      case 'pi': {
+        const env = piEnv(process.env);
+        await run('pi', ['--version'], { env }).catch((e: unknown) => {
+          throw new Error(/ENOENT|not found/i.test(String(e)) ? 'the pi binary is not on PATH' : `pi did not start: ${e instanceof Error ? e.message : e}`);
+        });
+        if (!config.model?.includes('/')) return status(true, 'pi is installed; it will use the model its own settings pick (set MAESTRO_MODEL=provider/id to choose one)');
+        const auth = await run('pi', ['auth', 'check', '--model', config.model, '--no-refresh'], { env }).then((r) => r.stdout.trim(), (e: unknown) => String(e));
+        return /^ready\b/.test(auth) ? status(true, `pi is installed and logged in for ${config.model}`) : status(false, `pi is installed but not ready for ${config.model}: run "pi auth login"`);
+      }
+    }
+  } catch (e) {
+    return status(false, e instanceof Error ? e.message : String(e));
+  }
 }
