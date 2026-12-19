@@ -40,8 +40,9 @@ value stops the run before any work.
 
 | Variable or flag | Meaning |
 |---|---|
-| `MAESTRO_LLM`, or `--llm` (the flag wins) | `anthropic` (default), `openai`, `ollama` or `pi`. Anything else is an error that lists the four. |
+| `MAESTRO_LLM`, or `--llm` (the flag wins) | `anthropic` (default), `openai`, `ollama` (Ollama Cloud models), `ollama-local` (models on this computer; `OLLAMA_HOST` must be loopback) or `pi`. Anything else is an error that lists them. |
 | `MAESTRO_MODEL` | One model id for every agent. For `pi` it is `provider/id`. Without it each agent uses the default below. |
+| `MAESTRO_MODEL_STORY_EDITOR`, `_CUTTER`, `_CAPTIONER`, `_CRITIC` | One agent's model. Beats `MAESTRO_MODEL`. |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | The key for that provider. Each goes only to its own provider. |
 | `OLLAMA_HOST` | Default `http://127.0.0.1:11434`; `host:port` also works. Talks to `<host>/v1`. No key. Ollama Cloud models run through this local server. |
 | `MAESTRO_LLM_TIMEOUT_MS` | Per answer, default 300000. |
@@ -51,11 +52,12 @@ value stops the run before any work.
 | anthropic | `claude-opus-5-5` | `claude-sonnet-5-5` | `claude-haiku-5-5` | `claude-opus-5-5` |
 | openai | `gpt-5` | `gpt-5-mini` | `gpt-5-nano` | `gpt-5` |
 | ollama | `gpt-oss:120b-cloud` | `gpt-oss:120b-cloud` | `gpt-oss:20b-cloud` | `kimi-k3.1-pro:cloud` |
+| ollama-local | `qwen3-vl:4b` | `qwen3-vl:4b` | `qwen3-vl:4b` | `qwen3-vl:4b` |
 | pi | Pi's own default for the user's login (no `--model`) | same | same | same |
 
 `checkLLM(config)` (exported from `src/llm.ts`) says whether a provider is ready without calling a
 model: key set, Ollama reachable (with the models it does not list yet), `pi` on PATH and logged in.
-The Critic reads frames, so on Ollama and Pi it needs a model that accepts images.
+The Critic reads frames, so on Ollama and Pi it needs a model that accepts images. The table behind this is `PROVIDER_TABLE` in `src/llm-config.ts`; the Studio's Settings page is rendered from it.
 
 ## The model
 

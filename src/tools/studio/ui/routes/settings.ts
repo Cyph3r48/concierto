@@ -127,7 +127,7 @@ export async function testLLMRoute({ req, app }: RouteContext): Promise<Response
 }
 
 /** An error text can quote a request; make sure it never carries the key. */
-function redact(text: string, config: ReturnType<typeof parseLLMConfig>): string {
+export function redact(text: string, config: ReturnType<typeof parseLLMConfig>): string {
   const key = "apiKey" in config ? config.apiKey : undefined;
   return (key ? text.split(key).join("[key]") : text).replace(/\s+/g, " ").slice(0, 400);
 }

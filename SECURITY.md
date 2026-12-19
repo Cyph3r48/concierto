@@ -445,7 +445,7 @@ The scripted model is deterministic and offline.
 
 ### 12a. Model providers
 
-`MAESTRO_LLM` (or `--llm`) picks anthropic, openai, ollama or pi. Rules, all tested with a fake
+`MAESTRO_LLM` (or `--llm`) picks anthropic, openai, ollama, ollama-local or pi. Rules, all tested with a fake
 server on 127.0.0.1 and a fake `pi` on PATH (`llm-*.test.ts`), no key and no network:
 
 1. **A key goes only to its own origin.** `OPENAI_API_KEY` is sent to `https://api.openai.com/v1`
@@ -453,7 +453,7 @@ server on 127.0.0.1 and a fake `pi` on PATH (`llm-*.test.ts`), no key and no net
    `redirect: "manual"` and treats any 3xx as an error, as in fix 2, so a redirect cannot carry
    `Authorization` to another host. A test redirects to a second server and checks it saw nothing.
 2. **The provider variables stay out of workers.** `MAESTRO_LLM`, `MAESTRO_MODEL`,
-   `MAESTRO_LLM_TIMEOUT_MS`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `OLLAMA_HOST` (`LLM_ENV_KEYS`)
+   `MAESTRO_MODEL_<AGENT>`, `MAESTRO_LLM_TIMEOUT_MS`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `OLLAMA_HOST` (`LLM_ENV_KEYS`)
    are read once by `llm.ts`. `workerEnv()` is unchanged and a test checks none of them reaches
    ffmpeg, ffprobe or ASR. A process that starts the editor as a job child must pass exactly
    these on.
@@ -466,5 +466,44 @@ server on 127.0.0.1 and a fake `pi` on PATH (`llm-*.test.ts`), no key and no net
 5. **Ollama is trusted as far as its host.** `OLLAMA_HOST` is the user's own setting, so prompts,
    transcripts and frames go to whatever it names. The default is loopback. Ollama Cloud models
    run through the local server, so that server decides where they go.
+
+### 12b. Settings page (`/settings`, `src/lib/studio/settings.ts`)
+
+The page lets the owner pick the provider, a model per agent, the Ollama address and the two API
+keys. All of it is tested with a fake Ollama and a fake server (`settings.test.ts`,
+`routes/settings.test.ts`, `ollama.test.ts`); no real model, key or download.
+
+1. **Where it lives.** `data/settings.json` (`STUDIO_SETTINGS` moves it), created with mode 0600 and
+   written to a private temp file, fsynced and renamed, so a reader sees the old file or the new
+   one. `data/` is in `.gitignore`. The keys are stored in clear text, as `.env` stores them; the
+   file is as private as the user's account. A file that is not valid JSON is never overwritten.
+2. **Keys are write-only.** No route returns a key. `GET|PUT /api/settings/llm` say only
+   `keys.anthropic: "saved" | "env" | null`. A test saves a key and searches every settings and
+   status response for it; the offline end to end does the same in the page and the API in Chromium.
+   The one-call test redacts the key from any error text.
+3. **The environment wins, per field.** A variable that is set (shell or `.env`) beats the saved
+   value, and the page says so and disables that field. `MAESTRO_MODEL` also switches the saved
+   per-agent choices off, so one variable can still pin every agent.
+4. **Read when the job starts.** The `edit-run` job builds its child's environment from
+   `process.env` plus the saved file each time it runs (`EditServices.env`). The child still gets
+   only `LLM_ENV_KEYS`; render, probe and ASR children get none of them.
+5. **A web page cannot change any of it.** The server already refused a foreign `Host` on every
+   request and, on POST, PUT, PATCH and DELETE, any `Origin` that is not its own loopback origin and
+   any `Sec-Fetch-Site` other than same-origin or none (`guardRequest`). This change adds no new
+   check, because the Settings routes sit behind that one. What is new is a test over the whole route table: for every
+   state-changing route it checks a hostile origin, `Origin: null`, no `Origin` and a same-site
+   fetch are all 403 and the app's own origin passes, plus a route-level test that a refused
+   `PUT /api/settings/llm` leaves the file byte for byte as it was.
+6. **A hostile Ollama address cannot be set quietly.** The address is parsed as http or https
+   with no password, query or fragment. Anything that is not 127.0.0.0/8, `localhost` or `::1`
+   is refused unless the same request says `allow_remote_host: true` (the page shows a checkbox
+   that says prompts and frames will be sent there). The local-model provider refuses a non-loopback
+   host outright, in `parseLLMConfig`, so it also holds for `OLLAMA_HOST`. An address set in the
+   environment is the owner's own and is not second-guessed, as before.
+7. **Model downloads.** `ollama.pull` is a job that posts to the configured Ollama server only,
+   with redirects refused, a model name restricted to `[A-Za-z0-9._:/@+-]`, and a stall limit.
+   It is free and writes only to Ollama's own store.
+8. **Not done.** The keys are not encrypted at rest and there is no OS keychain integration. The
+   `Test connection` call with a real model was exercised only against a fake server.
 
 The live provider paths were not exercised here (no keys, no network).

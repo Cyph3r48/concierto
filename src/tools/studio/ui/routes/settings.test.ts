@@ -4,7 +4,9 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Job, LLMModelList, LLMSettings, LLMTestResult } from "../../../../../apps/studio/src/lib/contract.ts";
+import { parseLLMConfig } from "../../../../../packages/editor/src/llm-config.ts";
 import { createStudioServer, guardRequest, ROUTES, type StudioServerHandle } from "../../ui.ts";
+import { redact } from "./settings.ts";
 
 let root: string;
 let server: StudioServerHandle;
@@ -250,4 +252,10 @@ describe("a web page cannot change the settings", () => {
       expect(ask({ origin: `http://localhost:${port}`, "sec-fetch-site": "same-origin" }), `${method} ${pattern}`).toBeNull();
     }
   });
+});
+
+test("an error text that quotes the key is redacted before it reaches the page", () => {
+  const config = parseLLMConfig({ MAESTRO_LLM: "anthropic", ANTHROPIC_API_KEY: KEY });
+  expect(redact(`401 invalid x-api-key ${KEY}\n  for ${KEY}`, config)).toBe("401 invalid x-api-key [key] for [key]");
+  expect(redact("plain", parseLLMConfig({ MAESTRO_LLM: "pi" }))).toBe("plain");
 });

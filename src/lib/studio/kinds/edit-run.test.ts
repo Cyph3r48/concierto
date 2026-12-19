@@ -9,7 +9,7 @@ import { builtProject } from "../montage/built-project.fixture.ts";
 import { exportBundle } from "../montage/export-bundle.ts";
 import { createStudioRuntime, type StudioRuntime } from "../runtime.ts";
 import { LLM_ENV_KEYS } from "../../../../packages/editor/src/llm-config.ts";
-import { createEditRunKind, editorEnv, eventsFile, footageBundle, parseEvent, PROVIDER_ENV_KEYS, summarize, tailLines } from "./edit-run.ts";
+import { createEditRunKind, editorEnv, eventsFile, footageBundle, parseEvent, PROVIDER_ENV_KEYS, spawnEditor, summarize, tailLines } from "./edit-run.ts";
 import { fakeEditor, SCRIPT } from "./edit-run.fixture.ts";
 
 const root = mkdtempSync(join(tmpdir(), "edit-run-test-"));
@@ -68,6 +68,18 @@ describe("the editor child's environment", () => {
     const all = Object.fromEntries(LLM_ENV_KEYS.map((k) => [k, `v-${k}`]));
     expect(editorEnv(false, { PATH: "/bin", ...all })).toEqual({ PATH: "/bin", ...all });
     expect(editorEnv(true, { PATH: "/bin", ...all })).toEqual({ PATH: "/bin" });
+  });
+});
+
+describe("the real runner reads its provider settings when each run starts", () => {
+  // `edit` loads the provider before touching the bundle, so a variable it dislikes is named in the error: proof of what reached the child.
+  const attempt = (provider: string) => {
+    const env = { ...process.env, MAESTRO_LLM: provider };
+    return spawnEditor(() => env)({ jobDir: root, bundleDir: root, brief: "x", pack: "ugc-vertical", simulate: false, signal: new AbortController().signal });
+  };
+  test("a change made between two runs is seen by the second, with no restart", async () => {
+    await expect(attempt("first-nonsense")).rejects.toThrow(/unknown LLM provider "first-nonsense"/);
+    await expect(attempt("second-nonsense")).rejects.toThrow(/unknown LLM provider "second-nonsense"/);
   });
 });
 
