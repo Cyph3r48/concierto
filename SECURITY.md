@@ -412,9 +412,10 @@ folder. It is not wired into the Studio's jobs or UI yet. Rules and where each i
    `workerEnv()` allowlist: no keys, no proxy variables, `HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE`
    and `UV_OFFLINE` set. They read local files only. (`proc.test.ts`; the offline e2e runs the
    whole job with no route out.)
-2. **The editor downloads nothing.** No `fetch`, socket, downloader or `node:https` in its
-   sources; the one server (`serve.ts`) is a read-only event stream bound to loopback. The SDK is
-   imported lazily, only by the live model call. (`network.test.ts`.)
+2. **The editor downloads nothing.** No socket, downloader or `node:https` in its sources, and
+   `fetch` only in `llm-openai.ts` (the model adapter, section 12a); the one server (`serve.ts`)
+   is a read-only event stream bound to loopback. The SDK is imported lazily, only by the live
+   model call. (`network.test.ts`.)
 3. **Model input is untrusted.** Transcripts and captions are text the model reads. The model has
    forced tools only, with no file, shell or network tool, so text in a transcript cannot make it
    act. Every answer is checked against its tool's schema in the Director before an agent sees it;
@@ -430,4 +431,30 @@ folder. It is not wired into the Studio's jobs or UI yet. Rules and where each i
    reads media only through the paths it returned; a bundle that fails (hostile paths, links,
    caps) starts no job and writes nothing. (`edit.test.ts`, section 10.)
 
-The scripted model is deterministic and offline. The live model path was not exercised here.
+The scripted model is deterministic and offline.
+
+### 12a. Model providers
+
+`MAESTRO_LLM` (or `--llm`) picks anthropic, openai, ollama or pi. Rules, all tested with a fake
+server on 127.0.0.1 and a fake `pi` on PATH (`llm-*.test.ts`), no key and no network:
+
+1. **A key goes only to its own origin.** `OPENAI_API_KEY` is sent to `https://api.openai.com/v1`
+   and nowhere else; the base URL is not configurable. Ollama is sent no key. The adapter uses
+   `redirect: "manual"` and treats any 3xx as an error, as in fix 2, so a redirect cannot carry
+   `Authorization` to another host. A test redirects to a second server and checks it saw nothing.
+2. **The provider variables stay out of workers.** `MAESTRO_LLM`, `MAESTRO_MODEL`,
+   `MAESTRO_LLM_TIMEOUT_MS`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `OLLAMA_HOST` (`LLM_ENV_KEYS`)
+   are read once by `llm.ts`. `workerEnv()` is unchanged and a test checks none of them reaches
+   ffmpeg, ffprobe or ASR. A process that starts the editor as a job child must pass exactly
+   these on.
+3. **Pi gets no key and no project.** It runs with `--no-tools`, in an empty temp directory, with
+   the `workerEnv()` allowlist plus `PI_CODING_AGENT_DIR` and `PI_OFFLINE=1`. It authenticates with
+   the logins already in Pi; the editor never reads Pi's credential file. Arguments are an argv
+   array, never a shell string; the prompt goes on stdin; a timeout kills it.
+4. **One answer check for every provider.** A model that ignores the forced call and writes JSON
+   text is accepted only if `checkShape` passes, the same as a forced call.
+5. **Ollama is trusted as far as its host.** `OLLAMA_HOST` is the user's own setting, so prompts,
+   transcripts and frames go to whatever it names. The default is loopback. Ollama Cloud models
+   run through the local server, so that server decides where they go.
+
+The live provider paths were not exercised here (no keys, no network).

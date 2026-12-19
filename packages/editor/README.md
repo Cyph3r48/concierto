@@ -12,7 +12,7 @@ Imported from the atelier repo at commit `217155c`, then changed in small commit
 ## Run it
 
 ```
-bun test packages/editor                  # 62 tests, offline; real ffmpeg, no model, no network
+bun test packages/editor                  # 79 tests, offline; real ffmpeg, no model, no network
 bun run typecheck                         # covers this package
 bun run e2e:offline                       # whole chain in a no-network namespace (see below)
 
@@ -21,8 +21,8 @@ bun packages/editor/src/cli.ts edit <bundle-dir> --brief "A short UGC ad" \
     --pack packages/editor/stylepacks/ugc-vertical.json --name my-job --simulate
 ```
 
-Without `--simulate` the live model is used and `ANTHROPIC_API_KEY` must be set in the
-environment. Jobs are written under `./project/<name>/`: `state.json`, `events.ndjson`,
+Without `--simulate` the live model is used: Claude by default, so `ANTHROPIC_API_KEY` must be
+set (see "Choosing the model" below). Jobs are written under `./project/<name>/`: `state.json`, `events.ndjson`,
 `renders/` and `result/bundle-r<N>/`. Running the same command again resumes the job.
 
 The offline check (`scripts/offline-e2e.ts`) runs the Studio fixture campaign, Montage and
@@ -32,6 +32,30 @@ the editor's final EDL (caption timing is recomputed in the script, not by edito
 render is 1080x1920 H.264/AAC at -14 LUFS +/- 1 by an independent `ebur128` measurement; and that
 `events.ndjson` is a valid SceneEvent stream from `job.start` to `job.done`.
 Last run (**measured**): 1080x1920, -13.9 LUFS, true peak -9.2 dBFS, 139 events, 7 cues, 3 clips.
+
+## Choosing the model
+
+One provider runs all the agents, read once at start-up (`loadLLMConfig` in `src/llm.ts`). A bad
+value stops the run before any work.
+
+| Variable or flag | Meaning |
+|---|---|
+| `MAESTRO_LLM`, or `--llm` (the flag wins) | `anthropic` (default), `openai`, `ollama` or `pi`. Anything else is an error that lists the four. |
+| `MAESTRO_MODEL` | One model id for every agent. For `pi` it is `provider/id`. Without it each agent uses the default below. |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | The key for that provider. Each goes only to its own provider. |
+| `OLLAMA_HOST` | Default `http://127.0.0.1:11434`; `host:port` also works. Talks to `<host>/v1`. No key. Ollama Cloud models run through this local server. |
+| `MAESTRO_LLM_TIMEOUT_MS` | Per answer, default 300000. |
+
+| Provider | Story Editor | Cutter | Captioner | Critic |
+|---|---|---|---|---|
+| anthropic | `claude-opus-5-5` | `claude-sonnet-5-5` | `claude-haiku-5-5` | `claude-opus-5-5` |
+| openai | `gpt-5` | `gpt-5-mini` | `gpt-5-nano` | `gpt-5` |
+| ollama | `gpt-oss:120b-cloud` | `gpt-oss:120b-cloud` | `gpt-oss:20b-cloud` | `kimi-k3.1-pro:cloud` |
+| pi | Pi's own default for the user's login (no `--model`) | same | same | same |
+
+`checkLLM(config)` (exported from `src/llm.ts`) says whether a provider is ready without calling a
+model: key set, Ollama reachable (with the models it does not list yet), `pi` on PATH and logged in.
+The Critic reads frames, so on Ollama and Pi it needs a model that accepts images.
 
 ## The model
 
@@ -138,13 +162,38 @@ Where the task was ambiguous the safer or smaller reading was taken.
 
 - Render, probe and ASR children get a minimal allowlisted environment (`workerEnv` in
   `src/proc.ts`), no keys, no proxies, offline flags set, and local files only.
-- The environment is read in two places: `proc.ts` (the allowlist) and `llm.ts` (the SDK, on the
-  first live call, loaded lazily). A test scans the source for this and for any `fetch`,
-  socket or downloader; the editor downloads nothing. `serve.ts` is a read-only loopback
+- The environment is read in two places: `proc.ts` (the allowlist) and `llm.ts` (the provider
+  choice and key, once; the Anthropic SDK is loaded lazily on the first live call). A test scans
+  the source for this and for any socket or downloader, and allows `fetch` in one file,
+  `llm-openai.ts`. The editor downloads nothing. `serve.ts` is a read-only loopback
   event-stream server using `node:http`.
+- A provider key goes only to its own origin and a redirect is an error. Pi runs with no tools, in
+  an empty directory, with the worker allowlist. See `SECURITY.md` section 12a.
 - Transcripts and captions are model input and are untrusted: the model has only forced tools,
   and every answer is schema-checked before use.
 - A provider key is never read from a bundle or written to one. A test plants a key in the
   environment, runs a whole job, and greps every byte of the job folder and the result bundle.
 - A result bundle is written by `writeBundle` and re-validated by the bundle importer; an
   invalid bundle is deleted. See `SECURITY.md` section 12.
+
+### Model providers
+
+18. **The agents ask for a role, not a model id.** `LLMRequest.model` (a Claude id) became
+    `role`; `DEFAULT_MODELS` in `src/llm-config.ts` maps provider and role to a model, with
+    today's Claude ids unchanged for anthropic. One `MAESTRO_MODEL` overrides every role; there is
+    no per-role override.
+19. **OpenAI and Ollama share one adapter** (`src/llm-openai.ts`, plain `fetch`, no new
+    dependency): a forced `submit` function call, images as `data:image/jpeg` URLs, `max_tokens`
+    for Ollama and `max_completion_tokens` for OpenAI. If the model answers in text, the JSON in
+    it is used only if `checkShape` passes.
+20. **Redirects are refused, not followed**, even within one origin. An Ollama host behind a
+    redirect must be named by its final URL.
+21. **Pi gets the prompt on stdin** (a transcript can exceed the argument-length limit), the system
+    prompt as `--system-prompt`, frames as `@file` arguments and a short closing message as the one
+    argument. The answer is the text of the last assistant `message_end` in its JSONL stream.
+    Without `MAESTRO_MODEL` there is no `--model` flag, so Pi uses its own default.
+22. **The provider variables are not in `workerEnv()`.** The workers (ffmpeg, ffprobe, ASR) must
+    never see a key, and a test says so. `LLM_ENV_KEYS` lists what a process that starts the
+    editor as a job child has to pass on; the model call runs in that process, not in a worker.
+23. **Default ids for openai and ollama are unverified guesses** (no key, no network here); set
+    `MAESTRO_MODEL` if one is not served. Anthropic's are the ones already in use.
