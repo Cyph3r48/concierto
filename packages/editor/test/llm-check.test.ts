@@ -30,6 +30,20 @@ test('checkLLM: keys, a reachable and an unreachable Ollama, with the models it 
   assert.match(down.detail, /not reachable at http:\/\/127\.0\.0\.1:1/);
 });
 
+test('checkLLM ollama-local: a model that is not downloaded is not ready, and says which', async () => {
+  const f = await fake();
+  const local = parseLLMConfig({ MAESTRO_LLM: 'ollama-local', OLLAMA_HOST: f.url });
+  try {
+    f.reply = () => ({ json: { models: [{ name: 'gpt-oss:20b-cloud' }] } });
+    const st = await checkLLM(local);
+    assert.equal(st.ok, false);
+    assert.deepEqual(st.missing, ['qwen3-vl:4b']);
+    assert.match(st.detail, /not downloaded: qwen3-vl:4b/);
+    f.reply = () => ({ json: { models: [{ name: 'qwen3-vl:4b' }] } });
+    assert.equal((await checkLLM(local)).ok, true);
+  } finally { await f.close(); }
+});
+
 test('pi missing from PATH is reported by name', async () => {
   const empty = tmp();
   const saved = process.env.PATH;

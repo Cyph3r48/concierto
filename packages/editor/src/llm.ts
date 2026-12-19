@@ -48,6 +48,7 @@ function adapter(config: LLMConfig): (req: LLMRequest) => Promise<unknown> {
       };
     }
     case 'ollama':
+    case 'ollama-local':
       return (req) => chatComplete({ baseUrl: config.baseUrl, model: modelFor(config, req.role)!, timeoutMs: config.timeoutMs, tokenParam: 'max_tokens' }, req);
     case 'pi':
       return (req) => piComplete({ model: modelFor(config, req.role), timeoutMs: config.timeoutMs }, req, process.env);
@@ -92,14 +93,19 @@ export async function checkLLM(config: LLMConfig): Promise<LLMStatus> {
     switch (config.provider) {
       case 'anthropic': return config.apiKey ? status(true, 'ANTHROPIC_API_KEY is set') : status(false, 'ANTHROPIC_API_KEY is not set');
       case 'openai': return config.apiKey ? status(true, 'OPENAI_API_KEY is set') : status(false, 'OPENAI_API_KEY is not set');
-      case 'ollama': {
+      case 'ollama':
+      case 'ollama-local': {
         const host = config.baseUrl.replace(/\/v1$/, '');
         const have = await listOllamaModels(config.baseUrl, Math.min(config.timeoutMs, 5000)).catch((e: unknown) => {
           throw new Error(`Ollama is not reachable at ${host} (${e instanceof Error ? e.message : e}). Start it with "ollama serve", or set OLLAMA_HOST.`);
         });
         const want = [...new Set(LLM_ROLES.map((r) => modelFor(config, r)!))];
         const missing = want.filter((m) => !have.includes(m));
-        return missing.length ? status(true, `Ollama is up at ${host}; models not listed there yet: ${missing.join(', ')}`, missing) : status(true, `Ollama is up at ${host} with every model the agents use`);
+        if (!missing.length) return status(true, `Ollama is up at ${host} with every model the agents use`);
+        // A local model that is not downloaded cannot run. A cloud model Ollama has not listed yet may still be served.
+        return config.provider === 'ollama-local'
+          ? status(false, `Ollama is up at ${host}, but these models are not downloaded: ${missing.join(', ')}`, missing)
+          : status(true, `Ollama is up at ${host}; models not listed there yet: ${missing.join(', ')}`, missing);
       }
       case 'pi': {
         const env = piEnv(process.env);
