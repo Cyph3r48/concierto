@@ -6,6 +6,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { modelFor, parseLLMConfig } from './llm-config.ts';
 import type { LLMConfig } from './llm-config.ts';
 import { chatComplete } from './llm-openai.ts';
+import { piComplete } from './llm-pi.ts';
 import { checkShape } from './schema.ts';
 import type { Schema } from './schema.ts';
 import type { LLM, LLMRequest } from './types.ts';
@@ -37,7 +38,8 @@ function adapter(config: LLMConfig): (req: LLMRequest) => Promise<unknown> {
     }
     case 'ollama':
       return (req) => chatComplete({ baseUrl: config.baseUrl, model: modelFor(config, req.role)!, timeoutMs: config.timeoutMs, tokenParam: 'max_tokens' }, req);
-    case 'pi': return () => { throw new Error('the pi provider is not wired yet'); };
+    case 'pi':
+      return (req) => piComplete({ model: modelFor(config, req.role), timeoutMs: config.timeoutMs }, req, process.env);
   }
 }
 

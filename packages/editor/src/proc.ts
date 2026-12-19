@@ -11,9 +11,9 @@ export function workerEnv(base: NodeJS.ProcessEnv = process.env): Record<string,
   return env;
 }
 
-export function run(cmd: string, args: string[], opts: { cwd?: string; onStdout?: (chunk: string) => void } = {}): Promise<{ stdout: string; stderr: string }> {
+export function run(cmd: string, args: string[], opts: { cwd?: string; env?: Record<string, string>; onStdout?: (chunk: string) => void } = {}): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = execFile(cmd, args, { cwd: opts.cwd, env: workerEnv(), maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const child = execFile(cmd, args, { cwd: opts.cwd, env: opts.env ?? workerEnv(), maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) reject(new Error(`${cmd} failed: ${err.message}\n${stderr.slice(-2000)}`));
       else resolve({ stdout, stderr });
     });
