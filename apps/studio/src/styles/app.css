@@ -1,4 +1,4 @@
-/* Machina Studio shell and shared controls. Links after tokens.css, studio/tokens.css and base.css.
+/* Concierto shell and shared controls. Links after tokens.css, studio/tokens.css and base.css.
    Every colour, radius, shadow and easing reads var(--aiops-*) or var(--studio-*); this file states only measures.
    Sizes follow the recording scale in studio/tokens.css: body 15–16px, labels never under 13px, 44px controls. */
 

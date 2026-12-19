@@ -34,13 +34,11 @@ export function Topbar({ onOpenSwitcher, onToggleJobs, jobsOpen }: { onOpenSwitc
   return (
     <header className="topbar">
       <div className="topbar-inner">
-        <a className="wordmark" href="/" onClick={linkClick("/")} aria-label="AI UGC Studio, all projects">
+        <a className="wordmark" href="/" onClick={linkClick("/")} aria-label="Concierto, all projects">
           <span className="tile is-brand" aria-hidden="true">
             <Icon name="clapper" />
           </span>
-          <span>
-            AI UGC <span className="wordmark-sub">Studio</span>
-          </span>
+          <span>Concierto</span>
         </a>
         <button type="button" className="switch-btn" onClick={onOpenSwitcher} aria-haspopup="dialog" aria-keyshortcuts="Meta+K" title="Switch project · ⌘K">
           <Icon name={activeKey ? "film" : "grid"} />

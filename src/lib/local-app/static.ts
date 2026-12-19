@@ -52,7 +52,7 @@ export const DEFAULT_CSP_DIRECTIVES: Readonly<Record<string, string>> = {
 };
 
 export interface NotBuiltInfo {
-  /** e.g. "Machina Studio" */
+  /** e.g. "Concierto" */
   appName: string;
   /** Repo-relative app folder, e.g. "apps/studio". */
   appDir: string;

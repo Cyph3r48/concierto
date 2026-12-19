@@ -32,7 +32,7 @@ if (cmd === "export-bundle") {
 if (cmd === "-h" || cmd === "--help" || cmd === "help") {
   console.log(
     [
-      "AI UGC Studio — Local Production Pipeline",
+      "Concierto — Local Production Pipeline",
       "",
       "Commands:",
       "  bun run start [-- --port 7777 --open]   Launch the local Studio UI + API server",

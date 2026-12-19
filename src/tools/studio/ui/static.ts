@@ -8,7 +8,7 @@ import { buildCsp, DEFAULT_CSP_DIRECTIVES, serveStatic as serveLocalStatic } fro
 export const CSP = buildCsp(DEFAULT_CSP_DIRECTIVES);
 
 const NOT_BUILT = {
-  appName: "AI UGC Studio",
+  appName: "Concierto",
   appDir: "apps/studio",
   apiHint: "Run <code>bun run build</code>, then reload. The JSON API under <code>/api/projects</code> is already live.",
 } as const;

@@ -1,8 +1,10 @@
 <div align="center">
 
-# Machina's UGC Studio
+# Concierto
 
-**Open-source AI UGC production studio + 4 agent skills.**  
+**Local AI UGC video studio with a built-in agentic editor (Maestro) + 4 agent skills.**
+
+Concierto is built on Machina's open-source UGC Studio (MIT, see [License](#license)). The upstream project's name, links and artwork below are kept as attribution.  
 Scrape winning ads, tear down what converts, generate original hyper-realistic creators, write direct-response scripts, lock `@audio` clip consistency, and cut organic 9:16 ads — all local-first on your machine.
 
 <p>
@@ -13,7 +15,7 @@ Scrape winning ads, tear down what converts, generate original hyper-realistic c
 
 <br />
 
-<img src="docs/visuals/ugc-pipeline-light.png" alt="Machina's UGC Studio — 6-Stage AI UGC Production Pipeline" width="100%" />
+<img src="docs/visuals/ugc-pipeline-light.png" alt="Concierto — 6-Stage AI UGC Production Pipeline" width="100%" />
 
 </div>
 
@@ -78,17 +80,17 @@ Open **http://127.0.0.1:7777**, click **+ New project**, and start scraping insp
 ### 1. Projects Home
 Manage every brand campaign, track progress across all 6 pipeline stages, and preview finished 9:16 cuts in one place.
 
-<img src="docs/screenshots/projects.jpg" alt="Machina's UGC Studio — Projects Home" width="100%" />
+<img src="docs/screenshots/projects.jpg" alt="Concierto — Projects Home" width="100%" />
 
 ### 2. Research & Outlier Discovery (TikTok, Instagram, Pinterest)
 Scrape live niche hashtags and profiles via Apify, browse reference videos with sound and engagement metrics, run Gemini vision teardowns, and pin winners to your moodboard dock.
 
-<img src="docs/screenshots/research.jpg" alt="Machina's UGC Studio — Research & Outliers Feed" width="100%" />
+<img src="docs/screenshots/research.jpg" alt="Concierto — Research & Outliers Feed" width="100%" />
 
 ### 3. Clips, `@Audio1` Voice Lock & Model Bake-Offs
 Generate and compare video takes across `VidLab 1.5`, `Vidra 3.0` (up to 30s 4K), `Seedance 2.5`, and `Kling` — with locked `@Audio1`, character, product, and environment references plus live cost quotes.
 
-<img src="docs/screenshots/clips.jpg" alt="Machina's UGC Studio — Clips & Reference Locking" width="100%" />
+<img src="docs/screenshots/clips.jpg" alt="Concierto — Clips & Reference Locking" width="100%" />
 
 ---
 
@@ -105,7 +107,7 @@ Generate and compare video takes across `VidLab 1.5`, `Vidra 3.0` (up to 30s 4K)
 
 ## System Architecture
 
-<img src="docs/visuals/ugc-architecture-light.png" alt="Machina's UGC Studio — System Architecture" width="100%" />
+<img src="docs/visuals/ugc-architecture-light.png" alt="Concierto — System Architecture" width="100%" />
 
 ---
 
@@ -163,4 +165,4 @@ machinas-ugc-studio/
 
 ## License
 
-MIT — built and open-sourced by [Machina](https://x.com/EXM7777).
+MIT. Concierto is built on the open-source UGC Studio by [Machina](https://x.com/EXM7777); the original copyright and license notice are kept in [`LICENSE`](LICENSE) and in each skill's `LICENSE`.

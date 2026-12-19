@@ -246,7 +246,7 @@ export function createStudioServer(options: StudioServerOptions = {}): StudioSer
 
 function formatHelp(): string {
   return [
-    "AI UGC Studio — Local Production Dashboard (Research · Script · Images · Clips · Audio · Montage)",
+    "Concierto — Local Production Dashboard (Research · Script · Images · Clips · Audio · Montage)",
     "",
     "Usage:",
     "  bun run start [-- --port <n>] [-- --open]",
@@ -306,7 +306,7 @@ export async function run(args: string[]): Promise<number> {
     return 1;
   }
 
-  console.log(`AI UGC Studio → ${handle.url}`);
+  console.log(`Concierto → ${handle.url}`);
   console.log(`Projects: ${handle.projectsDir}`);
   const { reattached, interrupted, requeued } = handle.recovered;
   if (reattached + interrupted + requeued > 0) {
