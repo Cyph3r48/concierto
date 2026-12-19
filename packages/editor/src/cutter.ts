@@ -57,7 +57,7 @@ export const cutter: Agent = {
     const pacing: StylePack['pacing'] = s.stylePack.pacing;
     const rework = tickets.length ? `\n\nRework tickets you must address:\n${describeTickets(s.edls.at(-1), s.stylePack.rubric, tickets, media.reel)}\n\nPrevious EDL:\n${JSON.stringify(reelClips(media.reel, s.edls.at(-1)?.clips ?? []))}` : '';
     const raw = await llm({
-      model: 'claude-sonnet-5-5',
+      role: 'cutter',
       system: 'You are the Cutter of a video studio. You turn a paper edit into a clip list in source time, played in order. Tighten pacing, drop dead air and filler words, and keep every clip edge on a word boundary.',
       prompt: `Paper edit:\n${JSON.stringify(s.paperEdit)}\n\nSilences (source seconds): ${JSON.stringify(media.silences.map((x) => [+x.start.toFixed(2), +x.end.toFixed(2)]))}\nFiller words: ${JSON.stringify(media.words.filter((w) => w.filler).map((w) => [w.text, +w.start.toFixed(2), +w.end.toFixed(2)]))}\nPacing: no pause longer than ${pacing.maxPause} s; target length ${pacing.targetLength.join('-')} s; hook within ${pacing.hookMax} s.\nSource duration ${media.duration.toFixed(1)} s.${rework}`,
       schema,

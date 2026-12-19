@@ -43,7 +43,7 @@ export function makeCritic(tools: RenderTools): Agent {
       const transcript = utterances(cutWords(edl, s.media!.reel, s.media!.words)).map((u) => `[${fmt(u.start)}-${fmt(u.end)}] ${u.text}`).join('\n');
       const pack = s.stylePack;
       const ans = await llm({
-        model: 'claude-opus-5-5',
+        role: 'critic',
         system: 'You are the Critic of a video studio. You grade a proxy render against the brief and the Style Pack rubric, and file specific rework tickets. Be strict and concrete. Only file a ticket for a rubric line you can see violated in the frames, transcript or loudness figures. Never invent rubric ids.',
         images: frames.map((f) => ({ path: f.path })),
         prompt: `Brief: ${s.brief}\nRender length ${fmt(dur)} (${dur.toFixed(1)} s). Target ${pack.pacing.targetLength.join('-')} s.\nLoudness: integrated ${loud.lufs.toFixed(1)} LUFS (target ${pack.audio.lufs}), true peak ${loud.truePeak.toFixed(1)} dBFS.\n\nThe ${frames.length} images are frames in order, at timeline times: ${frames.map((f, i) => `image ${i + 1} = ${fmt(f.t)}`).join(', ')}.\n\nRubric:\n${pack.rubric.map((r) => `- ${r.id}: ${r.text}`).join('\n')}\n\nBanned: ${pack.banned.join('; ')}\n\nTranscript of the cut (timeline time):\n${transcript}`,

@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util';
 import { assetFromFile } from './archivist.ts';
 import { defaultAgents, direct } from './director.ts';
 import { runEditJob } from './edit.ts';
-import { liveLLM } from './llm.ts';
+import { liveLLM, loadLLMConfig } from './llm.ts';
 import { liveRender } from './render.ts';
 import { startServer } from './serve.ts';
 import { scriptedFor, simulate } from './simulate.ts';
@@ -18,11 +18,11 @@ const HELP = `atelier: Phase 0 taste-loop CLI
   bun src/cli.ts run <video> --brief "<text>" --pack stylepacks/<name>.json [--name <project>]
       Run the pipeline and the Critic rework loop, then the final render.
       Re-running with the same project name resumes from the last completed step.
-      Needs ANTHROPIC_API_KEY after the Archivist step. Projects live in ./project/<name>/.
+      Needs a model after the Archivist step (see "Model provider" below). Projects live in ./project/<name>/.
   bun src/cli.ts edit <bundle-dir> --brief "<text>" --pack stylepacks/<name>.json [--name <job>] [--simulate]
       Edit a ugc-bundle/1 folder and write the result bundle to project/<job>/result/bundle-r<N>. The importer must pass the
       input and the result. --simulate answers with the scripted model: no API key, no network. Without it the live model
-      needs ANTHROPIC_API_KEY. Reads nothing but the bundle; downloads nothing.
+      is used (see "Model provider" below). Reads nothing but the bundle; downloads nothing.
   bun src/cli.ts report <project>
       Per-round score, tickets with status, and EDL version history.
   bun src/cli.ts simulate [--name demo] [--speed 1] [--seed 1] [--minutes 8] [--fresh] [--escalate]
@@ -33,6 +33,13 @@ const HELP = `atelier: Phase 0 taste-loop CLI
   bun src/cli.ts serve [--port 4317]
       Serve project/*/events.ndjson as Server-Sent Events on 127.0.0.1: GET /events?project=<name>, GET /projects.
       Run it in a second terminal beside simulate or run.
+
+Model provider (run and edit): --llm anthropic|openai|ollama|pi, or MAESTRO_LLM (default anthropic). The flag wins.
+  MAESTRO_MODEL         one model id for every agent (Pi: "provider/id"); without it each agent has a default per provider
+  ANTHROPIC_API_KEY, OPENAI_API_KEY   the key for that provider; each is sent only to its own provider
+  OLLAMA_HOST           the Ollama server, default http://127.0.0.1:11434 (local models and Ollama Cloud models; no key)
+  pi                    the Pi coding agent CLI on PATH, using the logins already in Pi
+  MAESTRO_LLM_TIMEOUT_MS  per-answer timeout, default 300000
 
 Env: ATELIER_WHISPER_MODEL (default "small")`;
 
@@ -57,7 +64,7 @@ function report(s: ProjectState): string {
 async function main(argv: string[]) {
   const { values, positionals } = parseArgs({
     args: argv, allowPositionals: true,
-    options: { brief: { type: 'string' }, pack: { type: 'string' }, name: { type: 'string' }, speed: { type: 'string' }, port: { type: 'string' }, seed: { type: 'string' }, minutes: { type: 'string' },
+    options: { brief: { type: 'string' }, llm: { type: 'string' }, pack: { type: 'string' }, name: { type: 'string' }, speed: { type: 'string' }, port: { type: 'string' }, seed: { type: 'string' }, minutes: { type: 'string' },
       fresh: { type: 'boolean' }, escalate: { type: 'boolean' }, simulate: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
   });
   const [cmd, arg] = positionals;
@@ -75,7 +82,7 @@ async function main(argv: string[]) {
     const name = values.name ?? basename(arg, extname(arg));
     const dir = resolve('project', name);
     const s = loadState(dir) ?? newState(dir, [await assetFromFile('a1', resolve(arg))], values.brief, JSON.parse(readFileSync(values.pack, 'utf8')));
-    await direct(s, { llm: liveLLM(), agents: defaultAgents(), render: liveRender });
+    await direct(s, { llm: liveLLM(loadLLMConfig({ provider: values.llm })), agents: defaultAgents(), render: liveRender });
     console.log(`\nDone. See: bun src/cli.ts report ${name}`);
     return;
   }
@@ -83,9 +90,10 @@ async function main(argv: string[]) {
     if (!arg || !values.brief || !values.pack) throw new Error('usage: edit <bundle-dir> --brief "<text>" --pack <pack.json> [--name <job>] [--simulate]');
     const name = values.name ?? basename(arg);
     if (!PROJECT_NAME.test(name)) throw new Error(`invalid job name "${name}": use letters, digits, - and _`);
+    const config = values.simulate ? undefined : loadLLMConfig({ provider: values.llm });   // a bad provider fails before any work
     const r = await runEditJob({
       bundleDir: resolve(arg), dir: resolve('project', name), brief: values.brief, stylePack: JSON.parse(readFileSync(values.pack, 'utf8')),
-      llm: values.simulate ? (s) => scriptedFor(s) : () => liveLLM(),
+      llm: config ? () => liveLLM(config) : (s) => scriptedFor(s),
     });
     console.log(`\nResult bundle: ${r.resultDir}\nWarnings: ${r.warnings.length}. Unsupported: ${r.bundle.unsupported.length}. See: bun src/cli.ts report ${name}`);
     return;

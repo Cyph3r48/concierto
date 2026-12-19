@@ -77,7 +77,7 @@ export const captioner: Agent = {
     const maxWords = s.stylePack.captions.maxWords;
     const words = wordsInCut(edl, s.media!.reel, s.media!.words);
     const raw = await llm({
-      model: 'claude-haiku-5-5',
+      role: 'captioner',
       system: 'You are the Captioner of a video studio. Group the numbered words into short on-screen caption cues in reading order, and pick the few words that carry the meaning to stress.',
       prompt: `Each cue holds at most ${maxWords} words and ends at a natural phrase break. Stress at most 1-2 words per cue. Banned style: ${s.stylePack.banned.join('; ')}.\n\nWords:\n${words.map((w, i) => `${i}:${w.text}`).join(' ')}${tickets.length ? `\n\nRework tickets you must address:\n${describeTickets(edl, s.stylePack.rubric, tickets, s.media!.reel)}` : ''}`,
       schema,

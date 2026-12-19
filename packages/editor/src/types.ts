@@ -112,9 +112,11 @@ export interface ProjectState {
 
 export type Patch = Partial<Omit<ProjectState, 'dir' | 'assets' | 'brief' | 'stylePack' | 'layers' | 'output' | 'origin'>>;
 
-// The one LLM seam. Live = Anthropic SDK with a forced tool call; tests = scripted fake.
+// The one LLM seam. Live = the provider chosen in llm-config.ts, with a forced call to one tool; tests = scripted fake.
+// An agent names its role; the provider's config decides the model (llm-config.ts).
+export type LLMRole = Exclude<AgentName, 'archivist'>;
 export interface LLMRequest {
-  model: 'claude-opus-5-5' | 'claude-sonnet-5-5' | 'claude-haiku-5-5';
+  role: LLMRole;
   system: string; prompt: string; images?: { path: string }[];
   schema: object;            // JSON schema of the single tool the model must call
 }
