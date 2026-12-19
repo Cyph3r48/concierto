@@ -12,6 +12,7 @@ import { Fold } from "../components/bits.tsx";
 import { PhoneFrame } from "../components/PhoneFrame.tsx";
 import { EditActions, EditBadge, EditBar } from "./EditJobStatus.tsx";
 import { NewEditForm } from "./NewEditForm.tsx";
+import { ProviderStatus } from "./ProviderStatus.tsx";
 import "../styles/maestro.css";
 
 const CrewStage = lazy(() => import("./CrewStage.tsx"));
@@ -47,6 +48,7 @@ function Queue() {
   return (
     <>
       <PageHead icon="baton" title="Maestro" lead="The crew that edits. Send a Montage here from its project, or start from a video of your own." />
+      <ProviderStatus />
       <section aria-labelledby="new-edit-title">
         <div className="sec-head">
           <div className="sec-title">

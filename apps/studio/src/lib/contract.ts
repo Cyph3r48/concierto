@@ -800,6 +800,14 @@ export interface EditRunResult {
 }
 
 /** `POST /api/projects/:key/maestro` and the Maestro tab's form. */
+/** Which model provider a live edit would use and whether it is ready (the editor's `checkLLM`). Simulated edits need none. */
+export interface MaestroLLMStatus {
+  provider: string | null;
+  ok: boolean;
+  detail: string;
+  missing?: string[];
+}
+
 export interface EditJobBody {
   brief: string;
   pack?: StylePackId;

@@ -143,11 +143,38 @@ describe("a standalone edit from imported footage", () => {
   });
 });
 
+describe("the live model's readiness", () => {
+  const saved = { ...process.env };
+  afterAll(() => {
+    for (const k of ["MAESTRO_LLM", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"]) saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k]);
+  });
+  const status = async () => (await fetch(`${server.url}/api/maestro/llm`)).json() as Promise<{ provider: string | null; ok: boolean; detail: string }>;
+
+  test("names the provider and whether it is ready, without ever returning a key", async () => {
+    process.env.MAESTRO_LLM = "openai";
+    process.env.OPENAI_API_KEY = "sk-test-secret-value";
+    expect(await status()).toMatchObject({ provider: "openai", ok: true });
+    delete process.env.OPENAI_API_KEY;
+    expect(await status()).toMatchObject({ provider: "openai", ok: false, detail: "OPENAI_API_KEY is not set" });
+    process.env.OPENAI_API_KEY = "sk-test-secret-value";
+    expect(JSON.stringify(await status())).not.toContain("secret");
+  });
+
+  test("an unknown provider is reported in words, not a 500", async () => {
+    process.env.MAESTRO_LLM = "nope";
+    const s = await status();
+    expect(s.ok).toBe(false);
+    expect(s.provider).toBeNull();
+    expect(s.detail).toContain("unknown LLM provider");
+  });
+});
+
 describe("reading an edit", () => {
   test("only an edit-run job's own events and render are served, and only once there is a render", async () => {
     const running = await server.app.runner.enqueue({ kind: "debug.sleep", input: { ms: 1 } });
     for (const path of [`/api/maestro/jobs/${running.id}/scene`, `/api/maestro/jobs/${running.id}/render`]) expect((await fetch(`${server.url}${path}`)).status).toBe(404);
-    for (const id of ["../../../etc/passwd", "j_..%2F..%2Fx", "nope"]) {
+    expect(await (await fetch(`${server.url}/api/maestro/jobs/../../../etc/passwd/render`)).text()).not.toContain("root:"); // the client folds the dots; with a built app the SPA answers
+    for (const id of ["j_..%2F..%2Fx", "nope"]) {
       const res = await fetch(`${server.url}/api/maestro/jobs/${id}/render`);
       expect([400, 403, 404]).toContain(res.status);
     }

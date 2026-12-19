@@ -8,6 +8,7 @@ import { JobFailure } from "../jobs.ts";
 import { builtProject } from "../montage/built-project.fixture.ts";
 import { exportBundle } from "../montage/export-bundle.ts";
 import { createStudioRuntime, type StudioRuntime } from "../runtime.ts";
+import { LLM_ENV_KEYS } from "../../../../packages/editor/src/llm-config.ts";
 import { createEditRunKind, editorEnv, eventsFile, footageBundle, parseEvent, PROVIDER_ENV_KEYS, summarize, tailLines } from "./edit-run.ts";
 import { fakeEditor, SCRIPT } from "./edit-run.fixture.ts";
 
@@ -60,6 +61,13 @@ describe("the editor child's environment", () => {
     expect(Object.keys(env).sort()).toEqual(["HOME", "LANG", "PATH", ...PROVIDER_ENV_KEYS.filter((k) => k in parent)].sort());
     expect(env.APIFY_TOKEN).toBeUndefined();
     expect(env.HTTPS_PROXY).toBeUndefined();
+  });
+
+  test("the provider names are exactly the editor's LLM_ENV_KEYS, so a new provider setting reaches the child with no change here", () => {
+    expect([...PROVIDER_ENV_KEYS].sort()).toEqual([...LLM_ENV_KEYS].sort());
+    const all = Object.fromEntries(LLM_ENV_KEYS.map((k) => [k, `v-${k}`]));
+    expect(editorEnv(false, { PATH: "/bin", ...all })).toEqual({ PATH: "/bin", ...all });
+    expect(editorEnv(true, { PATH: "/bin", ...all })).toEqual({ PATH: "/bin" });
   });
 });
 

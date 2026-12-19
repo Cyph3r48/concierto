@@ -37,3 +37,9 @@
   .maestro-phone { max-width: 300px; }
   .crew-stage { min-height: 260px; }
 }
+
+.maestro-provider { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 20px; padding: 10px 14px; border: 1px solid var(--aiops-border); border-radius: 10px; font-size: 14px; line-height: 20px; color: var(--aiops-text-muted); }
+.maestro-provider .i { width: 18px; height: 18px; margin-top: 1px; flex: none; }
+.maestro-provider.is-ok .i { color: var(--aiops-ok); }
+.maestro-provider.is-wait .i { color: var(--aiops-text-muted); }
+.maestro-provider strong { color: var(--aiops-text); }

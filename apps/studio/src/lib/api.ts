@@ -26,6 +26,7 @@ import type {
   Quote,
   ReferencePatch,
   ReferenceSaveBody,
+  MaestroLLMStatus,
   SceneHistory,
   SequencePatch,
   TakePatch,
@@ -148,6 +149,8 @@ export const api = {
   sendToMaestro: (key: string, body: EditJobBody) => send<{ job: Job; revision: number; bundle: string }>("POST", `/api/projects/${seg(key)}/maestro`, body),
   /** Hand a video to Maestro for a standalone edit; the bytes go to this server only. Returns the id an edit-run names. */
   importFootage: (file: File) => request<{ footage: string; bytes: number }>("/api/maestro/footage", { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file }),
+  /** Which provider a live edit would use and whether it is ready. */
+  maestroLLM: () => request<MaestroLLMStatus>("/api/maestro/llm"),
   /** Every scene event of an edit job so far, for a page opened mid-run. */
   scene: (jobId: string) => request<SceneHistory>(`/api/maestro/jobs/${seg(jobId)}/scene`),
   setCaps: (caps: Partial<Caps>) => send<{ caps: Caps }>("PUT", "/api/costs/caps", caps),

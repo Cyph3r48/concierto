@@ -34,7 +34,7 @@ import {
   quoteJobRoute,
   retryJobRoute,
 } from "./ui/routes/jobs.ts";
-import { editRenderRoute, importFootageRoute, sceneHistoryRoute, sendToMaestroRoute } from "./ui/routes/maestro.ts";
+import { editRenderRoute, importFootageRoute, llmStatusRoute, sceneHistoryRoute, sendToMaestroRoute } from "./ui/routes/maestro.ts";
 import { getLibraryItemRoute, importLibraryMediaRoute, listLibraryItemsRoute, listLibraryScrapesRoute, serveLibraryMedia } from "./ui/routes/library.ts";
 import { exportBundleRoute, getMontageRoute, patchEditRoute, patchMusicRoute, patchVoiceRoute, revealInFinder, revealRoute, serveOverlayRoute } from "./ui/routes/montage.ts";
 import {
@@ -95,6 +95,7 @@ export const ROUTES: readonly Route[] = [
   // Maestro: the editor, as `edit-run` jobs
   ["POST", "/api/projects/:key/maestro", sendToMaestroRoute],
   ["POST", "/api/maestro/footage", importFootageRoute],
+  ["GET", "/api/maestro/llm", llmStatusRoute],
   ["GET", "/api/maestro/jobs/:id/scene", sceneHistoryRoute],
   ["GET", "/api/maestro/jobs/:id/render", editRenderRoute],
 

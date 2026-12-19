@@ -16,6 +16,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, 
 import { join, resolve } from "node:path";
 import { JOB_KIND_EDIT_RUN, MAESTRO_LIVE_ESTIMATE_USD, STYLE_PACKS, type EditRunResult, type EditTicket, type SceneEventWire, type StylePackId } from "../../../../apps/studio/src/lib/contract.ts";
 import { type Track, validateBundle, writeBundle } from "../../../../packages/bundle/src/index.ts";
+import { LLM_ENV_KEYS } from "../../../../packages/editor/src/llm-config.ts";
 import { SCENE_KINDS } from "../../../../packages/editor/src/types.ts";
 import { PROJECT_ROOT } from "../../env.ts";
 import { assertInsideDir, probeMedia } from "../../studio-media.ts";
@@ -29,12 +30,12 @@ import { onlyFields } from "./generation.ts";
 // ---------------------------------------------------------------------------
 
 /**
- * THE place provider settings reach the editor child. A live run (`simulate: false`) gets these
- * variables from the Studio's own environment and nothing else; a simulated run gets none of them.
- * Add a provider's variables here (`MAESTRO_LLM`, `MAESTRO_MODEL`, `OPENAI_API_KEY`,
- * `OLLAMA_HOST`, ...) and `editorEnv` carries them. Nothing else in this file reads a key.
+ * THE place provider settings reach the editor child: exactly the editor's own `LLM_ENV_KEYS`
+ * (MAESTRO_LLM, MAESTRO_MODEL, MAESTRO_LLM_TIMEOUT_MS, ANTHROPIC_API_KEY, OPENAI_API_KEY,
+ * OLLAMA_HOST), copied from the Studio's environment. A live run (`simulate: false`) gets them; a
+ * simulated run gets none, so it needs no provider and no key.
  */
-export const PROVIDER_ENV_KEYS: readonly string[] = ["ANTHROPIC_API_KEY"];
+export const PROVIDER_ENV_KEYS: readonly string[] = LLM_ENV_KEYS;
 
 /** Tool locations, locale and cache folders: what the editor child needs to find ffmpeg, uv and a cached Whisper model. */
 const BASE_ENV_KEYS = ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TZ", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "HF_HOME", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "ATELIER_WHISPER_MODEL"];

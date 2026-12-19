@@ -191,7 +191,8 @@ export async function maestroSection(c: MaestroContext): Promise<{ summary: Reco
     // /maestro: the queue lists the edit, with its state
     await page.goto(`${server.url}/maestro`, { waitUntil: "load" });
     await page.waitForSelector(".maestro-row", { timeout: 20_000 });
-    const queue = await page.evaluate(() => ({ tab: document.querySelector(".tab.is-current")?.textContent?.trim(), rows: [...document.querySelectorAll(".maestro-row")].map((r) => r.textContent ?? ""), form: Boolean(document.querySelector("form[aria-label='New edit']")), brand: document.querySelector(".wordmark")?.textContent?.trim() }));
+    const queue = await page.evaluate(() => ({ tab: document.querySelector(".tab.is-current")?.textContent?.trim(), rows: [...document.querySelectorAll(".maestro-row")].map((r) => r.textContent ?? ""), form: Boolean(document.querySelector("form[aria-label='New edit']")), provider: document.querySelector(".maestro-provider")?.textContent ?? "", brand: document.querySelector(".wordmark")?.textContent?.trim() }));
+    check(/Live model: \w+/.test(queue.provider), "maestro: /maestro says which live model would run and whether it is ready", queue.provider.slice(0, 90));
     check(queue.tab === "Maestro" && queue.form && queue.rows.some((r: string) => r.includes("A short UGC ad") && r.includes("Done")) && queue.brand === "Concierto", "maestro: /maestro shows the Maestro tab, the new-edit form and the finished edit in the queue", `${queue.rows.length} row(s)`);
     await shoot("maestro-queue.png");
 
