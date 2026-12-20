@@ -40,8 +40,8 @@ value stops the run before any work.
 
 | Variable or flag | Meaning |
 |---|---|
-| `MAESTRO_LLM`, or `--llm` (the flag wins) | `anthropic` (default), `openai`, `ollama` (Ollama Cloud models), `ollama-local` (models on this computer; `OLLAMA_HOST` must be loopback) or `pi`. Anything else is an error that lists them. |
-| `MAESTRO_MODEL` | One model id for every agent. For `pi` it is `provider/id`. Without it each agent uses the default below. |
+| `MAESTRO_LLM`, or `--llm` (the flag wins) | `anthropic` (default), `openai`, `chatgpt` (your ChatGPT plan through Pi), `ollama` (Ollama Cloud models), `ollama-local` (models on this computer; `OLLAMA_HOST` must be loopback) or `pi`. Anything else is an error that lists them. |
+| `MAESTRO_MODEL` | One model id for every agent. For `pi` it is `provider/id`; for `chatgpt` it is a bare id such as `gpt-6.2-sol` (the `openai-codex/` prefix is accepted and dropped). Without it each agent uses the default below. |
 | `MAESTRO_MODEL_STORY_EDITOR`, `_CUTTER`, `_CAPTIONER`, `_CRITIC` | One agent's model. Beats `MAESTRO_MODEL`. |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | The key for that provider. Each goes only to its own provider. |
 | `OLLAMA_HOST` | Default `http://127.0.0.1:11434`; `host:port` also works. Talks to `<host>/v1`. No key. Ollama Cloud models run through this local server. |
@@ -51,12 +51,23 @@ value stops the run before any work.
 |---|---|---|---|---|
 | anthropic | `claude-opus-5-5` | `claude-sonnet-5-5` | `claude-haiku-5-5` | `claude-opus-5-5` |
 | openai | `gpt-5` | `gpt-5-mini` | `gpt-5-nano` | `gpt-5` |
+| chatgpt | `gpt-6.2-sol` | `gpt-6.1-terra` | `gpt-6-luna` | `gpt-6.2-sol` |
 | ollama | `gpt-oss:120b-cloud` | `gpt-oss:120b-cloud` | `gpt-oss:20b-cloud` | `kimi-k3.1-pro:cloud` |
 | ollama-local | `qwen3-vl:4b` | `qwen3-vl:4b` | `qwen3-vl:4b` | `qwen3-vl:4b` |
 | pi | Pi's own default for the user's login (no `--model`) | same | same | same |
 
 `checkLLM(config)` (exported from `src/llm.ts`) says whether a provider is ready without calling a
 model: key set, Ollama reachable (with the models it does not list yet), `pi` on PATH and logged in.
+**ChatGPT subscription** (`chatgpt`) runs on your ChatGPT plan, not an API key: it goes through the
+Pi adapter with `--model openai-codex/<id>`, so no key passes through the editor and there is no
+per-call charge. Calls count against the plan's usage limits. Sign in to Pi once with
+`pi auth login openai-codex` (or start `pi`, type `/login` and pick ChatGPT); `checkLLM` runs
+`pi auth check --provider openai-codex --no-refresh`, asks once more with a token refresh before it says "not signed in",
+and never reads Pi's `auth.json`. The Settings picker lists only the `openai-codex` rows of
+`pi --list-models`, and all of them accept images. Defaults follow Pi's price tiers: Sol for the
+Story Editor and Critic, Terra for the Cutter, Luna (smallest, cheapest) for the Captioner. Astra is the
+costliest tier and would use the plan's allowance fastest, so it is a pick, not a default.
+
 The Critic reads frames, so on Ollama and Pi it needs a model that accepts images. The table behind this is `PROVIDER_TABLE` in `src/llm-config.ts`; the Studio's Settings page is rendered from it.
 
 ## The model

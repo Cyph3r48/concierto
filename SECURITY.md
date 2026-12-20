@@ -445,7 +445,7 @@ The scripted model is deterministic and offline.
 
 ### 12a. Model providers
 
-`MAESTRO_LLM` (or `--llm`) picks anthropic, openai, ollama, ollama-local or pi. Rules, all tested with a fake
+`MAESTRO_LLM` (or `--llm`) picks anthropic, openai, chatgpt, ollama, ollama-local or pi (`chatgpt` is the Pi adapter limited to the `openai-codex` login; no key leaves the machine and Pi's credentials file is never read here). Rules, all tested with a fake
 server on 127.0.0.1 and a fake `pi` on PATH (`llm-*.test.ts`), no key and no network:
 
 1. **A key goes only to its own origin.** `OPENAI_API_KEY` is sent to `https://api.openai.com/v1`
