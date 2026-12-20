@@ -3,7 +3,7 @@
 // the same checkShape here, so a model that ignores the forced call and writes JSON text is accepted only if it fits.
 import { readFileSync } from 'node:fs';
 import type Anthropic from '@anthropic-ai/sdk';
-import { LLM_ROLES, modelFor, parseLLMConfig } from './llm-config.ts';
+import { LLM_ROLES, modelFor, parseLLMConfig, piModelId, PROVIDER_TABLE } from './llm-config.ts';
 import type { LLMConfig } from './llm-config.ts';
 import { chatComplete, listOllamaModels } from './llm-openai.ts';
 import { piComplete, piEnv } from './llm-pi.ts';
@@ -51,7 +51,8 @@ function adapter(config: LLMConfig): (req: LLMRequest) => Promise<unknown> {
     case 'ollama-local':
       return (req) => chatComplete({ baseUrl: config.baseUrl, model: modelFor(config, req.role)!, timeoutMs: config.timeoutMs, tokenParam: 'max_tokens' }, req);
     case 'pi':
-      return (req) => piComplete({ model: modelFor(config, req.role), timeoutMs: config.timeoutMs }, req, process.env);
+    case 'chatgpt':
+      return (req) => piComplete({ model: piModelId(config, req.role), timeoutMs: config.timeoutMs }, req, process.env);
   }
 }
 
@@ -83,6 +84,16 @@ function anthropic(config: Extract<LLMConfig, { provider: 'anthropic' }>) {
   };
 }
 
+// `pi auth check` prints ready, not_ready or invalid. First without refreshing, so a check has no side effects; an access token
+// that has only expired shows as not ready there, so a failure is asked once more with the refresh Pi does before a call.
+async function piReady(target: string[], env: Record<string, string>): Promise<boolean> {
+  for (const extra of [['--no-refresh'], []]) {
+    const out = await run('pi', ['auth', 'check', ...target, ...extra], { env }).then((r) => r.stdout, () => '');
+    if (/^ready\b/.test(out.trim())) return true;
+  }
+  return false;
+}
+
 export interface LLMStatus { provider: LLMConfig['provider']; ok: boolean; detail: string; missing?: string[] }
 
 // Can this provider be used right now? Never throws and never calls a model. A UI can show `detail` as is.
@@ -107,14 +118,20 @@ export async function checkLLM(config: LLMConfig): Promise<LLMStatus> {
           ? status(false, `Ollama is up at ${host}, but these models are not downloaded: ${missing.join(', ')}`, missing)
           : status(true, `Ollama is up at ${host}; models not listed there yet: ${missing.join(', ')}`, missing);
       }
-      case 'pi': {
+      case 'pi':
+      case 'chatgpt': {
         const env = piEnv(process.env);
         await run('pi', ['--version'], { env }).catch((e: unknown) => {
           throw new Error(/ENOENT|not found/i.test(String(e)) ? 'the pi binary is not on PATH' : `pi did not start: ${e instanceof Error ? e.message : e}`);
         });
+        const login = PROVIDER_TABLE[config.provider].piProvider;
+        if (login) {
+          return await piReady(['--provider', login], env)
+            ? status(true, `pi is installed and you are signed in to ChatGPT (${login})`)
+            : status(false, `You are not signed in to ChatGPT in Pi. In a terminal run "pi auth login ${login}" and finish the sign-in in the browser (or start "pi", type /login and pick ChatGPT). Then test again.`);
+        }
         if (!config.model?.includes('/')) return status(true, 'pi is installed; it will use the model its own settings pick (set MAESTRO_MODEL=provider/id to choose one)');
-        const auth = await run('pi', ['auth', 'check', '--model', config.model, '--no-refresh'], { env }).then((r) => r.stdout.trim(), (e: unknown) => String(e));
-        return /^ready\b/.test(auth) ? status(true, `pi is installed and logged in for ${config.model}`) : status(false, `pi is installed but not ready for ${config.model}: run "pi auth login"`);
+        return await piReady(['--model', config.model], env) ? status(true, `pi is installed and logged in for ${config.model}`) : status(false, `pi is installed but not ready for ${config.model}: run "pi auth login"`);
       }
     }
   } catch (e) {

@@ -34,7 +34,8 @@ export async function fake(): Promise<Fake> {
 export const toolCall = (args: unknown) => ({ choices: [{ message: { content: null, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'submit', arguments: JSON.stringify(args) } }] } }] });
 export const textMsg = (content: string) => ({ choices: [{ message: { content } }] });
 
-// A fake `pi` first on PATH. It records argv, stdin, cwd and env next to itself and prints reply.jsonl.
+// A fake `pi` first on PATH. It records argv, stdin, cwd and env next to itself and prints reply.jsonl. Every `pi auth` call is
+// appended to auth.txt; auth-reply.txt answers it, and auth-reply-refresh.txt the ones without --no-refresh. models.txt is `--list-models`.
 export function fakePi() {
   const dir = tmp();
   const bin = join(dir, 'bin');
@@ -43,7 +44,10 @@ export function fakePi() {
 d=$(dirname "$0")
 case "$1" in
   --version) echo 1.9.0; exit 0 ;;
-  auth) echo "$@" > "$d/auth.txt"; cat "$d/auth-reply.txt" 2>/dev/null || echo ready; exit 0 ;;
+  auth) echo "$@" >> "$d/auth.txt"; f="$d/auth-reply.txt"
+        case "$*" in *--no-refresh*) ;; *) [ -f "$d/auth-reply-refresh.txt" ] && f="$d/auth-reply-refresh.txt" ;; esac
+        cat "$f" 2>/dev/null || echo ready; exit 0 ;;
+  --list-models) cat "$d/models.txt" 2>/dev/null; exit 0 ;;
 esac
 printf '%s\\0' "$@" > "$d/argv.txt"
 pwd > "$d/cwd.txt"

@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { liveLLM, parseLLMConfig } from '../src/llm.ts';
+import { canonicalModel, liveLLM, parseLLMConfig, PROVIDER_TABLE } from '../src/llm.ts';
+import type { LLMRole } from '../src/types.ts';
 import { GOOD, assistant, fakePi, req, withPath } from './fake-llm.ts';
 import { tmp } from './helpers.ts';
 
@@ -58,3 +59,38 @@ test('pi: a failed model, bad shape, no answer, a non-zero exit and a timeout ea
   });
 });
 
+
+test('chatgpt: runs through pi with --model openai-codex/<id>, per-role defaults, bare or prefixed ids alike, images as @path', async () => {
+  const p = fakePi();
+  p.reply(assistant(JSON.stringify(GOOD)));
+  const dir = tmp();
+  const model = async (env: Record<string, string>, role: LLMRole) => {
+    await withPath(p.bin, () => liveLLM(parseLLMConfig({ MAESTRO_LLM: 'chatgpt', ...env }))(req({ role, images: role === 'critic' ? [{ path: join(dir, 'f.jpg') }] : undefined })));
+    const argv = p.read('argv.txt').split('\0').slice(0, -1);
+    assert.match(p.read('env.txt'), /^PI_OFFLINE=1$/m);
+    assert.doesNotMatch(p.read('env.txt'), /OPENAI_API_KEY|sk-planted/);
+    return argv;
+  };
+  const flag = (argv: string[]) => argv[argv.indexOf('--model') + 1];
+  assert.equal(flag(await model({}, 'storyEditor')), 'openai-codex/gpt-6.2-sol');
+  assert.equal(flag(await model({}, 'cutter')), 'openai-codex/gpt-6.1-terra');
+  assert.equal(flag(await model({}, 'captioner')), 'openai-codex/gpt-6-luna');
+  const critic = await model({}, 'critic');
+  assert.equal(flag(critic), 'openai-codex/gpt-6.2-sol');
+  assert.deepEqual(critic.slice(critic.indexOf('--') + 1), [`@${join(dir, 'f.jpg')}`, 'Reply with only the JSON object.']);
+  // bare and prefixed spellings of one model give the same flag, never a doubled prefix
+  assert.equal(flag(await model({ MAESTRO_MODEL: 'gpt-6-sol' }, 'cutter')), 'openai-codex/gpt-6-sol');
+  assert.equal(flag(await model({ MAESTRO_MODEL: 'openai-codex/gpt-6-sol' }, 'cutter')), 'openai-codex/gpt-6-sol');
+  assert.equal(flag(await model({ MAESTRO_MODEL: 'gpt-6-sol', MAESTRO_MODEL_CUTTER: 'openai-codex/gpt-6-luna' }, 'cutter')), 'openai-codex/gpt-6-luna');
+});
+
+test('chatgpt: the table row, the picker provider and the OpenAI blurb', () => {
+  assert.equal(PROVIDER_TABLE.chatgpt.label, 'ChatGPT subscription');
+  assert.equal(PROVIDER_TABLE.chatgpt.piProvider, 'openai-codex');
+  assert.match(PROVIDER_TABLE.chatgpt.blurb, /ChatGPT login through the Pi coding agent.*no per-call cost/s);
+  assert.equal(PROVIDER_TABLE.chatgpt.keyEnv, undefined);
+  assert.equal(PROVIDER_TABLE.openai.blurb, 'API key (billed per use). For your ChatGPT plan, choose ChatGPT subscription.');
+  assert.equal(PROVIDER_TABLE.pi.piProvider, undefined);
+  assert.equal(canonicalModel('chatgpt', 'openai-codex/gpt-6-sol'), 'gpt-6-sol');
+  assert.equal(canonicalModel('pi', 'openai-codex/gpt-6-sol'), 'openai-codex/gpt-6-sol');
+});

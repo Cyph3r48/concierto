@@ -67,3 +67,26 @@ test('checkLLM pi: installed, and ready or not for a named model', async () => {
     assert.equal((await checkLLM({ provider: 'pi', model: 'openai-codex/gpt-6-sol', timeoutMs: 2000 })).ok, false);
   });
 });
+
+test('checkLLM chatgpt: pi installed, signed in or not, and an expired token that a refresh fixes', async () => {
+  const p = fakePi();
+  const chatgpt = { provider: 'chatgpt', timeoutMs: 2000 } as const;
+  await withPath(p.bin, async () => {
+    const ok = await checkLLM(chatgpt);
+    assert.equal(ok.ok, true);
+    assert.match(ok.detail, /signed in to ChatGPT/);
+    assert.equal(p.read('auth.txt'), 'auth check --provider openai-codex --no-refresh\n');   // no refresh needed, so none asked for
+    writeFileSync(join(p.bin, 'auth-reply-refresh.txt'), 'ready\n');
+    writeFileSync(join(p.bin, 'auth-reply.txt'), 'not_ready\n');   // access token expired, refresh works
+    assert.equal((await checkLLM(chatgpt)).ok, true);
+    writeFileSync(join(p.bin, 'auth-reply-refresh.txt'), 'invalid\n');
+    const out = await checkLLM(chatgpt);
+    assert.equal(out.ok, false);
+    assert.match(out.detail, /not signed in to ChatGPT in Pi.*pi auth login openai-codex.*\/login/);
+    assert.doesNotMatch(out.detail, /sk-|token/i);
+  });
+  const empty = tmp();
+  const saved = process.env.PATH;
+  process.env.PATH = empty;
+  try { assert.match((await checkLLM(chatgpt)).detail, /pi binary is not on PATH/); } finally { process.env.PATH = saved; }
+});

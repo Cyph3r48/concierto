@@ -11,7 +11,7 @@ test('the provider defaults to anthropic with today\'s models, and every provide
 });
 
 test('an unknown provider is rejected by name, the flag beats the environment, and MAESTRO_MODEL overrides the defaults', () => {
-  assert.throws(() => parseLLMConfig({ MAESTRO_LLM: 'gemini' }), /unknown LLM provider "gemini".*anthropic, openai, ollama, ollama-local, pi/);
+  assert.throws(() => parseLLMConfig({ MAESTRO_LLM: 'gemini' }), /unknown LLM provider "gemini".*anthropic, openai, chatgpt, ollama, ollama-local, pi/);
   assert.throws(() => parseLLMConfig({}, { provider: 'nope' }), /unknown LLM provider "nope"/);
   assert.equal(parseLLMConfig({ MAESTRO_LLM: 'openai' }, { provider: 'pi' }).provider, 'pi');
   assert.equal(parseLLMConfig({ MAESTRO_LLM: ' OpenAI ' }).provider, 'openai');

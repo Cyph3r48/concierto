@@ -2,7 +2,7 @@
 // the environment (by llm.ts) and reads nothing itself, so a test can feed it any environment.
 import type { LLMRole } from './types.ts';
 
-export const PROVIDERS = ['anthropic', 'openai', 'ollama', 'ollama-local', 'pi'] as const;
+export const PROVIDERS = ['anthropic', 'openai', 'chatgpt', 'ollama', 'ollama-local', 'pi'] as const;
 export type Provider = (typeof PROVIDERS)[number];
 
 export const LLM_ROLES: readonly LLMRole[] = ['storyEditor', 'cutter', 'captioner', 'critic'];
@@ -17,12 +17,16 @@ export interface ProviderInfo {
   keyEnv?: 'ANTHROPIC_API_KEY' | 'OPENAI_API_KEY';
   /** Runs through the Ollama server at OLLAMA_HOST. `cloud` models are the `-cloud` / `:cloud` ones; `local` runs on this machine with no internet. */
   ollama?: 'cloud' | 'local';
+  /** Runs through the Pi coding agent, limited to this one Pi provider: its models are the picker's list and its login is the readiness check. */
+  piProvider?: string;
   defaults: Record<LLMRole, string | undefined>;
   /** The picker's list when the provider has no live one. Every model here accepts images. */
   known: readonly string[];
   /** Local only: what to download when no model is installed (see `recommend` below). */
   recommend?: readonly { model: string; size: string; note: string }[];
 }
+
+export const CODEX_PROVIDER = 'openai-codex';
 
 export const PROVIDER_TABLE: Record<Provider, ProviderInfo> = {
   anthropic: {
@@ -31,9 +35,19 @@ export const PROVIDER_TABLE: Record<Provider, ProviderInfo> = {
     known: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
   },
   openai: {
-    label: 'OpenAI', blurb: 'OpenAI. Needs an OpenAI API key.', keyEnv: 'OPENAI_API_KEY',
+    label: 'OpenAI', blurb: 'API key (billed per use). For your ChatGPT plan, choose ChatGPT subscription.', keyEnv: 'OPENAI_API_KEY',
     defaults: { storyEditor: 'gpt-5', cutter: 'gpt-5-mini', captioner: 'gpt-5-nano', critic: 'gpt-5' },
     known: ['gpt-5', 'gpt-5-mini', 'gpt-5-nano'],
+  },
+  // The ChatGPT plan through Pi's `openai-codex` login: no key, no per-call bill, counted against the plan's limits. Ids are
+  // stored bare (`gpt-6.2-sol`); `piModelId` adds the `openai-codex/` prefix Pi wants, and `canonicalModel` drops it if typed.
+  // Tiers from Pi's price list: Luna is the small fast one, Terra the middle, Sol the strong one, Astra the costliest (it
+  // would burn the plan's allowance). 6.1 and 6.2 Sol and 6.1 Terra have a 500K window; the others 272K. All accept images.
+  chatgpt: {
+    label: 'ChatGPT subscription', blurb: 'Uses your ChatGPT login through the Pi coding agent. No API key and no per-call cost (it counts against your plan\'s usage limits).',
+    piProvider: CODEX_PROVIDER,
+    defaults: { storyEditor: 'gpt-6.2-sol', cutter: 'gpt-6.1-terra', captioner: 'gpt-6-luna', critic: 'gpt-6.2-sol' },
+    known: [],
   },
   // Ollama Cloud models served through the local Ollama server. The Critic reads frames, so it needs a vision model.
   ollama: {
@@ -79,10 +93,25 @@ export type LLMConfig =
   | (Base & { provider: 'anthropic'; apiKey?: string })
   | (Base & { provider: 'openai'; apiKey?: string; baseUrl: string })
   | (Base & { provider: 'ollama' | 'ollama-local'; baseUrl: string })   // baseUrl ends in /v1
-  | (Base & { provider: 'pi' });
+  | (Base & { provider: 'pi' | 'chatgpt' });
+
+// ChatGPT model ids are kept bare. `openai-codex/gpt-6-sol` is accepted and means the same, so a pasted Pi id cannot split
+// one model into two spellings. Other providers' ids pass through.
+export function canonicalModel(provider: Provider, id: string): string {
+  const pi = PROVIDER_TABLE[provider].piProvider;
+  return pi && id.startsWith(`${pi}/`) ? id.slice(pi.length + 1) : id;
+}
 
 export function modelFor(config: LLMConfig, role: LLMRole): string | undefined {
-  return config.models?.[role] ?? config.model ?? DEFAULT_MODELS[config.provider][role];
+  const id = config.models?.[role] ?? config.model ?? DEFAULT_MODELS[config.provider][role];
+  return id === undefined ? id : canonicalModel(config.provider, id);
+}
+
+/** The value for Pi's `--model`: ChatGPT ids always carry their Pi provider, so a bare id can never run on another login. */
+export function piModelId(config: LLMConfig, role: LLMRole): string | undefined {
+  const id = modelFor(config, role);
+  const pi = PROVIDER_TABLE[config.provider].piProvider;
+  return id !== undefined && pi ? `${pi}/${id}` : id;
 }
 
 function parseProvider(v: string): Provider {
@@ -127,6 +156,7 @@ export function parseLLMConfig(env: Record<string, string | undefined>, flags: {
       if (PROVIDER_TABLE[provider].ollama === 'local' && !isLoopbackHost(host)) throw new Error(`the local model must run on this computer, but OLLAMA_HOST "${host}" is another machine. Use a host such as 127.0.0.1:11434, or choose Ollama Cloud.`);
       return { ...base, provider, baseUrl };
     }
-    case 'pi': return { ...base, provider };
+    case 'pi':
+    case 'chatgpt': return { ...base, provider };
   }
 }

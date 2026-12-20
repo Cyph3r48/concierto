@@ -34,11 +34,12 @@ const HELP = `atelier: Phase 0 taste-loop CLI
       Serve project/*/events.ndjson as Server-Sent Events on 127.0.0.1: GET /events?project=<name>, GET /projects.
       Run it in a second terminal beside simulate or run.
 
-Model provider (run and edit): --llm anthropic|openai|ollama|pi, or MAESTRO_LLM (default anthropic). The flag wins.
+Model provider (run and edit): --llm anthropic|openai|chatgpt|ollama|pi, or MAESTRO_LLM (default anthropic). The flag wins.
   MAESTRO_MODEL         one model id for every agent (Pi: "provider/id"); without it each agent has a default per provider
   ANTHROPIC_API_KEY, OPENAI_API_KEY   the key for that provider; each is sent only to its own provider
   OLLAMA_HOST           the Ollama server, default http://127.0.0.1:11434 (local models and Ollama Cloud models; no key)
   pi                    the Pi coding agent CLI on PATH, using the logins already in Pi
+  chatgpt               your ChatGPT plan through Pi's openai-codex login (run "pi auth login openai-codex" once); no key, no per-call cost
   MAESTRO_LLM_TIMEOUT_MS  per-answer timeout, default 300000
 
 Env: ATELIER_WHISPER_MODEL (default "small")`;
