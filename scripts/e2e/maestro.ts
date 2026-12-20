@@ -240,7 +240,7 @@ export async function maestroSection(c: MaestroContext): Promise<{ summary: Reco
     await page.waitForSelector("text=Key saved", { timeout: 10_000 });
     const shown = await page.evaluate((k: string) => document.documentElement.outerHTML.includes(k) || [...document.querySelectorAll("input")].some((i) => i.value.includes(k)), E2E_KEY);
     const apiText = await (await api("/api/settings/llm")).text();
-    check(choices.path === "/settings" && choices.radios === 5 && choices.roles === 4 && !shown && !apiText.includes(E2E_KEY) && apiText.includes('"anthropic":"saved"'), "settings: the gear opens /settings with five providers and a model per agent; a saved key is never shown again, in the page or the API", `${choices.radios} providers, ${choices.roles} agents`);
+    check(choices.path === "/settings" && choices.radios === 6 && choices.roles === 4 && !shown && !apiText.includes(E2E_KEY) && apiText.includes('"anthropic":"saved"'), "settings: the gear opens /settings with six providers and a model per agent; a saved key is never shown again, in the page or the API", `${choices.radios} providers, ${choices.roles} agents`);
     await shoot("settings.png");
 
     const outside = requested.filter((u) => !u.startsWith(server.url) && !u.startsWith("data:") && !u.startsWith("blob:"));
