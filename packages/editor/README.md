@@ -40,11 +40,13 @@ value stops the run before any work.
 
 | Variable or flag | Meaning |
 |---|---|
-| `MAESTRO_LLM`, or `--llm` (the flag wins) | `anthropic` (default), `openai`, `chatgpt` (your ChatGPT plan through Pi), `ollama` (Ollama Cloud models), `ollama-local` (models on this computer; `OLLAMA_HOST` must be loopback) or `pi`. Anything else is an error that lists them. |
+| `MAESTRO_LLM`, or `--llm` (the flag wins) | `anthropic` (default), `openai`, `chatgpt` (your ChatGPT plan through Pi), `ollama` (Ollama Cloud: direct to ollama.com with `OLLAMA_API_KEY`, or through the Ollama app), `ollama-local` (models on this computer; `OLLAMA_HOST` must be loopback) or `pi`. Anything else is an error that lists them. |
 | `MAESTRO_MODEL` | One model id for every agent. For `pi` it is `provider/id`; for `chatgpt` it is a bare id such as `gpt-6.2-sol` (the `openai-codex/` prefix is accepted and dropped). Without it each agent uses the default below. |
 | `MAESTRO_MODEL_STORY_EDITOR`, `_CUTTER`, `_CAPTIONER`, `_CRITIC` | One agent's model. Beats `MAESTRO_MODEL`. |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | The key for that provider. Each goes only to its own provider. |
-| `OLLAMA_HOST` | Default `http://127.0.0.1:11434`; `host:port` also works. Talks to `<host>/v1`. No key. Ollama Cloud models run through this local server. |
+| `OLLAMA_API_KEY` | Ollama Cloud, direct connection only. Sent as a bearer token to `https://ollama.com` and nowhere else. Create one at ollama.com, Settings, Keys. |
+| `OLLAMA_CLOUD_VIA` | `direct` (the default for `ollama`) or `local` / `local-app`. Unset: `local` when `OLLAMA_HOST` names a server other than ollama.com (what worked before), else `direct`. |
+| `OLLAMA_HOST` | The Ollama app, default `http://127.0.0.1:11434`; `host:port`, a URL, and a URL ending in `/v1` all work (no double `/v1`). Used by `ollama-local` and by `ollama` through the app. No key is ever sent to it. Direct ignores it. |
 | `MAESTRO_LLM_TIMEOUT_MS` | Per answer, default 300000. |
 
 | Provider | Story Editor | Cutter | Captioner | Critic |
@@ -52,9 +54,16 @@ value stops the run before any work.
 | anthropic | `claude-opus-5-5` | `claude-sonnet-5-5` | `claude-haiku-5-5` | `claude-opus-5-5` |
 | openai | `gpt-5` | `gpt-5-mini` | `gpt-5-nano` | `gpt-5` |
 | chatgpt | `gpt-6.2-sol` | `gpt-6.1-terra` | `gpt-6-luna` | `gpt-6.2-sol` |
-| ollama | `gpt-oss:120b-cloud` | `gpt-oss:120b-cloud` | `gpt-oss:20b-cloud` | `kimi-k3.1-pro:cloud` |
+| ollama, direct | `gpt-oss:120b` | `gpt-oss:120b` | `gpt-oss:20b` | `kimi-k3.1-pro` |
+| ollama, through the app | `gpt-oss:120b-cloud` | `gpt-oss:120b-cloud` | `gpt-oss:20b-cloud` | `kimi-k3.1-pro:cloud` |
 | ollama-local | `qwen3-vl:4b` | `qwen3-vl:4b` | `qwen3-vl:4b` | `qwen3-vl:4b` |
 | pi | Pi's own default for the user's login (no `--model`) | same | same | same |
+
+Ollama Cloud names a model `gpt-oss:120b` on ollama.com and `gpt-oss:120b-cloud` (or `kimi-k3.1-pro:cloud`) through the
+app. An id is read as the same model on either route: `-cloud` / `:cloud` is dropped for direct and added for the app.
+The Critic default `kimi-k3.1-pro` was checked against ollama.com's `/api/tags` (2026-12-20): it lists `vision` and `tools`.
+Each provider also says how a live edit is billed (`billing` in the table): Claude and OpenAI per call, the rest by plan
+or free, which decides whether the Studio asks for a dollar approval.
 
 `checkLLM(config)` (exported from `src/llm.ts`) says whether a provider is ready without calling a
 model: key set, Ollama reachable (with the models it does not list yet), `pi` on PATH and logged in.
@@ -198,7 +207,8 @@ Where the task was ambiguous the safer or smaller reading was taken.
 19. **OpenAI and Ollama share one adapter** (`src/llm-openai.ts`, plain `fetch`, no new
     dependency): a forced `submit` function call, images as `data:image/jpeg` URLs, `max_tokens`
     for Ollama and `max_completion_tokens` for OpenAI. If the model answers in text, the JSON in
-    it is used only if `checkShape` passes.
+    it is used only if `checkShape` passes. Ollama Cloud direct also uses it, with the key and the
+    fixed base `https://ollama.com/v1`; its `/v1/chat/completions` was not called for real here (no key).
 20. **Redirects are refused, not followed**, even within one origin. An Ollama host behind a
     redirect must be named by its final URL.
 21. **Pi gets the prompt on stdin** (a transcript can exceed the argument-length limit), the system

@@ -449,11 +449,18 @@ The scripted model is deterministic and offline.
 server on 127.0.0.1 and a fake `pi` on PATH (`llm-*.test.ts`), no key and no network:
 
 1. **A key goes only to its own origin.** `OPENAI_API_KEY` is sent to `https://api.openai.com/v1`
-   and nowhere else; the base URL is not configurable. Ollama is sent no key. The adapter uses
+   and nowhere else; the base URL is not configurable. `OLLAMA_API_KEY` is sent only to the exact
+   origin `https://ollama.com`, and only by Ollama Cloud's direct connection: that connection's base
+   is the fixed `https://ollama.com/v1` (it ignores `OLLAMA_HOST`), the adapter refuses a config whose
+   origin is anything else before it builds the request, and the local-app connection and
+   `ollama-local` have no key field at all, so a key in the environment cannot reach a local or custom
+   host. The readiness check and the model list read ollama.com's public `/api/tags` with no
+   `Authorization` header. Tests send ollama.com traffic to a fake and check the header per route.
+   The adapter uses
    `redirect: "manual"` and treats any 3xx as an error, as in fix 2, so a redirect cannot carry
    `Authorization` to another host. A test redirects to a second server and checks it saw nothing.
 2. **The provider variables stay out of workers.** `MAESTRO_LLM`, `MAESTRO_MODEL`,
-   `MAESTRO_MODEL_<AGENT>`, `MAESTRO_LLM_TIMEOUT_MS`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `OLLAMA_HOST` (`LLM_ENV_KEYS`)
+   `MAESTRO_MODEL_<AGENT>`, `MAESTRO_LLM_TIMEOUT_MS`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OLLAMA_HOST`, `OLLAMA_API_KEY` and `OLLAMA_CLOUD_VIA` (`LLM_ENV_KEYS`)
    are read once by `llm.ts`. `workerEnv()` is unchanged and a test checks none of them reaches
    ffmpeg, ffprobe or ASR. A process that starts the editor as a job child must pass exactly
    these on.
@@ -464,13 +471,15 @@ server on 127.0.0.1 and a fake `pi` on PATH (`llm-*.test.ts`), no key and no net
 4. **One answer check for every provider.** A model that ignores the forced call and writes JSON
    text is accepted only if `checkShape` passes, the same as a forced call.
 5. **Ollama is trusted as far as its host.** `OLLAMA_HOST` is the user's own setting, so prompts,
-   transcripts and frames go to whatever it names. The default is loopback. Ollama Cloud models
-   run through the local server, so that server decides where they go.
+   transcripts and frames go to whatever it names. The default is loopback. Through the local app,
+   Ollama Cloud models run via that server, so it decides where they go. The direct connection
+   sends them, with the key, to `https://ollama.com`. `OLLAMA_HOST` set and `OLLAMA_CLOUD_VIA`
+   unset means the app on that host, as before; an address is accepted with or without `/v1`.
 
 ### 12b. Settings page (`/settings`, `src/lib/studio/settings.ts`)
 
-The page lets the owner pick the provider, a model per agent, the Ollama address and the two API
-keys. All of it is tested with a fake Ollama and a fake server (`settings.test.ts`,
+The page lets the owner pick the provider, a model per agent, how Ollama Cloud is reached
+(direct with a key, or through the Ollama app), the Ollama address and the three API keys. All of it is tested with a fake Ollama and a fake server (`settings.test.ts`,
 `routes/settings.test.ts`, `ollama.test.ts`); no real model, key or download.
 
 1. **Where it lives.** `data/settings.json` (`STUDIO_SETTINGS` moves it), created with mode 0600 and
@@ -478,7 +487,7 @@ keys. All of it is tested with a fake Ollama and a fake server (`settings.test.t
    one. `data/` is in `.gitignore`. The keys are stored in clear text, as `.env` stores them; the
    file is as private as the user's account. A file that is not valid JSON is never overwritten.
 2. **Keys are write-only.** No route returns a key. `GET|PUT /api/settings/llm` say only
-   `keys.anthropic: "saved" | "env" | null`. A test saves a key and searches every settings and
+   `keys.anthropic`, `keys.openai` and `keys.ollama`: `"saved" | "env" | null`. A test saves a key and searches every settings and
    status response for it; the offline end to end does the same in the page and the API in Chromium.
    The one-call test redacts the key from any error text.
 3. **The environment wins, per field.** A variable that is set (shell or `.env`) beats the saved
