@@ -34,12 +34,18 @@ const HELP = `atelier: Phase 0 taste-loop CLI
       Serve project/*/events.ndjson as Server-Sent Events on 127.0.0.1: GET /events?project=<name>, GET /projects.
       Run it in a second terminal beside simulate or run.
 
-Model provider (run and edit): --llm anthropic|openai|chatgpt|ollama|pi, or MAESTRO_LLM (default anthropic). The flag wins.
-  MAESTRO_MODEL         one model id for every agent (Pi: "provider/id"); without it each agent has a default per provider
+Model provider (run and edit): MAESTRO_LLM (default anthropic), or --llm (the flag wins), puts every agent on one provider:
+  anthropic | openai | chatgpt | ollama | ollama-local | pi
+  MAESTRO_MODEL         one bare model id for every agent that uses that provider (Pi: "provider/id"); without it each agent has a default per provider
+  MAESTRO_MODEL_STORY_EDITOR, MAESTRO_MODEL_CUTTER, MAESTRO_MODEL_CAPTIONER, MAESTRO_MODEL_CRITIC
+                        one agent's model: a bare id, or "<provider>/<model>" to run that agent on another provider (mixing companies in one edit),
+                        e.g. MAESTRO_LLM=chatgpt MAESTRO_MODEL_CUTTER=ollama/gpt-oss:120b MAESTRO_MODEL_CRITIC=anthropic/claude-opus-5-5.
+                        The text before the first slash counts as a provider only when it is one: "pi/openai-codex/gpt-6.2-sol" is Pi running
+                        "openai-codex/gpt-6.2-sol". --llm ignores a setting that names a different provider.
   ANTHROPIC_API_KEY, OPENAI_API_KEY   the key for that provider; each is sent only to its own provider
   OLLAMA_HOST           the Ollama app, default http://127.0.0.1:11434, with or without /v1 (local models, and Ollama Cloud through the signed-in app; no key)
-  OLLAMA_API_KEY        Ollama Cloud direct: sent only to https://ollama.com (the default route for --llm ollama)
-  OLLAMA_CLOUD_VIA      direct or local: how --llm ollama reaches Ollama Cloud (unset: local when OLLAMA_HOST is set, else direct)
+  OLLAMA_API_KEY        Ollama Cloud direct: sent only to https://ollama.com (the default route for ollama)
+  OLLAMA_CLOUD_VIA      direct or local: how an ollama agent reaches Ollama Cloud (unset: local when OLLAMA_HOST is set, else direct)
   pi                    the Pi coding agent CLI on PATH, using the logins already in Pi
   chatgpt               your ChatGPT plan through Pi's openai-codex login (run "pi auth login openai-codex" once); no key, no per-call cost
   MAESTRO_LLM_TIMEOUT_MS  per-answer timeout, default 300000

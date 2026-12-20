@@ -4,12 +4,13 @@ import { writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { defaultsFor, liveLLM, parseLLMConfig } from '../src/llm.ts';
-import type { LLMConfig } from '../src/llm.ts';
-import { GOOD, SCHEMA, fake, req, routeOllamaCloudTo, textMsg, toolCall } from './fake-llm.ts';
+import { GOOD, OLLAMA_COM, OPENAI_COM, SCHEMA, fake, req, routeOriginsTo, textMsg, toolCall } from './fake-llm.ts';
 import type { Fake } from './fake-llm.ts';
 import { tmp } from './helpers.ts';
 
-const openai = (f: Fake, apiKey = 'sk-test-planted-0001'): LLMConfig => ({ provider: 'openai', apiKey: apiKey || undefined, baseUrl: `${f.url}/v1`, timeoutMs: 5000 });
+// api.openai.com is a fixed address: `routeOriginsTo` sends it to the fake, and `asked` shows what the code really called.
+const openai = (apiKey = 'sk-test-planted-0001', env: Record<string, string> = {}) => parseLLMConfig({ MAESTRO_LLM: 'openai', ...(apiKey ? { OPENAI_API_KEY: apiKey } : {}), ...env });
+const toOpenAI = (f: Fake) => routeOriginsTo({ [OPENAI_COM]: f });
 const ollama = (f: Fake) => parseLLMConfig({ MAESTRO_LLM: 'ollama', OLLAMA_HOST: f.url });
 
 test('ollama: a forced submit call is returned, with no key header, the role\'s model and images as data URLs', async () => {
@@ -37,23 +38,26 @@ test('ollama: a forced submit call is returned, with no key header, the role\'s 
 
 test('openai: the key goes to its own origin as a bearer token, MAESTRO_MODEL picks the model, no images means plain text', async () => {
   const f = await fake();
+  const net = toOpenAI(f);
   try {
     f.reply = () => ({ json: toolCall(GOOD) });
-    await liveLLM({ ...openai(f), model: 'gpt-test' })(req());
+    await liveLLM(openai('sk-test-planted-0001', { MAESTRO_MODEL: 'gpt-test' }))(req());
+    assert.deepEqual(net.asked, ['https://api.openai.com/v1/chat/completions']);
     const [s] = f.seen;
     assert.equal(s.headers.authorization, 'Bearer sk-test-planted-0001');
     assert.equal(s.body.model, 'gpt-test');
     assert.equal(s.body.messages[1].content, 'Cut it.');
     assert.equal(s.body.max_completion_tokens, 8192);
-  } finally { await f.close(); }
+  } finally { net.restore(); await f.close(); }
 });
 
 test('openai without a key fails before any request, naming the variable', async () => {
   const f = await fake();
+  const net = toOpenAI(f);
   try {
-    await assert.rejects(liveLLM(openai(f, ''))(req()), /OPENAI_API_KEY is not set/);
+    await assert.rejects(liveLLM(openai(''))(req()), /OPENAI_API_KEY is not set/);
     assert.equal(f.seen.length, 0);
-  } finally { await f.close(); }
+  } finally { net.restore(); await f.close(); }
 });
 
 test('a model that ignores the forced call is accepted only when its JSON text passes checkShape', async () => {
@@ -75,23 +79,25 @@ test('a model that ignores the forced call is accepted only when its JSON text p
 
 test('a forced call with a malformed answer is rejected, and a provider error carries its status but never the key', async () => {
   const f = await fake();
+  const net = toOpenAI(f);
   try {
     f.reply = () => ({ json: toolCall({ reason: 5, clips: [] }) });
-    await assert.rejects(liveLLM(openai(f))(req()), /malformed result\.reason: expected a string/);
+    await assert.rejects(liveLLM(openai())(req()), /malformed result\.reason: expected a string/);
     f.reply = () => ({ status: 401, json: { error: { message: 'bad key' } } });
-    await assert.rejects(liveLLM(openai(f))(req()), (e: Error) => /HTTP 401/.test(e.message) && !e.message.includes('sk-test-planted'));
-  } finally { await f.close(); }
+    await assert.rejects(liveLLM(openai())(req()), (e: Error) => /HTTP 401/.test(e.message) && !e.message.includes('sk-test-planted'));
+  } finally { net.restore(); await f.close(); }
 });
 
 test('a redirect to another origin is refused and the key never reaches it', async () => {
   const [a, b] = [await fake(), await fake()];
+  const net = toOpenAI(a);
   try {
     b.reply = () => ({ json: toolCall(GOOD) });
     a.reply = () => ({ status: 307, headers: { location: `${b.url}/v1/chat/completions` } });
-    await assert.rejects(liveLLM(openai(a))(req()), /redirect.*refused/);
+    await assert.rejects(liveLLM(openai())(req()), /redirect.*refused/);
     assert.equal(a.seen.length, 1);
     assert.equal(b.seen.length, 0);
-  } finally { await a.close(); await b.close(); }
+  } finally { net.restore(); await a.close(); await b.close(); }
 });
 
 test('a request that outlives the timeout fails instead of hanging', async () => {
@@ -101,7 +107,7 @@ test('a request that outlives the timeout fails instead of hanging', async () =>
     // A server that never answers: take the request and hold the socket.
     const hang = createServer(() => {});
     await new Promise<void>((r) => hang.listen(0, '127.0.0.1', r));
-    const cfg = { ...ollama(f), baseUrl: `http://127.0.0.1:${(hang.address() as { port: number }).port}/v1`, timeoutMs: 1000 } as LLMConfig;
+    const cfg = parseLLMConfig({ MAESTRO_LLM: 'ollama', OLLAMA_HOST: `http://127.0.0.1:${(hang.address() as { port: number }).port}`, MAESTRO_LLM_TIMEOUT_MS: '1000' });
     await assert.rejects(liveLLM(cfg)(req()), /failed/);
     hang.closeAllConnections();
     await new Promise((r) => hang.close(r));
@@ -121,7 +127,7 @@ test('a bad answer is asked again once, and the second good answer is returned',
 
 test('ollama direct: the key goes to https://ollama.com only, as a bearer token, with the bare model name', async () => {
   const f = await fake();
-  const net = routeOllamaCloudTo(f);
+  const net = routeOriginsTo({ [OLLAMA_COM]: f });
   try {
     f.reply = () => ({ json: toolCall(GOOD) });
     const config = parseLLMConfig({ MAESTRO_LLM: 'ollama', OLLAMA_API_KEY: 'ok-test-key-0001', MAESTRO_MODEL_CUTTER: 'gpt-oss:120b-cloud' });
@@ -134,7 +140,7 @@ test('ollama direct: the key goes to https://ollama.com only, as a bearer token,
 
 test('ollama direct without a key fails before any request; the local-app route and ollama-local never send the key', async () => {
   const f = await fake();
-  const net = routeOllamaCloudTo(f);
+  const net = routeOriginsTo({ [OLLAMA_COM]: f });
   try {
     f.reply = () => ({ json: toolCall(GOOD) });
     await assert.rejects(liveLLM(parseLLMConfig({ MAESTRO_LLM: 'ollama' }))(req()), /OLLAMA_API_KEY is not set/);
@@ -148,18 +154,22 @@ test('ollama direct without a key fails before any request; the local-app route 
   } finally { net.restore(); await f.close(); }
 });
 
-test('ollama direct: a config whose base is not ollama.com is refused before the key can leave', async () => {
-  const f = await fake();
+test('ollama direct: a host the user typed never receives the key, whatever OLLAMA_HOST says', async () => {
+  const [typed, cloud] = [await fake(), await fake()];
+  const net = routeOriginsTo({ [OLLAMA_COM]: cloud });
   try {
-    const bad = { ...parseLLMConfig({ MAESTRO_LLM: 'ollama', OLLAMA_API_KEY: 'ok-test-key-0001' }), baseUrl: `${f.url}/v1` } as LLMConfig;
-    await assert.rejects(liveLLM(bad)(req()), /only sent to https:\/\/ollama\.com/);
-    assert.equal(f.seen.length, 0);
-  } finally { await f.close(); }
+    typed.reply = () => ({ json: toolCall(GOOD) });
+    cloud.reply = () => ({ json: toolCall(GOOD) });
+    await liveLLM(parseLLMConfig({ MAESTRO_LLM: 'ollama', OLLAMA_CLOUD_VIA: 'direct', OLLAMA_HOST: typed.url, OLLAMA_API_KEY: 'ok-test-key-0001' }))(req());
+    assert.equal(typed.seen.length, 0);
+    assert.equal(cloud.seen[0].headers.authorization, 'Bearer ok-test-key-0001');
+    assert.deepEqual(net.asked, ['https://ollama.com/v1/chat/completions']);
+  } finally { net.restore(); await typed.close(); await cloud.close(); }
 });
 
 test('ollama direct: a redirect from ollama.com is refused and the key stays', async () => {
   const [a, b] = [await fake(), await fake()];
-  const net = routeOllamaCloudTo(a);
+  const net = routeOriginsTo({ [OLLAMA_COM]: a });
   try {
     b.reply = () => ({ json: toolCall(GOOD) });
     a.reply = () => ({ status: 307, headers: { location: `${b.url}/v1/chat/completions` } });

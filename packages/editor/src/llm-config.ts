@@ -129,16 +129,37 @@ export const DEFAULT_TIMEOUT_MS = 300_000;
 export const ROLE_MODEL_ENV: Record<LLMRole, string> = { storyEditor: 'MAESTRO_MODEL_STORY_EDITOR', cutter: 'MAESTRO_MODEL_CUTTER', captioner: 'MAESTRO_MODEL_CAPTIONER', critic: 'MAESTRO_MODEL_CRITIC' };
 export const LLM_ENV_KEYS = ['MAESTRO_LLM', 'MAESTRO_MODEL', ...Object.values(ROLE_MODEL_ENV), 'MAESTRO_LLM_TIMEOUT_MS', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OLLAMA_HOST', 'OLLAMA_API_KEY', 'OLLAMA_CLOUD_VIA'] as const;
 
-// `model` is one id for every role (MAESTRO_MODEL); `models` names single roles and wins over it.
-interface Base { model?: string; models?: Partial<Record<LLMRole, string>>; timeoutMs: number }
-export type LLMConfig =
-  | (Base & { provider: 'anthropic'; apiKey?: string })
-  | (Base & { provider: 'openai'; apiKey?: string; baseUrl: string })
+// Each agent has its own provider and model, so one edit can mix companies: the Story Editor on a ChatGPT plan, the Cutter
+// on Ollama Cloud, the Critic on Claude. `model` unset means the provider's default for that agent (for Pi, the model Pi picks).
+export interface AgentChoice { provider: Provider; model?: string }
+
+/** What reaching the providers takes, shared by every agent that uses one. A key is only ever sent to its own provider's origin. */
+export interface LLMConnections {
+  anthropicKey?: string;
+  openaiKey?: string;
+  ollamaKey?: string;
+  /** How Ollama Cloud is reached: decided once, from OLLAMA_CLOUD_VIA and OLLAMA_HOST. */
+  ollamaVia: OllamaConnection;
+  /** The Ollama app's address as typed (local app and local model). Unset: DEFAULT_OLLAMA_HOST. */
+  ollamaHost?: string;
+}
+
+export interface LLMConfig { roles: Record<LLMRole, AgentChoice>; connections: LLMConnections; timeoutMs: number }
+
+// What one provider call needs, per provider. `RoleTarget` is the single-provider view of one agent: `resolveRole` builds it, so
+// the rules that keep a key at home (Ollama Cloud direct is pinned to ollama.com; the local app and the local model never get a
+// key; the local model is loopback only) live in one place.
+interface Targets {
+  anthropic: { model: string; apiKey?: string };
+  openai: { model: string; apiKey?: string; baseUrl: string };
   // The key exists only on the direct route, whose base is the one fixed ollama.com address; the local-app route has no key field at all.
-  | (Base & { provider: 'ollama'; connection: 'direct'; apiKey?: string; baseUrl: string })
-  | (Base & { provider: 'ollama'; connection: 'local-app'; baseUrl: string })
-  | (Base & { provider: 'ollama-local'; baseUrl: string })   // baseUrl ends in /v1
-  | (Base & { provider: 'pi' | 'chatgpt' });
+  ollama: { connection: 'direct'; model: string; apiKey?: string; baseUrl: string } | { connection: 'local-app'; model: string; baseUrl: string };
+  'ollama-local': { model: string; baseUrl: string };   // baseUrl ends in /v1
+  chatgpt: { model?: string };
+  pi: { model?: string };
+}
+export type RoleTarget = { [P in Provider]: { provider: P } & Targets[P] }[Provider];
+export type TargetOf<P extends Provider> = Extract<RoleTarget, { provider: P }>;
 
 // ChatGPT model ids are kept bare. `openai-codex/gpt-6-sol` is accepted and means the same, so a pasted Pi id cannot split
 // one model into two spellings. Ollama Cloud ids follow the route: the direct one has no `-cloud` / `:cloud` suffix and the
@@ -150,17 +171,45 @@ export function canonicalModel(provider: Provider, id: string, connection?: Olla
   return id;
 }
 
-export function modelFor(config: LLMConfig, role: LLMRole): string | undefined {
-  const connection = config.provider === 'ollama' ? config.connection : undefined;
-  const id = config.models?.[role] ?? config.model ?? defaultsFor(config.provider, connection)[role];
-  return id === undefined ? id : canonicalModel(config.provider, id, connection);
+/** The value for Pi's `--model`: ChatGPT ids always carry their Pi provider, so a bare id can never run on another login. */
+export function piModelId(t: TargetOf<'chatgpt' | 'pi'>): string | undefined {
+  const pi = PROVIDER_TABLE[t.provider].piProvider;
+  return t.model !== undefined && pi ? `${pi}/${t.model}` : t.model;
 }
 
-/** The value for Pi's `--model`: ChatGPT ids always carry their Pi provider, so a bare id can never run on another login. */
-export function piModelId(config: LLMConfig, role: LLMRole): string | undefined {
-  const id = modelFor(config, role);
-  const pi = PROVIDER_TABLE[config.provider].piProvider;
-  return id !== undefined && pi ? `${pi}/${id}` : id;
+/** The model an agent runs, spelled the way its provider's route spells it. */
+export function agentModel(connections: LLMConnections, role: LLMRole, choice: AgentChoice): string | undefined {
+  const via = choice.provider === 'ollama' ? connections.ollamaVia : undefined;
+  const id = choice.model ?? defaultsFor(choice.provider, via)[role];
+  return id === undefined ? id : canonicalModel(choice.provider, id, via);
+}
+
+/**
+ * The single-provider call config for one agent. Throws when the address cannot be used: the local model on another machine,
+ * the local app route aimed at ollama.com. `choice` overrides the agent's own, to ask what a provider would need.
+ */
+export function resolveRole(config: LLMConfig, role: LLMRole, choice: AgentChoice = config.roles[role]): RoleTarget {
+  const c = config.connections;
+  const provider = choice.provider;
+  const model = agentModel(c, role, choice);
+  switch (provider) {
+    case 'anthropic': return { provider, model: model!, apiKey: c.anthropicKey };
+    case 'openai': return { provider, model: model!, apiKey: c.openaiKey, baseUrl: OPENAI_BASE_URL };
+    case 'ollama': {
+      if (c.ollamaVia === 'direct') return { provider, connection: 'direct', model: model!, apiKey: c.ollamaKey, baseUrl: OLLAMA_CLOUD_BASE };
+      const host = c.ollamaHost ?? DEFAULT_OLLAMA_HOST;
+      const baseUrl = ollamaBase(host);
+      if (new URL(baseUrl).origin === OLLAMA_CLOUD_ORIGIN) throw new Error(`OLLAMA_HOST "${host}" is ollama.com itself. Use the direct connection with an Ollama API key (unset OLLAMA_CLOUD_VIA or set it to direct).`);
+      return { provider, connection: 'local-app', model: model!, baseUrl };
+    }
+    case 'ollama-local': {
+      const host = c.ollamaHost ?? DEFAULT_OLLAMA_HOST;
+      if (!isLoopbackHost(host)) throw new Error(`the local model must run on this computer, but OLLAMA_HOST "${host}" is another machine. Use a host such as 127.0.0.1:11434, or choose Ollama Cloud.`);
+      return { provider, model: model!, baseUrl: ollamaBase(host) };
+    }
+    case 'chatgpt':
+    case 'pi': return { provider, model };
+  }
 }
 
 function parseProvider(v: string): Provider {
@@ -198,40 +247,62 @@ export function ollamaConnection(env: Record<string, string | undefined>): Ollam
   try { return new URL(ollamaBase(host)).origin === OLLAMA_CLOUD_ORIGIN ? 'direct' : 'local-app'; } catch { return 'local-app'; }
 }
 
-/** How a live edit on the provider the environment names is charged. A name that is not a provider is treated as per-call, the strictest. */
-export function billingFor(env: Record<string, string | undefined>): Billing {
-  const p = (env.MAESTRO_LLM?.trim() || 'anthropic').toLowerCase();
-  return (PROVIDERS as readonly string[]).includes(p) ? PROVIDER_TABLE[p as Provider].billing : 'per-call';
+const BILLING_WORDS: Record<Billing, string> = { 'per-call': 'billed per use', plan: 'plan limits', free: 'free, on this computer' };
+
+/** How a live edit is charged when its agents may use different providers: per-call if any agent's provider is, else plan if any is, else free. `label` names each provider in use and how it is charged. */
+export function billingForConfig(config: LLMConfig): { billing: Billing; label: string } {
+  const used = [...new Set(LLM_ROLES.map((r) => config.roles[r].provider))];
+  const kinds = new Set(used.map((p) => PROVIDER_TABLE[p].billing));
+  const billing: Billing = kinds.has('per-call') ? 'per-call' : kinds.has('plan') ? 'plan' : 'free';
+  return { billing, label: used.map((p) => `${PROVIDER_TABLE[p].label} (${BILLING_WORDS[PROVIDER_TABLE[p].billing]})`).join(', ') };
+}
+
+/**
+ * One agent's setting, `<provider>/<model>` or a bare model. The text before the FIRST slash is a provider only when it is a known
+ * one, so `pi/openai-codex/gpt-6.2-sol` is Pi running `openai-codex/gpt-6.2-sol`, `chatgpt/gpt-6.2-sol` is the ChatGPT plan, and
+ * `openai-codex/gpt-6.2-sol` or `hf.co/user/model` is just a model name. `ollama/` names a provider and leaves the model to its default.
+ */
+export function parseRoleSpec(spec: string): { provider?: Provider; model?: string } {
+  const text = spec.trim();
+  const slash = text.indexOf('/');
+  const prefix = slash < 0 ? '' : text.slice(0, slash).trim().toLowerCase();
+  if (!(PROVIDERS as readonly string[]).includes(prefix)) return text ? { model: text } : {};
+  return { provider: prefix as Provider, model: text.slice(slash + 1).trim() || undefined };
+}
+
+/**
+ * Who runs each agent, from the environment. `MAESTRO_LLM` (or `flags.provider`, which wins) is the provider for every agent;
+ * `MAESTRO_MODEL` is its bare model; `MAESTRO_MODEL_<ROLE>` is one agent's `<provider>/<model>` or bare model. The flag means one
+ * provider for every agent: a role setting that names another provider is dropped, not run on a model that provider lacks.
+ */
+export function parseRoles(env: Record<string, string | undefined>, flags: { provider?: string } = {}): Record<LLMRole, AgentChoice> {
+  const everyone = parseProvider(flags.provider ?? (env.MAESTRO_LLM || 'anthropic'));
+  const bare = env.MAESTRO_MODEL?.trim() || undefined;
+  return Object.fromEntries(LLM_ROLES.map((r) => {
+    const spec = parseRoleSpec(env[ROLE_MODEL_ENV[r]] ?? '');
+    const own = spec.provider !== undefined && spec.provider !== everyone;
+    if (own && flags.provider === undefined) return [r, { provider: spec.provider!, model: spec.model }];
+    return [r, { provider: everyone, model: (own ? undefined : spec.model) ?? bare }];
+  })) as Record<LLMRole, AgentChoice>;
 }
 
 export function parseLLMConfig(env: Record<string, string | undefined>, flags: { provider?: string } = {}): LLMConfig {
-  const provider = parseProvider(flags.provider ?? (env.MAESTRO_LLM || 'anthropic'));
-  const model = env.MAESTRO_MODEL?.trim() || undefined;
+  const roles = parseRoles(env, flags);
   let timeoutMs = DEFAULT_TIMEOUT_MS;
   if (env.MAESTRO_LLM_TIMEOUT_MS) {
     timeoutMs = Number(env.MAESTRO_LLM_TIMEOUT_MS);
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1000) throw new Error(`MAESTRO_LLM_TIMEOUT_MS must be a whole number of milliseconds, at least 1000, got "${env.MAESTRO_LLM_TIMEOUT_MS}"`);
   }
-  const models: Partial<Record<LLMRole, string>> = {};
-  for (const r of LLM_ROLES) { const m = env[ROLE_MODEL_ENV[r]]?.trim(); if (m) models[r] = m; }
-  const base = { model, ...(Object.keys(models).length ? { models } : {}), timeoutMs };
-  switch (provider) {
-    case 'anthropic': return { ...base, provider, apiKey: env.ANTHROPIC_API_KEY || undefined };
-    case 'openai': return { ...base, provider, apiKey: env.OPENAI_API_KEY || undefined, baseUrl: OPENAI_BASE_URL };
-    case 'ollama': {
-      if (ollamaConnection(env) === 'direct') return { ...base, provider, connection: 'direct', apiKey: env.OLLAMA_API_KEY?.trim() || undefined, baseUrl: OLLAMA_CLOUD_BASE };
-      const host = env.OLLAMA_HOST?.trim() || DEFAULT_OLLAMA_HOST;
-      const baseUrl = ollamaBase(host);
-      if (new URL(baseUrl).origin === OLLAMA_CLOUD_ORIGIN) throw new Error(`OLLAMA_HOST "${host}" is ollama.com itself. Use the direct connection with an Ollama API key (unset OLLAMA_CLOUD_VIA or set it to direct).`);
-      return { ...base, provider, connection: 'local-app', baseUrl };
-    }
-    case 'ollama-local': {
-      const host = env.OLLAMA_HOST?.trim() || DEFAULT_OLLAMA_HOST;
-      const baseUrl = ollamaBase(host);
-      if (!isLoopbackHost(host)) throw new Error(`the local model must run on this computer, but OLLAMA_HOST "${host}" is another machine. Use a host such as 127.0.0.1:11434, or choose Ollama Cloud.`);
-      return { ...base, provider, baseUrl };
-    }
-    case 'pi':
-    case 'chatgpt': return { ...base, provider };
-  }
+  // A bad OLLAMA_CLOUD_VIA only matters to an agent that uses Ollama Cloud.
+  let ollamaVia: OllamaConnection = 'direct';
+  try { ollamaVia = ollamaConnection(env); } catch (e) { if (LLM_ROLES.some((r) => roles[r].provider === 'ollama')) throw e; }
+  const config: LLMConfig = {
+    roles, timeoutMs,
+    connections: {
+      anthropicKey: env.ANTHROPIC_API_KEY || undefined, openaiKey: env.OPENAI_API_KEY || undefined, ollamaKey: env.OLLAMA_API_KEY?.trim() || undefined,
+      ollamaVia, ollamaHost: env.OLLAMA_HOST?.trim() || undefined,
+    },
+  };
+  for (const r of LLM_ROLES) resolveRole(config, r);   // a bad address fails here, before any work
+  return config;
 }

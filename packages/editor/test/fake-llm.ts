@@ -72,16 +72,19 @@ export async function withPath<T>(dir: string, fn: () => Promise<T>): Promise<T>
 }
 
 
-// ollama.com is a fixed address, so a test cannot point the config at a fake. This sends every request for https://ollama.com to the
-// fake server instead (path and headers kept) and records the URL the code really asked for. Call the returned function to restore fetch.
-export function routeOllamaCloudTo(f: { url: string }): { asked: string[]; restore(): void } {
+// ollama.com and api.openai.com are fixed addresses, so a test cannot point the config at a fake. This sends every request for the
+// given origins to the fake server named for each (path and headers kept) and records the URL the code really asked for. Call
+// `restore` to put fetch back.
+export const OLLAMA_COM = 'https://ollama.com';
+export const OPENAI_COM = 'https://api.openai.com';
+export function routeOriginsTo(routes: Record<string, { url: string }>): { asked: string[]; restore(): void } {
   const real = globalThis.fetch;
   const asked: string[] = [];
   globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
     asked.push(url.href);
-    if (url.origin !== 'https://ollama.com') return real(input, init);
-    return real(`${f.url}${url.pathname}${url.search}`, init);
+    const to = routes[url.origin];
+    return to ? real(`${to.url}${url.pathname}${url.search}`, init) : real(input, init);
   }) as typeof fetch;
   return { asked, restore: () => { globalThis.fetch = real; } };
 }

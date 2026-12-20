@@ -54,7 +54,7 @@ test('pi: a failed model, bad shape, no answer, a non-zero exit and a timeout ea
   writeFileSync(join(slow.bin, 'sleep'), '');
   await withPath(slow.bin, async () => {
     const t0 = Date.now();
-    await assert.rejects(liveLLM({ provider: 'pi', timeoutMs: 300 })(req()), /did not answer within 300 ms/);
+    await assert.rejects(liveLLM({ ...parseLLMConfig({ MAESTRO_LLM: 'pi' }), timeoutMs: 300 })(req()), /did not answer within 300 ms/);
     assert.ok(Date.now() - t0 < 3000);
   });
 });

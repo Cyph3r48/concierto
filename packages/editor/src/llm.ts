@@ -3,14 +3,14 @@
 // the same checkShape here, so a model that ignores the forced call and writes JSON text is accepted only if it fits.
 import { readFileSync } from 'node:fs';
 import type Anthropic from '@anthropic-ai/sdk';
-import { LLM_ROLES, modelFor, OLLAMA_CLOUD_ORIGIN, parseLLMConfig, piModelId, PROVIDER_TABLE } from './llm-config.ts';
-import type { LLMConfig } from './llm-config.ts';
+import { LLM_ROLES, parseLLMConfig, piModelId, PROVIDER_TABLE, PROVIDERS, resolveRole } from './llm-config.ts';
+import type { LLMConfig, Provider, RoleTarget, TargetOf } from './llm-config.ts';
 import { chatComplete, listOllamaModels } from './llm-openai.ts';
 import { piComplete, piEnv } from './llm-pi.ts';
 import { checkShape } from './schema.ts';
 import type { Schema } from './schema.ts';
 import { run } from './proc.ts';
-import type { LLM, LLMRequest } from './types.ts';
+import type { LLM, LLMRequest, LLMRole } from './types.ts';
 
 export * from './llm-config.ts';
 
@@ -20,7 +20,14 @@ export function loadLLMConfig(flags: { provider?: string } = {}): LLMConfig {
 }
 
 export function liveLLM(config: LLMConfig = loadLLMConfig()): LLM {
-  const complete = adapter(config);
+  // One adapter per provider, made the first time an agent that uses it asks, so a run never loads an SDK it does not call.
+  const adapters = new Map<Provider, Complete>();
+  const complete = (req: LLMRequest): Promise<unknown> => {
+    const target = resolveRole(config, req.role);
+    let adapter = adapters.get(target.provider);
+    if (!adapter) adapters.set(target.provider, adapter = ADAPTERS[target.provider]() as Complete);
+    return adapter(target, req, config.timeoutMs);
+  };
   return async (req: LLMRequest) => {
     for (let attempt = 1; ; attempt++) {
       try {
@@ -38,48 +45,42 @@ export function liveLLM(config: LLMConfig = loadLLMConfig()): LLM {
 // shortcut: matches the adapters' own error messages; give answer errors a class if a third kind appears.
 const BAD_ANSWER = /no JSON object|did not call the submit tool|malformed result|arguments are not JSON/;
 
-function adapter(config: LLMConfig): (req: LLMRequest) => Promise<unknown> {
-  switch (config.provider) {
-    case 'anthropic': return anthropic(config);
-    case 'openai': {
-      return (req) => {
-        if (!config.apiKey) throw new Error('OPENAI_API_KEY is not set. Export it to run the agents on OpenAI (the Archivist step needs no key).');
-        return chatComplete({ baseUrl: config.baseUrl, apiKey: config.apiKey, model: modelFor(config, req.role)!, timeoutMs: config.timeoutMs, tokenParam: 'max_completion_tokens' }, req);
-      };
-    }
-    case 'ollama': {
-      if (config.connection === 'local-app') return (req) => chatComplete({ baseUrl: config.baseUrl, model: modelFor(config, req.role)!, timeoutMs: config.timeoutMs, tokenParam: 'max_tokens' }, req);
-      return (req) => {
-        if (!config.apiKey) throw new Error('OLLAMA_API_KEY is not set. Create a key at ollama.com (Settings, Keys), or choose the connection through Ollama on this computer.');
-        // The only place the Ollama key is attached: the exact ollama.com origin, never a host the user typed.
-        if (new URL(config.baseUrl).origin !== OLLAMA_CLOUD_ORIGIN) throw new Error(`the Ollama key is only sent to ${OLLAMA_CLOUD_ORIGIN}, not ${new URL(config.baseUrl).origin}`);
-        return chatComplete({ baseUrl: config.baseUrl, apiKey: config.apiKey, model: modelFor(config, req.role)!, timeoutMs: config.timeoutMs, tokenParam: 'max_tokens' }, req);
-      };
-    }
-    case 'ollama-local':
-      return (req) => chatComplete({ baseUrl: config.baseUrl, model: modelFor(config, req.role)!, timeoutMs: config.timeoutMs, tokenParam: 'max_tokens' }, req);
-    case 'pi':
-    case 'chatgpt':
-      return (req) => piComplete({ model: piModelId(config, req.role), timeoutMs: config.timeoutMs }, req, process.env);
-  }
-}
+type Complete = (target: RoleTarget, req: LLMRequest, timeoutMs: number) => Promise<unknown>;
+type Adapter<P extends Provider> = (target: TargetOf<P>, req: LLMRequest, timeoutMs: number) => Promise<unknown>;
 
-function anthropic(config: Extract<LLMConfig, { provider: 'anthropic' }>) {
+const piAdapter = (target: TargetOf<'pi' | 'chatgpt'>, req: LLMRequest, timeoutMs: number): Promise<unknown> => piComplete({ model: piModelId(target), timeoutMs }, req, process.env);
+
+const ADAPTERS: { [P in Provider]: () => Adapter<P> } = {
+  anthropic,
+  openai: () => async (t, req, timeoutMs) => {
+    if (!t.apiKey) throw new Error('OPENAI_API_KEY is not set. Export it to run the agents on OpenAI (the Archivist step needs no key).');
+    return chatComplete({ baseUrl: t.baseUrl, apiKey: t.apiKey, model: t.model, timeoutMs, tokenParam: 'max_completion_tokens' }, req);
+  },
+  ollama: () => async (t, req, timeoutMs) => {
+    // The key exists only on the direct route, and resolveRole pins that route to the fixed ollama.com address.
+    if (t.connection === 'direct' && !t.apiKey) throw new Error('OLLAMA_API_KEY is not set. Create a key at ollama.com (Settings, Keys), or choose the connection through Ollama on this computer.');
+    return chatComplete({ baseUrl: t.baseUrl, ...(t.connection === 'direct' ? { apiKey: t.apiKey } : {}), model: t.model, timeoutMs, tokenParam: 'max_tokens' }, req);
+  },
+  'ollama-local': () => (t, req, timeoutMs) => chatComplete({ baseUrl: t.baseUrl, model: t.model, timeoutMs, tokenParam: 'max_tokens' }, req),
+  chatgpt: () => piAdapter,
+  pi: () => piAdapter,
+};
+
+function anthropic(): Adapter<'anthropic'> {
   let client: Anthropic | undefined;
-  return async (req: LLMRequest) => {
-    if (!config.apiKey) {
+  return async (t, req, timeoutMs) => {
+    if (!t.apiKey) {
       throw new Error('ANTHROPIC_API_KEY is not set. Export it to run the LLM agents (the Archivist step needs no key).');
     }
     // Loaded here, not at the top, so a run that never calls a live model never loads the provider SDK.
-    client ??= new (await import('@anthropic-ai/sdk')).default({ apiKey: config.apiKey, timeout: config.timeoutMs });
-    const model = modelFor(config, req.role)!;
+    client ??= new (await import('@anthropic-ai/sdk')).default({ apiKey: t.apiKey, timeout: timeoutMs });
     const content: Anthropic.ContentBlockParam[] = (req.images ?? []).map((img) => ({
       type: 'image',
       source: { type: 'base64', media_type: 'image/jpeg', data: readFileSync(img.path).toString('base64') },
     }));
     content.push({ type: 'text', text: req.prompt });
     const res = await client.messages.create({
-      model,
+      model: t.model,
       max_tokens: 8192,
       system: req.system,
       messages: [{ role: 'user', content }],
@@ -87,7 +88,7 @@ function anthropic(config: Extract<LLMConfig, { provider: 'anthropic' }>) {
       tool_choice: { type: 'tool', name: 'submit' },
     });
     const block = res.content.find((b) => b.type === 'tool_use');
-    if (!block || block.type !== 'tool_use') throw new Error(`${model} did not call the submit tool`);
+    if (!block || block.type !== 'tool_use') throw new Error(`${t.model} did not call the submit tool`);
     return block.input;
   };
 }
@@ -102,34 +103,37 @@ async function piReady(target: string[], env: Record<string, string>): Promise<b
   return false;
 }
 
-export interface LLMStatus { provider: LLMConfig['provider']; ok: boolean; detail: string; missing?: string[] }
+export interface LLMStatus { provider: Provider; ok: boolean; detail: string; missing?: string[] }
 
-// Can this provider be used right now? Never throws and never calls a model. A UI can show `detail` as is.
-export async function checkLLM(config: LLMConfig): Promise<LLMStatus> {
-  const { provider } = config;
+// Can this provider be used right now, for the models the agents that use it run? Never throws and never calls a model. A UI can
+// show `detail` as is. A provider no agent uses is checked for its connection alone, so a Settings page can say what each is.
+export async function checkLLM(config: LLMConfig, provider: Provider): Promise<LLMStatus> {
   const status = (ok: boolean, detail: string, missing?: string[]): LLMStatus => ({ provider, ok, detail, ...(missing ? { missing } : {}) });
   try {
-    switch (config.provider) {
-      case 'anthropic': return config.apiKey ? status(true, 'ANTHROPIC_API_KEY is set') : status(false, 'ANTHROPIC_API_KEY is not set');
-      case 'openai': return config.apiKey ? status(true, 'OPENAI_API_KEY is set') : status(false, 'OPENAI_API_KEY is not set');
+    const roles = LLM_ROLES.filter((r) => config.roles[r].provider === provider);
+    const targets = (roles.length ? roles : [LLM_ROLES[0]!]).map((r) => resolveRole(config, r, { ...config.roles[r], provider }));
+    const first = targets[0]!;
+    const models = roles.length ? [...new Set(targets.map((t) => t.model))] : [];
+    switch (first.provider) {
+      case 'anthropic': return first.apiKey ? status(true, 'ANTHROPIC_API_KEY is set') : status(false, 'ANTHROPIC_API_KEY is not set');
+      case 'openai': return first.apiKey ? status(true, 'OPENAI_API_KEY is set') : status(false, 'OPENAI_API_KEY is not set');
       case 'ollama':
       case 'ollama-local': {
-        const direct = config.provider === 'ollama' && config.connection === 'direct';
+        const direct = first.provider === 'ollama' && first.connection === 'direct';
         // The direct route needs a key to run, so say so before touching the network. The listing is public: the key is never sent here.
-        if (direct && !config.apiKey) return status(false, 'OLLAMA_API_KEY is not set. Create a key at ollama.com (Settings, Keys) and add it here.');
-        const host = config.baseUrl.replace(/\/v1$/, '');
-        const have = await listOllamaModels(config.baseUrl, Math.min(config.timeoutMs, 5000)).catch((e: unknown) => {
+        if (first.provider === 'ollama' && first.connection === 'direct' && !first.apiKey) return status(false, 'OLLAMA_API_KEY is not set. Create a key at ollama.com (Settings, Keys) and add it here.');
+        const host = first.baseUrl.replace(/\/v1$/, '');
+        const have = await listOllamaModels(first.baseUrl, Math.min(config.timeoutMs, 5000)).catch((e: unknown) => {
           throw new Error(direct ? `ollama.com is not reachable (${e instanceof Error ? e.message : e}).` : `Ollama is not reachable at ${host} (${e instanceof Error ? e.message : e}). Start it with "ollama serve", or set OLLAMA_HOST.`);
         });
-        const want = [...new Set(LLM_ROLES.map((r) => modelFor(config, r)!))];
-        const missing = want.filter((m) => !have.includes(m));
+        const missing = models.filter((m) => !have.includes(m!)) as string[];
         if (direct) {
           const keyed = 'An Ollama API key is set (it is checked when a model is called, not here)';
-          return missing.length ? status(true, `${host} is reachable. ${keyed}. Models not listed there: ${missing.join(', ')}`, missing) : status(true, `${host} is reachable with every model the agents use. ${keyed}`);
+          return missing.length ? status(true, `${host} is reachable. ${keyed}. Models not listed there: ${missing.join(', ')}`, missing) : status(true, `${host} is reachable${roles.length ? ' with every model the agents use' : ''}. ${keyed}`);
         }
-        if (!missing.length) return status(true, `Ollama is up at ${host} with every model the agents use`);
+        if (!missing.length) return status(true, `Ollama is up at ${host}${roles.length ? ' with every model the agents use' : ''}`);
         // A local model that is not downloaded cannot run. A cloud model Ollama has not listed yet may still be served.
-        return config.provider === 'ollama-local'
+        return first.provider === 'ollama-local'
           ? status(false, `Ollama is up at ${host}, but these models are not downloaded: ${missing.join(', ')}`, missing)
           : status(true, `Ollama is up at ${host}; models not listed there yet: ${missing.join(', ')}`, missing);
       }
@@ -139,17 +143,36 @@ export async function checkLLM(config: LLMConfig): Promise<LLMStatus> {
         await run('pi', ['--version'], { env }).catch((e: unknown) => {
           throw new Error(/ENOENT|not found/i.test(String(e)) ? 'the pi binary is not on PATH' : `pi did not start: ${e instanceof Error ? e.message : e}`);
         });
-        const login = PROVIDER_TABLE[config.provider].piProvider;
+        const login = PROVIDER_TABLE[first.provider].piProvider;
         if (login) {
           return await piReady(['--provider', login], env)
             ? status(true, `pi is installed and you are signed in to ChatGPT (${login})`)
             : status(false, `You are not signed in to ChatGPT in Pi. In a terminal run "pi auth login ${login}" and finish the sign-in in the browser (or start "pi", type /login and pick ChatGPT). Then test again.`);
         }
-        if (!config.model?.includes('/')) return status(true, 'pi is installed; it will use the model its own settings pick (set MAESTRO_MODEL=provider/id to choose one)');
-        return await piReady(['--model', config.model], env) ? status(true, `pi is installed and logged in for ${config.model}`) : status(false, `pi is installed but not ready for ${config.model}: run "pi auth login"`);
+        const named = models.filter((m): m is string => !!m?.includes('/'));
+        if (!named.length) return status(true, 'pi is installed; it will use the model its own settings pick (set MAESTRO_MODEL=provider/id to choose one)');
+        for (const m of named) if (!await piReady(['--model', m], env)) return status(false, `pi is installed but not ready for ${m}: run "pi auth login"`);
+        return status(true, `pi is installed and logged in for ${named.join(', ')}`);
       }
     }
   } catch (e) {
     return status(false, e instanceof Error ? e.message : String(e));
   }
+}
+
+export interface RoleStatus { role: LLMRole; provider: Provider; model: string | null; ok: boolean; detail: string }
+
+/** Every provider an agent uses, checked once, and each agent's own reading of it. Never calls a model. */
+export async function checkAll(config: LLMConfig): Promise<{ byProvider: Partial<Record<Provider, LLMStatus>>; roles: Record<LLMRole, RoleStatus> }> {
+  const used = PROVIDERS.filter((p) => LLM_ROLES.some((r) => config.roles[r].provider === p));
+  const byProvider: Partial<Record<Provider, LLMStatus>> = Object.fromEntries(await Promise.all(used.map(async (p) => [p, await checkLLM(config, p)] as const)));
+  const roles = Object.fromEntries(LLM_ROLES.map((role) => {
+    const { provider } = config.roles[role];
+    const st = byProvider[provider]!;
+    const model = resolveRole(config, role).model ?? null;
+    // A local model that is missing fails only the agents that run it; the rest of that provider is fine.
+    const ok = st.ok || (st.missing !== undefined && model !== null && !st.missing.includes(model) && !/not reachable/.test(st.detail));
+    return [role, { role, provider, model, ok, detail: st.detail }];
+  })) as Record<LLMRole, RoleStatus>;
+  return { byProvider, roles };
 }
