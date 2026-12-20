@@ -87,8 +87,8 @@ try {
   // 3. OpenAI.
   await put({ provider: "openai", anthropic_key: null });
   await open("03-openai-no-key");
-  // 4. Ollama Cloud, asking the real local Ollama.
-  await put({ provider: "ollama" });
+  // 4. Ollama Cloud through the Ollama app on this computer, asking the real local Ollama.
+  await put({ provider: "ollama", ollama_connection: "local-app" });
   await open("04-ollama-cloud-real");
   // 5. Local model, nothing installed (the real Ollama here lists cloud models only): the recommendation.
   await put({ provider: "ollama-local" });

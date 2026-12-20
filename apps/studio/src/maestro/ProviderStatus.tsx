@@ -8,7 +8,7 @@ export function ProviderStatus() {
   const [status, setStatus] = useState<MaestroLLMStatus | null>(null);
   useEffect(() => {
     let live = true;
-    api.maestroLLM().then((s) => live && setStatus(s), () => live && setStatus({ provider: null, ok: false, detail: "Could not reach the server to check." }));
+    api.maestroLLM().then((s) => live && setStatus(s), () => live && setStatus({ provider: null, ok: false, detail: "Could not reach the server to check.", billing: "per-call" }));
     return () => {
       live = false;
     };

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Job, LLMModelList, LLMSettings } from "./contract.ts";
 import { parseRoute } from "./router.ts";
-import { draftFor, patchFromDraft, pullFor, sightOf } from "./settings.ts";
+import { connectionOf, defaultsOf, draftFor, patchFromDraft, pullFor, sightOf } from "./settings.ts";
 
 const settings = (over: Partial<LLMSettings> = {}): LLMSettings => ({
   providers: [],
@@ -9,7 +9,8 @@ const settings = (over: Partial<LLMSettings> = {}): LLMSettings => ({
   models: { storyEditor: { model: "claude-opus-5-5", source: "default" }, cutter: { model: "claude-sonnet-5-5", source: "default" }, captioner: { model: "claude-haiku-5-5", source: "default" }, critic: { model: "claude-opus-5-5", source: "default" } },
   saved_models: {},
   ollama_host: { value: "http://127.0.0.1:11434", source: "default", loopback: true },
-  keys: { anthropic: null, openai: null },
+  ollama_connection: { value: "direct", source: "default" },
+  keys: { anthropic: null, openai: null, ollama: null },
   config_error: null,
   file: null,
   machine: { memory_gb: 15, free_gb: 4, cpus: 8 },
@@ -40,12 +41,41 @@ describe("saving the draft", () => {
     const s = settings({
       provider: { id: "openai", source: "env" },
       models: { storyEditor: { model: "gpt-5", source: "env" }, cutter: { model: "gpt-5", source: "env" }, captioner: { model: "gpt-5", source: "env" }, critic: { model: "gpt-5", source: "env" } },
-      keys: { anthropic: null, openai: "env" },
+      keys: { anthropic: null, openai: "env", ollama: null },
       ollama_host: { value: "http://127.0.0.1:1", source: "env", loopback: true },
     });
     const d = { ...draftFor(s, "openai"), provider: "pi", host: "x:1", openaiKey: "sk-0123456789" };
     d.models.critic = "gpt-5-mini";
     expect(patchFromDraft(s, { ...d, provider: "openai" })).toEqual({});
+  });
+});
+
+describe("Ollama Cloud's two connections", () => {
+  const defaults = (critic: string) => ({ storyEditor: "gpt-oss:120b", cutter: "gpt-oss:120b", captioner: "gpt-oss:20b", critic });
+  const info = {
+    id: "ollama", label: "Ollama Cloud", blurb: "", billing: "plan" as const, key: null, ollama: "cloud" as const, pi: null, known: [], recommend: [],
+    defaults: defaults("kimi-k3.1-pro"),
+    connections: [
+      { id: "direct" as const, label: "Direct", address: "https://ollama.com/v1", key: "ollama" as const, defaults: defaults("kimi-k3.1-pro") },
+      { id: "local-app" as const, label: "App", address: null, key: null, defaults: defaults("kimi-k3.1-pro:cloud") },
+    ],
+  };
+
+  test("the connection in force decides the key field and the defaults shown", () => {
+    const direct = settings();
+    expect(connectionOf(info, direct)).toMatchObject({ id: "direct", key: "ollama", address: "https://ollama.com/v1" });
+    expect(defaultsOf(info, direct).critic).toBe("kimi-k3.1-pro");
+    const app = settings({ ollama_connection: { value: "local-app", source: "saved" } });
+    expect(connectionOf(info, app)).toMatchObject({ id: "local-app", key: null });
+    expect(defaultsOf(info, app).critic).toBe("kimi-k3.1-pro:cloud");
+    expect(connectionOf({ ...info, connections: null }, direct)).toBeNull();
+  });
+
+  test("a typed Ollama key is sent, unless the environment sets it", () => {
+    const s = settings({ provider: { id: "ollama", source: "default" } });
+    expect(patchFromDraft(s, { ...draftFor(s, "ollama"), ollamaKey: " ollama-key-0123456789 " })).toEqual({ ollama_key: "ollama-key-0123456789" });
+    const env = settings({ keys: { anthropic: null, openai: null, ollama: "env" } });
+    expect(patchFromDraft(env, { ...draftFor(env, "anthropic"), ollamaKey: "ollama-key-0123456789" })).toEqual({});
   });
 });
 

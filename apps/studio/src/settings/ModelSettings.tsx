@@ -3,11 +3,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icon } from "../components/Icon.tsx";
 import { api, describeError } from "../lib/api.ts";
 import { LLM_ROLE_IDS, type LLMModelList, type LLMProviderInfo, type LLMRoleId, type LLMSettings, type LLMTestResult, JOB_KIND_OLLAMA_PULL } from "../lib/contract.ts";
-import { type Draft, draftFor, gigabytes, patchFromDraft, pullFor, ROLE_INFO, sightOf } from "../lib/settings.ts";
+import { connectionOf, type Draft, defaultsOf, draftFor, gigabytes, patchFromDraft, pullFor, ROLE_INFO, sightOf } from "../lib/settings.ts";
 import { isActive, jobsStore, upsertJob, useStore } from "../lib/store.ts";
 
-const KEY_ENV = { anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY" } as const;
-const KEY_LABEL = { anthropic: "Anthropic API key", openai: "OpenAI API key" } as const;
+type KeyKind = "anthropic" | "openai" | "ollama";
+const KEY_ENV = { anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", ollama: "OLLAMA_API_KEY" } as const;
+const KEY_LABEL = { anthropic: "Anthropic API key", openai: "OpenAI API key", ollama: "Ollama API key" } as const;
+const KEY_FIELD = { anthropic: "anthropicKey", openai: "openaiKey", ollama: "ollamaKey" } as const;
+const KEY_SENT_TO: Record<KeyKind, string> = { anthropic: "the provider", openai: "the provider", ollama: "https://ollama.com" };
 
 export function ModelSettings() {
   const [settings, setSettings] = useState<LLMSettings | null>(null);
@@ -33,6 +36,7 @@ export function ModelSettings() {
   }, []);
 
   const provider = draft?.provider ?? null;
+  const connection = settings?.ollama_connection.value ?? null;
   const finishedPulls = useMemo(() => jobs.filter((j) => j.kind === JOB_KIND_OLLAMA_PULL && j.state === "succeeded").length, [jobs]);
   useEffect(() => {
     if (!provider) return;
@@ -44,7 +48,7 @@ export function ModelSettings() {
     return () => {
       live = false;
     };
-  }, [provider, refresh, finishedPulls]);
+  }, [provider, connection, refresh, finishedPulls]);
 
   if (loadError) return <p className="cap-note" role="alert">{loadError}</p>;
   if (!settings || !draft) return <div className="page-skel" aria-hidden="true"><span className="skeleton" /></div>;
@@ -86,6 +90,9 @@ export function ModelSettings() {
   }
 
   const choose = (id: string) => setDraft(draftFor(settings, id, draft));
+  const conn = connectionOf(info, settings);
+  const keyKind: KeyKind | null = conn ? conn.key : info.key;
+  const defaults = defaultsOf(info, settings);
 
   return (
     <section aria-labelledby="llm-title">
@@ -113,9 +120,12 @@ export function ModelSettings() {
       {envProvider ? <p className="llm-note">The provider is set by <code>MAESTRO_LLM</code> in your environment, so it wins over this page. Unset it to choose here.</p> : null}
 
       <div className="box llm-panel" aria-label={`${info.label} settings`}>
-        {info.key ? <KeyField kind={info.key} state={settings.keys[info.key]} value={info.key === "anthropic" ? draft.anthropicKey : draft.openaiKey} onChange={(v) => set(info.key === "anthropic" ? { anthropicKey: v } : { openaiKey: v })} onRemove={() => save({ [`${info.key}_key`]: null }, "Key removed.")} busy={saving} /> : null}
-        {info.ollama ? <HostField settings={settings} draft={draft} set={set} local={info.ollama === "local"} /> : null}
-        {info.ollama === "cloud" ? <p className="llm-note">Ollama has to be running and signed in to your Ollama account (<code>ollama signin</code>). Hosted models are the ones whose names end in <code>-cloud</code> or <code>:cloud</code>.</p> : null}
+        {info.connections ? <ConnectionChoice info={info} settings={settings} busy={saving} onChoose={(id) => save({ ollama_connection: id }, "Saved. The next edit uses it.")} /> : null}
+        {keyKind ? <KeyField kind={keyKind} state={settings.keys[keyKind]} value={draft[KEY_FIELD[keyKind]]} onChange={(v) => set({ [KEY_FIELD[keyKind]]: v })} onRemove={() => save({ [`${keyKind}_key`]: null }, "Key removed.")} busy={saving} /> : null}
+        {conn?.address ? <FixedAddress address={conn.address} /> : null}
+        {info.ollama && !conn?.address ? <HostField settings={settings} draft={draft} set={set} local={info.ollama === "local"} /> : null}
+        {conn && !conn.address ? <p className="llm-note">Ollama has to be running and signed in to your Ollama account (<code>ollama signin</code>). Hosted models are the ones whose names end in <code>-cloud</code> or <code>:cloud</code>.</p> : null}
+        {conn?.address ? <p className="llm-note">Hosted models are listed from ollama.com. Their names carry no <code>-cloud</code> or <code>:cloud</code> ending here; one pasted with it still works.</p> : null}
         {info.ollama === "local" ? <LocalModels info={info} settings={settings} list={list} draft={draft} set={set} onRefresh={() => setRefresh((n) => n + 1)} /> : null}
         {info.pi ? <PiLogin key={info.id} info={info} /> : null}
         {info.id === "pi" ? <p className="llm-note">Pi uses the models you are logged in to in Pi (<code>pi auth login</code>). Leave an agent on "Pi's own model" to use Pi's default, or pick one.</p> : null}
@@ -124,7 +134,7 @@ export function ModelSettings() {
       <h3 className="llm-sub">Which model does each agent use?</h3>
       <ul className="llm-roles" aria-label="Models per agent">
         {LLM_ROLE_IDS.map((r) => (
-          <RoleRow key={r} role={r} info={info} settings={settings} draft={draft} list={list} onChange={(m) => setModel(r, m)} />
+          <RoleRow key={r} role={r} fallback={defaults[r]} settings={settings} draft={draft} list={list} onChange={(m) => setModel(r, m)} />
         ))}
       </ul>
 
@@ -150,7 +160,7 @@ export function ModelSettings() {
             <input type="checkbox" checked={callToo} onChange={(e) => setCallToo(e.target.checked)} />
             <span>
               Also send one tiny message to the model
-              <small className="muted">Proves the model answers. On Claude and OpenAI it costs a fraction of a cent. On ChatGPT subscription it uses a little of your plan's allowance.</small>
+              <small className="muted">Proves the model answers. On Claude and OpenAI it costs a fraction of a cent. On ChatGPT subscription and Ollama Cloud it uses a little of your plan's allowance. On Ollama Cloud direct it also sends your key to ollama.com, to prove the key works.</small>
             </span>
           </label>
         </div>
@@ -191,12 +201,41 @@ function PiLogin({ info }: { info: LLMProviderInfo }) {
 }
 
 function Readiness({ p, settings }: { p: LLMProviderInfo; settings: LLMSettings }) {
-  if (!p.key) return null;
-  const has = settings.keys[p.key];
+  const kind = p.connections ? connectionOf(p, settings)?.key : p.key;
+  if (!kind) return null;
+  const has = settings.keys[kind];
   return <span className={`llm-tag ${has ? "is-ok" : "is-wait"}`}>{has ? (has === "env" ? "Key set in the environment" : "Key saved") : "Needs a key"}</span>;
 }
 
-function KeyField({ kind, state, value, onChange, onRemove, busy }: { kind: "anthropic" | "openai"; state: "env" | "saved" | null; value: string; onChange: (v: string) => void; onRemove: () => void; busy: boolean }) {
+function ConnectionChoice({ info, settings, busy, onChoose }: { info: LLMProviderInfo; settings: LLMSettings; busy: boolean; onChoose: (id: string) => void }) {
+  const env = settings.ollama_connection.source === "env";
+  return (
+    <fieldset className="llm-connections" disabled={env || busy}>
+      <legend className="field-label">How should Concierto reach Ollama Cloud?</legend>
+      {info.connections!.map((c) => (
+        <label key={c.id} className={`llm-choice${settings.ollama_connection.value === c.id ? " is-on" : ""}`}>
+          <input type="radio" name="llm-connection" value={c.id} checked={settings.ollama_connection.value === c.id} onChange={() => onChoose(c.id)} />
+          <span className="llm-choice-body">
+            <strong>{c.label}</strong>
+          </span>
+        </label>
+      ))}
+      {env ? <p className="llm-note">Set by <code>OLLAMA_CLOUD_VIA</code> in your environment, which wins over this page.</p> : <p className="llm-note">Choosing one saves it at once. Unsaved model changes on this page are dropped.</p>}
+    </fieldset>
+  );
+}
+
+function FixedAddress({ address }: { address: string }) {
+  return (
+    <div className="field">
+      <label className="field-label" htmlFor="llm-address">Ollama address</label>
+      <input id="llm-address" className="input" type="text" readOnly value={address} />
+      <span className="llm-note">Fixed. Your key is only ever sent to this address.</span>
+    </div>
+  );
+}
+
+function KeyField({ kind, state, value, onChange, onRemove, busy }: { kind: KeyKind; state: "env" | "saved" | null; value: string; onChange: (v: string) => void; onRemove: () => void; busy: boolean }) {
   const id = `llm-key-${kind}`;
   return (
     <div className="field">
@@ -211,8 +250,11 @@ function KeyField({ kind, state, value, onChange, onRemove, busy }: { kind: "ant
         ) : null}
       </div>
       <span className="llm-note">
-        {state === "env" ? <>Set by <code>{KEY_ENV[kind]}</code> in your environment. That wins over anything saved here.</> : state === "saved" ? "A key is saved on this computer. For safety it is never shown again." : "It is saved on this computer in a file only you can read, and sent only to the provider."}
+        {state === "env" ? <>Set by <code>{KEY_ENV[kind]}</code> in your environment. That wins over anything saved here.</> : state === "saved" ? "A key is saved on this computer. For safety it is never shown again." : `It is saved on this computer in a file only you can read, and sent only to ${KEY_SENT_TO[kind]}.`}
       </span>
+      {kind === "ollama" ? (
+        <a className="llm-note" href="https://ollama.com/settings/keys" target="_blank" rel="noreferrer noopener">Create a key at ollama.com → Settings → Keys</a>
+      ) : null}
     </div>
   );
 }
@@ -225,7 +267,7 @@ function HostField({ settings, draft, set, local }: { settings: LLMSettings; dra
       <label className="field-label" htmlFor="llm-host">Ollama address</label>
       <input id="llm-host" className="input" type="text" spellCheck={false} disabled={env} value={draft.host} onChange={(e) => set({ host: e.target.value })} />
       <span className="llm-note">
-        {env ? <>Set by <code>OLLAMA_HOST</code> in your environment.</> : local ? "Must be this computer, such as http://127.0.0.1:11434." : "Usually http://127.0.0.1:11434, the Ollama on this computer."}
+        {env ? <>Set by <code>OLLAMA_HOST</code> in your environment.</> : local ? "Must be this computer, such as http://127.0.0.1:11434 (with or without /v1)." : "Usually http://127.0.0.1:11434, the Ollama on this computer. With or without /v1."}
       </span>
       {changed && !local && !env ? (
         <label className="llm-check">
@@ -334,10 +376,9 @@ function LocalModels({ info, settings, list, draft, set, onRefresh }: { info: LL
   );
 }
 
-function RoleRow({ role, info, settings, draft, list, onChange }: { role: LLMRoleId; info: LLMProviderInfo; settings: LLMSettings; draft: Draft; list: LLMModelList | null; onChange: (m: string) => void }) {
+function RoleRow({ role, fallback, settings, draft, list, onChange }: { role: LLMRoleId; fallback: string | null; settings: LLMSettings; draft: Draft; list: LLMModelList | null; onChange: (m: string) => void }) {
   const locked = draft.provider === settings.provider.id && settings.models[role].source === "env";
   const value = draft.models[role];
-  const fallback = info.defaults[role];
   const options = list?.models ?? [];
   const listed = value === "" || options.some((o) => o.id === value);
   const sight = role === "critic" ? sightOf(list, value || fallback) : null;

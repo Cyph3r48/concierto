@@ -1,8 +1,8 @@
 /* Settings: the AI model section. */
 
-.llm-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin: 0 0 12px; padding: 0; border: 0; min-width: 0; }
-.llm-choices .field-label { grid-column: 1 / -1; padding: 0; margin-bottom: 4px; }
-.llm-choices:disabled { opacity: 0.6; }
+.llm-choices, .llm-connections { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin: 0 0 12px; padding: 0; border: 0; min-width: 0; }
+.llm-choices .field-label, .llm-connections .field-label, .llm-connections .llm-note { grid-column: 1 / -1; padding: 0; margin-bottom: 4px; }
+.llm-choices:disabled, .llm-connections:disabled { opacity: 0.6; }
 .llm-choice { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border: 1px solid var(--aiops-border); border-radius: var(--aiops-radius); background: var(--aiops-surface); cursor: pointer; transition: border-color 150ms ease, background-color 150ms ease; }
 .llm-choice:hover { border-color: var(--aiops-border-strong); }
 .llm-choice.is-on { border-color: var(--aiops-accent); background: var(--aiops-accent-tint); }

@@ -2,8 +2,8 @@
 import { useRef, useState } from "react";
 import { Icon } from "../components/Icon.tsx";
 import { api, describeError } from "../lib/api.ts";
-import { MAESTRO_LIVE_ESTIMATE_USD, STYLE_PACKS, type StylePackId } from "../lib/contract.ts";
-import { usd } from "../lib/format.ts";
+import { STYLE_PACKS, type StylePackId } from "../lib/contract.ts";
+import { liveCost, useLiveBilling } from "../lib/maestro.ts";
 import { navigate, maestroHref } from "../lib/router.ts";
 import { jobsStore, upsertJob } from "../lib/store.ts";
 
@@ -17,6 +17,7 @@ export function NewEditForm() {
   const [simulate, setSimulate] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const cost = liveCost(useLiveBilling());
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -29,7 +30,7 @@ export function NewEditForm() {
       const { footage } = await api.importFootage(video);
       const { job } = await api.enqueueJob({
         kind: "edit-run",
-        input: { brief: brief.trim(), pack, footage, simulate, ...(simulate ? {} : { approved_usd: MAESTRO_LIVE_ESTIMATE_USD }) },
+        input: { brief: brief.trim(), pack, footage, simulate, ...(simulate || cost.approved_usd === null ? {} : { approved_usd: cost.approved_usd }) },
       });
       jobsStore.update((jobs) => upsertJob(jobs, job));
       navigate(maestroHref(job.id));
@@ -71,12 +72,12 @@ export function NewEditForm() {
           <input type="checkbox" checked={simulate} onChange={(e) => setSimulate(e.target.checked)} />
           <span>
             Simulate
-            <small className="muted">{simulate ? "Scripted model: free, offline, no key." : `Live model: you approve up to ${usd(MAESTRO_LIVE_ESTIMATE_USD)}.`}</small>
+            <small className="muted">{simulate ? "Scripted model: free, offline, no key." : cost.note}</small>
           </span>
         </label>
         <button type="submit" className="btn-plain" disabled={busy}>
           <Icon name="wand" />
-          {busy ? "Sending" : simulate ? "Start edit" : `Start edit · up to ${usd(MAESTRO_LIVE_ESTIMATE_USD)}`}
+          {busy ? "Sending" : simulate ? "Start edit" : cost.start}
         </button>
       </div>
       {error ? (

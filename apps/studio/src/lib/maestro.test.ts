@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SceneEventWire, SceneFrame } from "./contract.ts";
-import { EMPTY_FEED, fromHistory, withFrame } from "./maestro.ts";
+import { EMPTY_FEED, fromHistory, liveCost, withFrame } from "./maestro.ts";
 import { maestroHref, parseRoute } from "./router.ts";
 
 const ev = (n: number): SceneEventWire => ({ t: `2026-01-01T00:00:0${n}Z`, kind: "note", msg: `m${n}` }) as SceneEventWire;
@@ -40,5 +40,13 @@ describe("following a job's scene events", () => {
   });
   test("a held frame that skips ahead of the history asks for the history again", () => {
     expect(fromHistory({ events: [ev(0)], next: 1 }, [frame(3)])).toBe("gap");
+  });
+});
+
+describe("what a live edit costs", () => {
+  test("Claude and OpenAI ask for a dollar approval; a plan or a local model does not and says so", () => {
+    expect(liveCost("per-call")).toEqual({ note: "Live model: you approve up to $2.00.", start: "Start edit · up to $2.00", approved_usd: 2 });
+    expect(liveCost("plan")).toEqual({ note: "No per-call charge (uses your plan's limits).", start: "Start edit", approved_usd: null });
+    expect(liveCost("free")).toEqual({ note: "Free, runs on this computer.", start: "Start edit", approved_usd: null });
   });
 });

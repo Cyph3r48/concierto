@@ -9,9 +9,9 @@ import { PhoneFrame } from "../../components/PhoneFrame.tsx";
 import { useStudio } from "../../app/studio.tsx";
 import { EditActions, EditBadge, EditBar } from "../../maestro/EditJobStatus.tsx";
 import { api, describeError } from "../../lib/api.ts";
-import { MAESTRO_LIVE_ESTIMATE_USD, type ProjectDetail } from "../../lib/contract.ts";
-import { ago, usd } from "../../lib/format.ts";
-import { briefOf, editRenderUrl, editResult, useProjectEdits } from "../../lib/maestro.ts";
+import type { ProjectDetail } from "../../lib/contract.ts";
+import { ago } from "../../lib/format.ts";
+import { briefOf, editRenderUrl, editResult, liveCost, useLiveBilling, useProjectEdits } from "../../lib/maestro.ts";
 import { linkClick, maestroHref } from "../../lib/router.ts";
 import { isActive, jobsStore, upsertJob } from "../../lib/store.ts";
 import "../../styles/maestro.css";
@@ -25,6 +25,7 @@ export function FromMaestro({ d }: { d: ProjectDetail }) {
   const [brief, setBrief] = useState(DEFAULT_BRIEF);
   const [simulate, setSimulate] = useState(true);
   const [busy, setBusy] = useState(false);
+  const cost = liveCost(useLiveBilling());
 
   const fin = d.project.final;
   const built = Boolean(fin.raw_file);
@@ -36,7 +37,7 @@ export function FromMaestro({ d }: { d: ProjectDetail }) {
   async function send() {
     setBusy(true);
     try {
-      const { job, bundle } = await api.sendToMaestro(key, { brief: brief.trim() || DEFAULT_BRIEF, simulate, ...(simulate ? {} : { approved_usd: MAESTRO_LIVE_ESTIMATE_USD }) });
+      const { job, bundle } = await api.sendToMaestro(key, { brief: brief.trim() || DEFAULT_BRIEF, simulate, ...(simulate || cost.approved_usd === null ? {} : { approved_usd: cost.approved_usd }) });
       jobsStore.update((jobs) => upsertJob(jobs, job));
       notify(`Sent to Maestro as ${bundle}. You can keep working.`, "ok");
     } catch (err) {
@@ -69,7 +70,7 @@ export function FromMaestro({ d }: { d: ProjectDetail }) {
             <input type="checkbox" checked={simulate} onChange={(e) => setSimulate(e.target.checked)} disabled={Boolean(blocked)} />
             <span>
               Simulate
-              <small className="muted">{simulate ? "Scripted model: free, offline, no key." : `Live model: you approve up to ${usd(MAESTRO_LIVE_ESTIMATE_USD)}.`}</small>
+              <small className="muted">{simulate ? "Scripted model: free, offline, no key." : cost.note}</small>
             </span>
           </label>
           <button type="button" className="btn-plain" onClick={send} disabled={busy || Boolean(blocked)} title={blocked ?? "Exports the Montage as a bundle and queues an edit"}>

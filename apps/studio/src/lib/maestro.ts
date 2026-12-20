@@ -7,10 +7,34 @@
  * history is still loading are held and folded in after it. A gap (a missed event) is
  * repaired by reading the history again.
  */
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "./api.ts";
-import { JOB_KIND_EDIT_RUN, type EditRunResult, type Job, type SceneEventWire, type SceneFrame, type SceneHistory } from "./contract.ts";
+import { JOB_KIND_EDIT_RUN, type EditRunResult, type Job, type LLMBilling, MAESTRO_LIVE_ESTIMATE_USD, type SceneEventWire, type SceneFrame, type SceneHistory } from "./contract.ts";
+import { usd } from "./format.ts";
 import { createStore, jobsStore, useStore, type Store } from "./store.ts";
+
+/**
+ * What a live edit costs the user, by how the provider in force is billed. Only a per-call provider (Claude, OpenAI) asks the user
+ * to approve a dollar ceiling; a plan or a local model has no per-call charge. The server makes the same decision when the job is made.
+ */
+export function liveCost(billing: LLMBilling): { note: string; start: string; approved_usd: number | null } {
+  if (billing === "plan") return { note: "No per-call charge (uses your plan's limits).", start: "Start edit", approved_usd: null };
+  if (billing === "free") return { note: "Free, runs on this computer.", start: "Start edit", approved_usd: null };
+  return { note: `Live model: you approve up to ${usd(MAESTRO_LIVE_ESTIMATE_USD)}.`, start: `Start edit · up to ${usd(MAESTRO_LIVE_ESTIMATE_USD)}`, approved_usd: MAESTRO_LIVE_ESTIMATE_USD };
+}
+
+/** How the provider in force is billed, asked once. Until it is known (or if it cannot be asked) it is `per-call`, the strict answer. */
+export function useLiveBilling(): LLMBilling {
+  const [billing, setBilling] = useState<LLMBilling>("per-call");
+  useEffect(() => {
+    let live = true;
+    api.maestroLLM().then((s) => live && setBilling(s.billing), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  return billing;
+}
 
 export interface SceneFeed {
   events: readonly SceneEventWire[];

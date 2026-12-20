@@ -2,7 +2,7 @@
  * The Settings page's logic with no React in it: the draft of what the user is editing, the request that saves it,
  * and what a model can do. Tested in settings.test.ts.
  */
-import type { Job, LLMModelList, LLMModelOption, LLMRoleId, LLMSettings } from "./contract.ts";
+import type { Job, LLMConnectionInfo, LLMModelList, LLMModelOption, LLMProviderInfo, LLMRoleId, LLMSettings } from "./contract.ts";
 import { JOB_KIND_OLLAMA_PULL, LLM_ROLE_IDS } from "./contract.ts";
 
 export const ROLE_INFO: Record<LLMRoleId, { label: string; does: string }> = {
@@ -20,6 +20,7 @@ export interface Draft {
   allowRemote: boolean;
   anthropicKey: string;
   openaiKey: string;
+  ollamaKey: string;
 }
 
 /** The choices saved or defaulted for `provider`, as the page first shows them. Environment-set models show as they are in force. */
@@ -28,7 +29,7 @@ export function draftFor(s: LLMSettings, provider: string, keep?: Draft): Draft 
   const models = Object.fromEntries(
     LLM_ROLE_IDS.map((r) => [r, inForce && s.models[r].source === "env" ? (s.models[r].model ?? "") : (s.saved_models[provider]?.[r] ?? "")]),
   ) as Record<LLMRoleId, string>;
-  return { provider, models, host: keep?.host ?? s.ollama_host.value, allowRemote: keep?.allowRemote ?? false, anthropicKey: keep?.anthropicKey ?? "", openaiKey: keep?.openaiKey ?? "" };
+  return { provider, models, host: keep?.host ?? s.ollama_host.value, allowRemote: keep?.allowRemote ?? false, anthropicKey: keep?.anthropicKey ?? "", openaiKey: keep?.openaiKey ?? "", ollamaKey: keep?.ollamaKey ?? "" };
 }
 
 /** The PUT body that turns the saved settings into the draft; empty when nothing changed. Fields the environment sets are never sent. */
@@ -49,8 +50,17 @@ export function patchFromDraft(s: LLMSettings, d: Draft): Record<string, unknown
   }
   if (s.keys.anthropic !== "env" && d.anthropicKey.trim()) patch.anthropic_key = d.anthropicKey.trim();
   if (s.keys.openai !== "env" && d.openaiKey.trim()) patch.openai_key = d.openaiKey.trim();
+  if (s.keys.ollama !== "env" && d.ollamaKey.trim()) patch.ollama_key = d.ollamaKey.trim();
   return patch;
 }
+
+/** The connection of an Ollama Cloud card that is in force (direct, or the app on this computer); null for a provider with none. */
+export function connectionOf(info: LLMProviderInfo, s: LLMSettings): LLMConnectionInfo | null {
+  return info.connections?.find((c) => c.id === s.ollama_connection.value) ?? null;
+}
+
+/** The default model per agent for the provider as it is reached now: Ollama Cloud's names follow its connection. */
+export const defaultsOf = (info: LLMProviderInfo, s: LLMSettings): LLMProviderInfo["defaults"] => connectionOf(info, s)?.defaults ?? info.defaults;
 
 export type Sight = { sees: true } | { sees: false; why: string } | { sees: null; why: string };
 
