@@ -49,8 +49,8 @@ export async function putLLMSettingsRoute({ req, app }: RouteContext): Promise<R
 
 const PI_LIST_MS = 8000;
 
-/** `pi --list-models` prints a table: provider, model, ..., images (yes/no). */
-async function piModels(): Promise<LLMModelOption[]> {
+/** `pi --list-models` prints a table: provider, model, ..., images (yes/no). With `only`, just that Pi provider's rows, as bare ids. */
+async function piModels(only?: string): Promise<LLMModelOption[]> {
   const out = await Promise.race([
     run("pi", ["--list-models"], { env: piEnv(process.env) }),
     new Promise<never>((_, reject) => setTimeout(() => reject(new Error("pi did not answer")), PI_LIST_MS).unref()),
@@ -61,7 +61,8 @@ async function piModels(): Promise<LLMModelOption[]> {
   for (const line of out.stdout.split("\n")) {
     const cols = line.trim().split(/\s+/);
     if (cols.length < 3 || cols[0] === "provider") continue;
-    models.push({ id: `${cols[0]}/${cols[1]}`, vision: cols.at(-1) === "yes", tools: null, size: null });
+    if (only && cols[0] !== only) continue;
+    models.push({ id: only ? cols[1] : `${cols[0]}/${cols[1]}`, vision: cols.at(-1) === "yes", tools: null, size: null });
   }
   return models;
 }
@@ -85,9 +86,9 @@ export async function llmModelsRoute({ url, app }: RouteContext): Promise<Respon
       return reply({ source: "live", error: `Ollama is not reachable${root ? ` at ${root}` : ""} (${err instanceof Error ? err.message : err}). Start it with "ollama serve".`, other_count: 0, models: [] });
     }
   }
-  if (provider === "pi") {
+  if (provider === "pi" || info.piProvider) {
     try {
-      return reply({ source: "live", error: null, other_count: 0, models: await piModels() });
+      return reply({ source: "live", error: null, other_count: 0, models: await piModels(info.piProvider) });
     } catch (err) {
       return reply({ source: "live", error: `Could not list Pi's models: ${err instanceof Error ? err.message : err}`, other_count: 0, models: [] });
     }
@@ -98,16 +99,18 @@ export async function llmModelsRoute({ url, app }: RouteContext): Promise<Respon
 const TEST_CALL_MS = 120_000;
 const TEST_SCHEMA = { type: "object", required: ["ok"], properties: { ok: { type: "boolean" } } };
 
-/** `POST /api/settings/llm/test` `{call?: true}`: checkLLM on the settings in force, and with `call` one tiny real request. */
+/** `POST /api/settings/llm/test` `{call?: true}` or `{provider}`: checkLLM on the settings in force, and with `call` one tiny real request. `provider` checks another provider's readiness and makes no call. */
 export async function testLLMRoute({ req, app }: RouteContext): Promise<Response> {
   const body = await readJsonBody(req);
-  const extra = Object.keys(body).filter((k) => k !== "call");
+  const extra = Object.keys(body).filter((k) => k !== "call" && k !== "provider");
   if (extra.length) throw new HttpError(400, `Unknown field(s): ${extra.join(", ")}`);
   const call = optBool(body, "call") === true;
+  const other = body.provider;
+  if (other !== undefined && (!PROVIDERS.includes(other as Provider) || call)) throw new HttpError(400, `provider must be one of: ${PROVIDERS.join(", ")}, and cannot be combined with call`);
 
   let config: ReturnType<typeof parseLLMConfig>;
   try {
-    config = parseLLMConfig(app.settings.llmEnv());
+    config = parseLLMConfig(app.settings.llmEnv(), { provider: other as string | undefined });
   } catch (err) {
     return json({ provider: "", ok: false, detail: err instanceof Error ? err.message : String(err) } satisfies LLMTestResult);
   }

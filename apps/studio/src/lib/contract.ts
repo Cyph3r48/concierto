@@ -825,6 +825,8 @@ export interface LLMProviderInfo {
   key: "anthropic" | "openai" | null;
   /** Runs through Ollama: its hosted (`cloud`) models, or the ones on this machine (`local`). */
   ollama: "cloud" | "local" | null;
+  /** Runs through Pi, limited to this one Pi provider (its login is the readiness check and its models the picker's list). Null: not that kind of provider. */
+  pi: string | null;
   /** Null means "no --model flag": Pi uses the model its own login picks. */
   defaults: Record<LLMRoleId, string | null>;
   known: string[];

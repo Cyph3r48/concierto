@@ -12,7 +12,7 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, re
 import { availableParallelism, freemem, totalmem } from "node:os";
 import { dirname, join } from "node:path";
 import type { LLMSettings } from "../../../apps/studio/src/lib/contract.ts";
-import { DEFAULT_OLLAMA_HOST, isLoopbackHost, LLM_ROLES, parseLLMConfig, PROVIDER_TABLE, PROVIDERS, ROLE_MODEL_ENV } from "../../../packages/editor/src/llm-config.ts";
+import { canonicalModel, DEFAULT_OLLAMA_HOST, isLoopbackHost, LLM_ROLES, parseLLMConfig, PROVIDER_TABLE, PROVIDERS, ROLE_MODEL_ENV } from "../../../packages/editor/src/llm-config.ts";
 import type { Provider } from "../../../packages/editor/src/llm-config.ts";
 import type { LLMRole } from "../../../packages/editor/src/types.ts";
 import { PROJECT_ROOT } from "../env.ts";
@@ -71,7 +71,7 @@ export function parseSaved(raw: unknown): SavedLLM {
     const kept: RoleModels = {};
     for (const r of LLM_ROLES) {
       const m = asString(per[r], MODEL_RE);
-      if (m) kept[r] = m;
+      if (m) kept[r] = canonicalModel(p, m);
     }
     if (Object.keys(kept).length) out.models[p] = kept;
   }
@@ -129,7 +129,7 @@ export function parsePatch(body: Record<string, unknown>): LLMPatch {
       for (const [r, m] of Object.entries(per)) {
         if (!LLM_ROLES.includes(r as LLMRole)) throw new SettingsError(`models.${p}: unknown agent "${r}"`);
         if (m !== null && m !== "" && (typeof m !== "string" || !MODEL_RE.test(m.trim()))) throw new SettingsError(`models.${p}.${r} is not a model name`);
-        roles[r as LLMRole] = m === null || m === "" ? null : (m as string).trim();
+        roles[r as LLMRole] = m === null || m === "" ? null : canonicalModel(p as Provider, (m as string).trim());
       }
       patch.models[p as Provider] = roles;
     }
@@ -236,7 +236,8 @@ export function describeLLM(env: NodeJS.ProcessEnv, saved: SavedLLM, extra: { pr
 
   const models = {} as LLMSettings["models"];
   for (const r of LLM_ROLES) {
-    const roleEnv = isSet(env[ROLE_MODEL_ENV[r]]) ? env[ROLE_MODEL_ENV[r]]!.trim() : isSet(env.MAESTRO_MODEL) ? env.MAESTRO_MODEL.trim() : null;
+    const envModel = isSet(env[ROLE_MODEL_ENV[r]]) ? env[ROLE_MODEL_ENV[r]]!.trim() : isSet(env.MAESTRO_MODEL) ? env.MAESTRO_MODEL.trim() : null;
+    const roleEnv = envModel === null ? null : canonicalModel(provider, envModel);
     const savedModel = saved.models[provider]?.[r];
     models[r] = roleEnv ? { model: roleEnv, source: "env" } : savedModel ? { model: savedModel, source: "saved" } : { model: PROVIDER_TABLE[provider].defaults[r] ?? null, source: "default" };
   }
@@ -256,6 +257,7 @@ export function describeLLM(env: NodeJS.ProcessEnv, saved: SavedLLM, extra: { pr
         blurb: t.blurb,
         key: t.keyEnv === "ANTHROPIC_API_KEY" ? "anthropic" : t.keyEnv === "OPENAI_API_KEY" ? "openai" : null,
         ollama: t.ollama ?? null,
+        pi: t.piProvider ?? null,
         defaults: Object.fromEntries(LLM_ROLES.map((r) => [r, t.defaults[r] ?? null])) as LLMSettings["providers"][number]["defaults"],
         known: [...t.known],
         recommend: (t.recommend ?? []).map((x) => ({ ...x })),

@@ -28,6 +28,7 @@
 .llm-check small { display: block; font-weight: 400; font-size: 13px; line-height: 18px; }
 
 .llm-local { display: grid; gap: 14px; }
+.llm-login { display: grid; gap: 10px; justify-items: start; }
 .llm-local h4 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 700; }
 .llm-local-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .llm-installed, .llm-recommend { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }

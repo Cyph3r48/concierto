@@ -117,6 +117,7 @@ export function ModelSettings() {
         {info.ollama ? <HostField settings={settings} draft={draft} set={set} local={info.ollama === "local"} /> : null}
         {info.ollama === "cloud" ? <p className="llm-note">Ollama has to be running and signed in to your Ollama account (<code>ollama signin</code>). Hosted models are the ones whose names end in <code>-cloud</code> or <code>:cloud</code>.</p> : null}
         {info.ollama === "local" ? <LocalModels info={info} settings={settings} list={list} draft={draft} set={set} onRefresh={() => setRefresh((n) => n + 1)} /> : null}
+        {info.pi ? <PiLogin key={info.id} info={info} /> : null}
         {info.id === "pi" ? <p className="llm-note">Pi uses the models you are logged in to in Pi (<code>pi auth login</code>). Leave an agent on "Pi's own model" to use Pi's default, or pick one.</p> : null}
       </div>
 
@@ -149,7 +150,7 @@ export function ModelSettings() {
             <input type="checkbox" checked={callToo} onChange={(e) => setCallToo(e.target.checked)} />
             <span>
               Also send one tiny message to the model
-              <small className="muted">Proves the model answers. On Claude and OpenAI it costs a fraction of a cent.</small>
+              <small className="muted">Proves the model answers. On Claude and OpenAI it costs a fraction of a cent. On ChatGPT subscription it uses a little of your plan's allowance.</small>
             </span>
           </label>
         </div>
@@ -157,6 +158,35 @@ export function ModelSettings() {
         {test ? <TestResult r={test} /> : null}
       </div>
     </section>
+  );
+}
+
+/** A Pi-backed provider limited to one login (ChatGPT): says at once whether Pi is signed in, and how to sign in if not. */
+function PiLogin({ info }: { info: LLMProviderInfo }) {
+  const [status, setStatus] = useState<LLMTestResult | null>(null);
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setStatus(null);
+    api.testLLM(false, info.id).then(
+      (s) => live && setStatus(s),
+      (err) => live && setStatus({ provider: info.id, ok: false, detail: describeError(err) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [info.id, again]);
+  return (
+    <div className="llm-login">
+      <p className="llm-note">This runs on your ChatGPT plan through the Pi coding agent, so there is no key to paste and no per-call charge. Every edit counts against your plan's usage limits.</p>
+      {!status ? <p className="llm-note">Checking your Pi sign-in.</p> : status.ok ? <span className="llm-tag is-ok">Signed in to ChatGPT</span> : <p className="cap-note" role="alert">{status.detail}</p>}
+      {status ? (
+        <button type="button" className="btn-ghost" onClick={() => setAgain((n) => n + 1)}>
+          <Icon name="restart" />
+          Check again
+        </button>
+      ) : null}
+    </div>
   );
 }
 

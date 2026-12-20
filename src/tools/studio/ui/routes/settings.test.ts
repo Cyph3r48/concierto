@@ -1,10 +1,11 @@
 /** The Settings routes, against a fake Ollama (no real model, no network, no real key). */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Job, LLMModelList, LLMSettings, LLMTestResult } from "../../../../../apps/studio/src/lib/contract.ts";
 import { parseLLMConfig } from "../../../../../packages/editor/src/llm-config.ts";
+import { fakePi } from "../../../../../packages/editor/test/fake-llm.ts";
 import { createStudioServer, guardRequest, ROUTES, type StudioServerHandle } from "../../ui.ts";
 import { redact } from "./settings.ts";
 
@@ -77,7 +78,9 @@ describe("reading and changing the settings", () => {
   test("a fresh install shows Claude as the default, every provider and no key", async () => {
     const s = await get<LLMSettings>("/api/settings/llm");
     expect(s.provider).toEqual({ id: "anthropic", source: "default" });
-    expect(s.providers.map((p) => p.id)).toEqual(["anthropic", "openai", "ollama", "ollama-local", "pi"]);
+    expect(s.providers.map((p) => p.id)).toEqual(["anthropic", "openai", "chatgpt", "ollama", "ollama-local", "pi"]);
+    expect(s.providers.find((p) => p.id === "chatgpt")).toMatchObject({ label: "ChatGPT subscription", key: null, pi: "openai-codex", defaults: { storyEditor: "gpt-6.2-sol", cutter: "gpt-6.1-terra", captioner: "gpt-6-luna", critic: "gpt-6.2-sol" } });
+    expect(s.providers.find((p) => p.id === "openai")!.blurb).toContain("For your ChatGPT plan, choose ChatGPT subscription.");
     expect(s.keys).toEqual({ anthropic: null, openai: null });
     expect(s.models.critic).toEqual({ model: "claude-opus-5-5", source: "default" });
   });
@@ -144,6 +147,57 @@ describe("the model lists", () => {
     expect(down.error).toContain("not reachable");
     await useOllama();
     expect((await fetch(`${server.url}/api/settings/llm/models?provider=x`)).status).toBe(400);
+  });
+});
+
+const PI_MODELS = `provider      model          context  max-out  thinking  images
+anthropic     claude-opus-5  200K     64K      yes       yes
+openai-codex  gpt-6-luna     272K     128K     yes       yes
+openai-codex  gpt-6.2-sol    500K     128K     yes       yes
+openai-codex  gpt-text-only  272K     128K     yes       no
+kimi-coding   k3             256K     32K      yes       no
+`;
+
+describe("ChatGPT subscription through Pi", () => {
+  let pi: ReturnType<typeof fakePi>;
+  let path: string | undefined;
+  beforeAll(() => {
+    pi = fakePi();
+    writeFileSync(join(pi.bin, "models.txt"), PI_MODELS);
+    path = process.env.PATH;
+    process.env.PATH = `${pi.bin}:${path}`;
+  });
+  afterAll(() => {
+    process.env.PATH = path;
+  });
+  const test_ = async (body: unknown) => (await send("POST", "/api/settings/llm/test", body)).json() as Promise<LLMTestResult & { error?: string }>;
+
+  test("the picker lists only openai-codex models, as bare ids, with what they can see; Pi's own card still lists every login", async () => {
+    const chatgpt = await get<LLMModelList>("/api/settings/llm/models?provider=chatgpt");
+    expect(chatgpt).toMatchObject({ source: "live", error: null });
+    expect(chatgpt.models.map((m) => [m.id, m.vision])).toEqual([["gpt-6-luna", true], ["gpt-6.2-sol", true], ["gpt-text-only", false]]);
+    const all = await get<LLMModelList>("/api/settings/llm/models?provider=pi");
+    expect(all.models.map((m) => m.id)).toEqual(["anthropic/claude-opus-5", "openai-codex/gpt-6-luna", "openai-codex/gpt-6.2-sol", "openai-codex/gpt-text-only", "kimi-coding/k3"]);
+  });
+
+  test("a model id is saved bare, whether it arrives bare or with the Pi prefix, and the page reads it back bare", async () => {
+    const s = (await (await put({ models: { chatgpt: { critic: "openai-codex/gpt-6-sol", cutter: "gpt-6-luna" } } })).json()) as LLMSettings;
+    expect(s.saved_models.chatgpt).toEqual({ critic: "gpt-6-sol", cutter: "gpt-6-luna" });
+    expect(JSON.parse(readFileSync(join(root, "data", "settings.json"), "utf8")).llm.models.chatgpt).toEqual({ critic: "gpt-6-sol", cutter: "gpt-6-luna" });
+    await put({ models: { chatgpt: { critic: null, cutter: null } } });
+  });
+
+  test("readiness: signed in, then signed out with the instruction, and it can be asked before the choice is saved", async () => {
+    expect(await test_({ provider: "chatgpt" })).toMatchObject({ provider: "chatgpt", ok: true, detail: expect.stringContaining("signed in to ChatGPT") });
+    expect(readFileSync(join(pi.bin, "auth.txt"), "utf8")).toContain("auth check --provider openai-codex --no-refresh");
+    writeFileSync(join(pi.bin, "auth-reply.txt"), "not_ready\n");
+    writeFileSync(join(pi.bin, "auth-reply-refresh.txt"), "not_ready\n");
+    const out = await test_({ provider: "chatgpt" });
+    expect(out.ok).toBe(false);
+    expect(out.detail).toContain('run "pi auth login openai-codex"');
+    expect((await get<LLMSettings>("/api/settings/llm")).provider.id).not.toBe("chatgpt");   // asking changed nothing
+    expect((await send("POST", "/api/settings/llm/test", { provider: "gemini" })).status).toBe(400);
+    expect((await send("POST", "/api/settings/llm/test", { provider: "chatgpt", call: true })).status).toBe(400);
   });
 });
 
