@@ -2,7 +2,7 @@
  * The two Ollama calls Settings makes beyond the chat itself: what is installed (and what each model can do), and a
  * model download. Both go to the Ollama server the user configured (`OLLAMA_HOST`), nowhere else, and refuse redirects.
  */
-import { isCloudModel, ollamaBase } from "../../../packages/editor/src/llm-config.ts";
+import { isCloudModel, OLLAMA_CLOUD_ORIGIN, ollamaBase } from "../../../packages/editor/src/llm-config.ts";
 
 export interface OllamaModel {
   id: string;
@@ -43,6 +43,17 @@ export async function listOllama(root: string, timeoutMs = 3000): Promise<Ollama
     );
   }
   return out;
+}
+
+/**
+ * What ollama.com serves, from its public `/api/tags` (no key, none sent). The agents all call tools, so only models with the
+ * `tools` ability are listed; `hidden` counts the others. Sizes are of the hosted weights, so they are not shown.
+ */
+export async function listOllamaCloud(timeoutMs = 5000): Promise<{ models: OllamaModel[]; hidden: number }> {
+  const tags = (await getJson(`${OLLAMA_CLOUD_ORIGIN}/api/tags`, {}, timeoutMs)) as { models?: { name?: string; capabilities?: unknown }[] };
+  const all = (tags.models ?? []).flatMap((m) => (m.name ? [{ id: m.name, caps: Array.isArray(m.capabilities) ? (m.capabilities as unknown[]) : [] }] : []));
+  const models = all.filter((m) => m.caps.includes("tools")).map((m): OllamaModel => ({ id: m.id, cloud: true, size: null, vision: m.caps.includes("vision"), tools: true }));
+  return { models, hidden: all.length - models.length };
 }
 
 export interface PullProgress {

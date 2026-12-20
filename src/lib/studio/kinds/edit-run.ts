@@ -8,15 +8,18 @@
  * step and the Maestro page. Nothing here imports the editor's agents: the seam is the bundle
  * folder in, the bundle folder and the event file out.
  *
- * `simulate` (the default) uses the editor's scripted model: no key, no network. A live run
- * calls a paid model, so it must carry `approved_usd` at or above the quoted estimate.
+ * `simulate` (the default) uses the editor's scripted model: no key, no network. A live run on a
+ * per-call provider (Claude, OpenAI) is billed per use, so it must carry `approved_usd` at or above the
+ * quoted estimate. A live run on a plan provider (ChatGPT subscription, Ollama Cloud, Pi) or a free one
+ * (the local model) has no per-call charge and needs no dollar approval. The provider is the one in
+ * force when the job is made (the environment, else the saved Settings).
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { JOB_KIND_EDIT_RUN, MAESTRO_LIVE_ESTIMATE_USD, STYLE_PACKS, type EditRunResult, type EditTicket, type SceneEventWire, type StylePackId } from "../../../../apps/studio/src/lib/contract.ts";
 import { type Track, validateBundle, writeBundle } from "../../../../packages/bundle/src/index.ts";
-import { LLM_ENV_KEYS } from "../../../../packages/editor/src/llm-config.ts";
+import { billingFor, LLM_ENV_KEYS } from "../../../../packages/editor/src/llm-config.ts";
 import { SCENE_KINDS } from "../../../../packages/editor/src/types.ts";
 import { PROJECT_ROOT } from "../../env.ts";
 import { assertInsideDir, probeMedia } from "../../studio-media.ts";
@@ -32,7 +35,7 @@ import { onlyFields } from "./generation.ts";
 /**
  * THE place provider settings reach the editor child: exactly the editor's own `LLM_ENV_KEYS`
  * (MAESTRO_LLM, MAESTRO_MODEL, MAESTRO_MODEL_<AGENT>, MAESTRO_LLM_TIMEOUT_MS, ANTHROPIC_API_KEY,
- * OPENAI_API_KEY, OLLAMA_HOST), copied from the Studio's environment with the saved Settings filled in
+ * OPENAI_API_KEY, OLLAMA_HOST, OLLAMA_API_KEY, OLLAMA_CLOUD_VIA), copied from the Studio's environment with the saved Settings filled in
  * (`EditServices.env`, read each time a run starts, so a change needs no restart). A live run (`simulate: false`) gets them; a
  * simulated run gets none, so it needs no provider and no key.
  */
@@ -267,6 +270,7 @@ const latestResult = (dir: string): { dir: string; revision: number } | null => 
 
 export function createEditRunKind(services: EditServices): JobKind<EditRunInput> {
   const editor = services.editor ?? spawnEditor(services.env);
+  const billing = () => billingFor(services.env?.() ?? process.env);
 
   /** Which bundle folder the job edits, built first when it comes from footage. */
   async function resolveBundle(ctx: JobContext<EditRunInput>, jobDir: string): Promise<string> {
@@ -307,7 +311,7 @@ export function createEditRunKind(services: EditServices): JobKind<EditRunInput>
       const simulate = input.simulate !== false;
       const approved = input.approved_usd;
       if (approved !== undefined && approved !== null && (typeof approved !== "number" || !Number.isFinite(approved) || approved < 0)) throw new Error("approved_usd must be a non-negative number");
-      if (!simulate && !(typeof approved === "number" && approved >= MAESTRO_LIVE_ESTIMATE_USD)) {
+      if (!simulate && billing() === "per-call" && !(typeof approved === "number" && approved >= MAESTRO_LIVE_ESTIMATE_USD)) {
         throw new Error(`A live edit calls a paid model and is estimated at up to $${MAESTRO_LIVE_ESTIMATE_USD.toFixed(2)}. Send approved_usd of at least that to approve it, or run it with simulate.`);
       }
       const bundle = input.bundle ?? null;
@@ -319,9 +323,10 @@ export function createEditRunKind(services: EditServices): JobKind<EditRunInput>
     },
 
     quote(input) {
-      return input.simulate
-        ? { estimate_usd: 0, breakdown: [{ label: "Scripted model (simulate): no provider call", usd: 0 }] }
-        : { estimate_usd: MAESTRO_LIVE_ESTIMATE_USD, breakdown: [{ label: "Up to 4 review passes x 5 agents, rough ceiling", usd: MAESTRO_LIVE_ESTIMATE_USD }] };
+      if (input.simulate) return { estimate_usd: 0, breakdown: [{ label: "Scripted model (simulate): no provider call", usd: 0 }] };
+      const how = billing();
+      if (how === "per-call") return { estimate_usd: MAESTRO_LIVE_ESTIMATE_USD, breakdown: [{ label: "Up to 4 review passes x 5 agents, rough ceiling", usd: MAESTRO_LIVE_ESTIMATE_USD }] };
+      return { estimate_usd: 0, breakdown: [{ label: how === "free" ? "Free, runs on this computer" : "No per-call charge (uses your plan's limits)", usd: 0 }] };
     },
 
     async run(ctx) {

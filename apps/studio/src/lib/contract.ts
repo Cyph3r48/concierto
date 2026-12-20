@@ -806,6 +806,8 @@ export interface MaestroLLMStatus {
   ok: boolean;
   detail: string;
   missing?: string[];
+  /** How a live edit on this provider is charged; decides whether the user approves a dollar ceiling. */
+  billing: LLMBilling;
 }
 
 // ---------------------------------------------------------------------------
@@ -817,12 +819,30 @@ export type LLMRoleId = (typeof LLM_ROLE_IDS)[number];
 /** Where a setting's value comes from: an environment variable beats the saved file, which beats the built-in default. */
 export type LLMSource = "env" | "saved" | "default";
 
+/** `per-call`: billed per use, so a live edit needs an approved ceiling. `plan`: counts against a subscription's limits. `free`: runs on this computer. */
+export type LLMBilling = "per-call" | "plan" | "free";
+export type LLMConnectionId = "direct" | "local-app";
+
+/** One way to reach a provider (Ollama Cloud): direct to its server with a key, or through the app on this computer. */
+export interface LLMConnectionInfo {
+  id: LLMConnectionId;
+  label: string;
+  /** The fixed address the key goes to, shown read-only; null when the user's own address is used. */
+  address: string | null;
+  /** Which key field this connection uses. */
+  key: "ollama" | null;
+  defaults: Record<LLMRoleId, string | null>;
+}
+
 export interface LLMProviderInfo {
   id: string;
   label: string;
   blurb: string;
-  /** Which key field the provider uses. */
+  billing: LLMBilling;
+  /** Which key field the provider uses. Ollama Cloud's key belongs to its direct connection (`connections`). */
   key: "anthropic" | "openai" | null;
+  /** Ollama Cloud: the ways to reach it, the first being the default. Null for every other provider. */
+  connections: LLMConnectionInfo[] | null;
   /** Runs through Ollama: its hosted (`cloud`) models, or the ones on this machine (`local`). */
   ollama: "cloud" | "local" | null;
   /** Runs through Pi, limited to this one Pi provider (its login is the readiness check and its models the picker's list). Null: not that kind of provider. */
@@ -842,7 +862,9 @@ export interface LLMSettings {
   /** What is saved for each provider, so the page can show it when you switch. */
   saved_models: Record<string, Partial<Record<LLMRoleId, string>>>;
   ollama_host: { value: string; source: LLMSource; loopback: boolean };
-  keys: { anthropic: "env" | "saved" | null; openai: "env" | "saved" | null };
+  /** How Ollama Cloud is reached. `default` is direct unless OLLAMA_HOST names an Ollama on this computer. */
+  ollama_connection: { value: LLMConnectionId; source: LLMSource };
+  keys: { anthropic: "env" | "saved" | null; openai: "env" | "saved" | null; ollama: "env" | "saved" | null };
   /** Why the settings in force cannot run, in words; null when they can. */
   config_error: string | null;
   /** Where the settings are saved, relative to the project; null in memory. */

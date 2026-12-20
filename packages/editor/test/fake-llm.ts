@@ -74,7 +74,7 @@ export async function withPath<T>(dir: string, fn: () => Promise<T>): Promise<T>
 
 // ollama.com is a fixed address, so a test cannot point the config at a fake. This sends every request for https://ollama.com to the
 // fake server instead (path and headers kept) and records the URL the code really asked for. Call the returned function to restore fetch.
-export function routeOllamaCloudTo(f: Fake): { asked: string[]; restore(): void } {
+export function routeOllamaCloudTo(f: { url: string }): { asked: string[]; restore(): void } {
   const real = globalThis.fetch;
   const asked: string[] = [];
   globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {

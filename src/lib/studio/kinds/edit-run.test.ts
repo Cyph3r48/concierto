@@ -49,6 +49,41 @@ describe("edit-run input", () => {
   });
 });
 
+describe("a live edit is approved in dollars only where it is billed per call", () => {
+  const live = { brief: "x", bundle: BUNDLE, simulate: false };
+  const on = (llm: Record<string, string>) => createEditRunKind({ bus: undefined as never, projectsDir: root, editsDir: root, env: () => llm });
+
+  test("Claude and OpenAI (and an unknown name) still need the approval, and quote the ceiling", () => {
+    for (const MAESTRO_LLM of ["anthropic", "openai", "Nonsense"]) {
+      const k = on({ MAESTRO_LLM });
+      expect(() => k.parse(live)).toThrow(/paid model/);
+      expect(k.quote!(k.parse({ ...live, approved_usd: MAESTRO_LIVE_ESTIMATE_USD }), { project_key: null })).toMatchObject({ estimate_usd: MAESTRO_LIVE_ESTIMATE_USD });
+    }
+    expect(() => on({}).parse(live)).toThrow(/paid model/);
+  });
+
+  test("ChatGPT subscription, Ollama Cloud, Pi and the local model need no approval and quote nothing", () => {
+    for (const [MAESTRO_LLM, label] of [["chatgpt", /plan's limits/], ["ollama", /plan's limits/], ["pi", /plan's limits/], ["ollama-local", /Free, runs on this computer/]] as const) {
+      const k = on({ MAESTRO_LLM });
+      const input = k.parse(live);
+      expect(input.simulate).toBe(false);
+      expect(input.approved_usd).toBeNull();
+      const q = k.quote!(input, { project_key: null }) as { estimate_usd: number; breakdown: { label: string }[] };
+      expect(q.estimate_usd).toBe(0);
+      expect(q.breakdown[0]!.label).toMatch(label);
+      expect(k.parse({ ...live, approved_usd: 5 }).approved_usd).toBe(5);
+    }
+  });
+
+  test("the provider is read when the job is made, so the saved Settings change the answer with no restart", () => {
+    let llm: Record<string, string> = { MAESTRO_LLM: "anthropic" };
+    const k = createEditRunKind({ bus: undefined as never, projectsDir: root, editsDir: root, env: () => llm });
+    expect(() => k.parse(live)).toThrow(/paid model/);
+    llm = { MAESTRO_LLM: "ollama" };
+    expect(k.parse(live).simulate).toBe(false);
+  });
+});
+
 describe("the editor child's environment", () => {
   const parent = { PATH: "/bin", HOME: "/h", LANG: "C", ANTHROPIC_API_KEY: "sk-a", OPENAI_API_KEY: "sk-o", MAESTRO_LLM: "x", APIFY_TOKEN: "t", HTTPS_PROXY: "http://p" };
 

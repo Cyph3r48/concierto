@@ -1,5 +1,5 @@
 /**
- * Settings routes: the AI model (provider, a model per agent, the Ollama host, two API keys).
+ * Settings routes: the AI model (provider, a model per agent, how Ollama Cloud is reached, the Ollama host, three API keys).
  *
  * Every state-changing route here passes the server's Origin and Host guard first (`guardRequest`), so a web page in
  * the browser cannot reach them. No response carries a key: the page learns only whether one is set. A model download
@@ -8,12 +8,12 @@
 import { relative } from "node:path";
 import type { LLMModelList, LLMModelOption, LLMSettings, LLMTestResult } from "../../../../../apps/studio/src/lib/contract.ts";
 import { checkLLM, liveLLM } from "../../../../../packages/editor/src/llm.ts";
-import { DEFAULT_OLLAMA_HOST, modelFor, parseLLMConfig, PROVIDER_TABLE, PROVIDERS } from "../../../../../packages/editor/src/llm-config.ts";
+import { DEFAULT_OLLAMA_HOST, modelFor, ollamaConnection, parseLLMConfig, PROVIDER_TABLE, PROVIDERS } from "../../../../../packages/editor/src/llm-config.ts";
 import type { Provider } from "../../../../../packages/editor/src/llm-config.ts";
 import { piEnv } from "../../../../../packages/editor/src/llm-pi.ts";
 import { run } from "../../../../../packages/editor/src/proc.ts";
 import { PROJECT_ROOT } from "../../../../lib/env.ts";
-import { listOllama, ollamaRoot } from "../../../../lib/studio/ollama.ts";
+import { listOllama, listOllamaCloud, ollamaRoot } from "../../../../lib/studio/ollama.ts";
 import { describeLLM, parsePatch, SettingsError } from "../../../../lib/studio/settings.ts";
 import { HttpError, json, optBool, readJsonBody, type RouteContext } from "../http.ts";
 
@@ -36,7 +36,7 @@ export function getLLMSettingsRoute({ app }: RouteContext): Response {
   return json(view(app));
 }
 
-/** `PUT /api/settings/llm`: change any of provider, models, ollama_host, the two keys. Answers with the settings now in force. */
+/** `PUT /api/settings/llm`: change any of provider, models, ollama_connection, ollama_host, the three keys. Answers with the settings now in force. */
 export async function putLLMSettingsRoute({ req, app }: RouteContext): Promise<Response> {
   const body = await readJsonBody(req);
   try {
@@ -67,7 +67,7 @@ async function piModels(only?: string): Promise<LLMModelOption[]> {
   return models;
 }
 
-/** `GET /api/settings/llm/models?provider=`: what the picker offers. Live for Ollama (split cloud and local) and Pi; a fixed list otherwise. */
+/** `GET /api/settings/llm/models?provider=`: what the picker offers. Live for Ollama (ollama.com direct, or the app's cloud and local models) and Pi; a fixed list otherwise. */
 export async function llmModelsRoute({ url, app }: RouteContext): Promise<Response> {
   const id = url.searchParams.get("provider") ?? "";
   if (!PROVIDERS.includes(id as Provider)) throw new HttpError(400, `provider must be one of: ${PROVIDERS.join(", ")}`);
@@ -75,6 +75,15 @@ export async function llmModelsRoute({ url, app }: RouteContext): Promise<Respon
   const info = PROVIDER_TABLE[provider];
   const reply = (r: Omit<LLMModelList, "provider">) => json({ provider, ...r } satisfies LLMModelList);
 
+  if (provider === "ollama" && ollamaConnection(app.settings.llmEnv()) === "direct") {
+    // ollama.com's own list: public, so no key is sent to read it. Only models that call tools can run the agents.
+    try {
+      const { models, hidden } = await listOllamaCloud();
+      return reply({ source: "live", error: null, other_count: hidden, models: models.map((m) => ({ id: m.id, vision: m.vision, tools: m.tools, size: m.size })) });
+    } catch (err) {
+      return reply({ source: "live", error: `ollama.com is not reachable (${err instanceof Error ? err.message : err}).`, other_count: 0, models: [] });
+    }
+  }
   if (info.ollama) {
     let root = "";
     try {

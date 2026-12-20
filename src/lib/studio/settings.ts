@@ -1,5 +1,5 @@
 /**
- * The saved AI-model settings: which provider, which model per agent, the Ollama host and the two API keys.
+ * The saved AI-model settings: which provider, which model per agent, how Ollama Cloud is reached, the Ollama host and the three API keys.
  *
  * One file, `data/settings.json` (override with STUDIO_SETTINGS), mode 0600, written atomically. `data/` is not in git.
  * The environment always wins: a variable that is set (in the shell or in `.env`) beats the saved value for that field,
@@ -12,8 +12,8 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, re
 import { availableParallelism, freemem, totalmem } from "node:os";
 import { dirname, join } from "node:path";
 import type { LLMSettings } from "../../../apps/studio/src/lib/contract.ts";
-import { canonicalModel, DEFAULT_OLLAMA_HOST, isLoopbackHost, LLM_ROLES, parseLLMConfig, PROVIDER_TABLE, PROVIDERS, ROLE_MODEL_ENV } from "../../../packages/editor/src/llm-config.ts";
-import type { Provider } from "../../../packages/editor/src/llm-config.ts";
+import { canonicalModel, DEFAULT_OLLAMA_HOST, defaultsFor, isLoopbackHost, LLM_ROLES, OLLAMA_CONNECTIONS, ollamaConnection, parseLLMConfig, PROVIDER_TABLE, PROVIDERS, ROLE_MODEL_ENV, stripV1 } from "../../../packages/editor/src/llm-config.ts";
+import type { OllamaConnection, Provider } from "../../../packages/editor/src/llm-config.ts";
 import type { LLMRole } from "../../../packages/editor/src/types.ts";
 import { PROJECT_ROOT } from "../env.ts";
 
@@ -24,8 +24,11 @@ export interface SavedLLM {
   /** Each provider keeps its own choices, so switching away and back loses nothing. */
   models: Partial<Record<Provider, RoleModels>>;
   ollamaHost?: string;
+  /** How Ollama Cloud is reached. Unset: direct, unless a host is saved or set (an Ollama app on that host). */
+  ollamaVia?: OllamaConnection;
   anthropicKey?: string;
   openaiKey?: string;
+  ollamaKey?: string;
 }
 
 /** What a PUT may change. `null` clears a field. */
@@ -35,8 +38,10 @@ export interface LLMPatch {
   ollamaHost?: string | null;
   /** The user confirmed that `ollamaHost` is not on this computer. */
   allowRemoteHost?: boolean;
+  ollamaVia?: OllamaConnection | null;
   anthropicKey?: string | null;
   openaiKey?: string | null;
+  ollamaKey?: string | null;
 }
 
 /** A refusal with words the operator can act on. The route answers it with `status`. */
@@ -82,14 +87,17 @@ export function parseSaved(raw: unknown): SavedLLM {
       // a hand-edited host that is not a URL is ignored
     }
   }
+  if (OLLAMA_CONNECTIONS.includes(llm.ollamaVia as OllamaConnection)) out.ollamaVia = llm.ollamaVia as OllamaConnection;
   const a = asString(llm.anthropicKey, KEY_RE);
   const o = asString(llm.openaiKey, KEY_RE);
+  const k = asString(llm.ollamaKey, KEY_RE);
   if (a) out.anthropicKey = a;
   if (o) out.openaiKey = o;
+  if (k) out.ollamaKey = k;
   return out;
 }
 
-/** `host:port` or a URL, as http(s) with no credentials, query or fragment. Returns the origin plus any path prefix. */
+/** `host:port` or a URL, as http(s) with no credentials, query or fragment. Returns the origin plus any path prefix, with no trailing `/` or `/v1` (the editor adds `/v1`). */
 export function normalizeOllamaHost(value: string): string {
   const text = value.trim();
   let url: URL;
@@ -100,7 +108,7 @@ export function normalizeOllamaHost(value: string): string {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new SettingsError("The Ollama address must start with http:// or https://.");
   if (url.username || url.password || url.search || url.hash) throw new SettingsError("The Ollama address cannot carry a password, a query or a fragment.");
-  return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+  return `${url.origin}${stripV1(url.pathname)}`;
 }
 
 function parseKey(v: unknown, label: string): string | null {
@@ -110,7 +118,7 @@ function parseKey(v: unknown, label: string): string | null {
 }
 
 export function parsePatch(body: Record<string, unknown>): LLMPatch {
-  const allowed = ["provider", "models", "ollama_host", "allow_remote_host", "anthropic_key", "openai_key"];
+  const allowed = ["provider", "models", "ollama_host", "ollama_connection", "allow_remote_host", "anthropic_key", "openai_key", "ollama_key"];
   const extra = Object.keys(body).filter((k) => !allowed.includes(k));
   if (extra.length) throw new SettingsError(`Unknown field(s): ${extra.join(", ")}`);
   const patch: LLMPatch = {};
@@ -138,12 +146,17 @@ export function parsePatch(body: Record<string, unknown>): LLMPatch {
     if (body.ollama_host !== null && typeof body.ollama_host !== "string") throw new SettingsError("ollama_host must be text or null");
     patch.ollamaHost = body.ollama_host === null || body.ollama_host.trim() === "" ? null : normalizeOllamaHost(body.ollama_host);
   }
+  if (body.ollama_connection !== undefined) {
+    if (body.ollama_connection !== null && !OLLAMA_CONNECTIONS.includes(body.ollama_connection as OllamaConnection)) throw new SettingsError(`ollama_connection must be one of: ${OLLAMA_CONNECTIONS.join(", ")}`);
+    patch.ollamaVia = body.ollama_connection as OllamaConnection | null;
+  }
   if (body.allow_remote_host !== undefined) {
     if (typeof body.allow_remote_host !== "boolean") throw new SettingsError("allow_remote_host must be true or false");
     patch.allowRemoteHost = body.allow_remote_host;
   }
   if (body.anthropic_key !== undefined) patch.anthropicKey = parseKey(body.anthropic_key, "The Anthropic key");
   if (body.openai_key !== undefined) patch.openaiKey = parseKey(body.openai_key, "The OpenAI key");
+  if (body.ollama_key !== undefined) patch.ollamaKey = parseKey(body.ollama_key, "The Ollama key");
   if (Object.keys(patch).length === 0) throw new SettingsError(`Expected one of: ${allowed.join(", ")}`);
   return patch;
 }
@@ -174,7 +187,11 @@ export function applyPatch(saved: SavedLLM, patch: LLMPatch): SavedLLM {
       next.ollamaHost = patch.ollamaHost;
     }
   }
-  for (const [field, value] of [["anthropicKey", patch.anthropicKey], ["openaiKey", patch.openaiKey]] as const) {
+  if (patch.ollamaVia !== undefined) {
+    if (patch.ollamaVia === null) delete next.ollamaVia;
+    else next.ollamaVia = patch.ollamaVia;
+  }
+  for (const [field, value] of [["anthropicKey", patch.anthropicKey], ["openaiKey", patch.openaiKey], ["ollamaKey", patch.ollamaKey]] as const) {
     if (value === undefined) continue;
     if (value === null) delete next[field];
     else next[field] = value;
@@ -210,8 +227,10 @@ export function mergeLLMEnv(env: NodeJS.ProcessEnv, saved: SavedLLM): NodeJS.Pro
   const provider = effectiveProvider(env, saved);
   if (provider && !isSet(env.MAESTRO_MODEL)) for (const r of LLM_ROLES) fill(ROLE_MODEL_ENV[r], saved.models[provider]?.[r]);
   fill("OLLAMA_HOST", saved.ollamaHost);
+  fill("OLLAMA_CLOUD_VIA", saved.ollamaVia);
   fill("ANTHROPIC_API_KEY", saved.anthropicKey);
   fill("OPENAI_API_KEY", saved.openaiKey);
+  fill("OLLAMA_API_KEY", saved.ollamaKey);
   return out;
 }
 
@@ -234,12 +253,20 @@ export function describeLLM(env: NodeJS.ProcessEnv, saved: SavedLLM, extra: { pr
     configError = err instanceof Error ? err.message : String(err);
   }
 
+  // Ollama Cloud's model names follow the connection, so a saved or pasted id is shown the way the connection in force spells it.
+  let connection: OllamaConnection = "direct";
+  try {
+    connection = ollamaConnection(merged);
+  } catch {
+    // an unusable OLLAMA_CLOUD_VIA is already reported as config_error
+  }
+  const spell = (p: Provider, id: string) => canonicalModel(p, id, p === "ollama" ? connection : undefined);
   const models = {} as LLMSettings["models"];
   for (const r of LLM_ROLES) {
     const envModel = isSet(env[ROLE_MODEL_ENV[r]]) ? env[ROLE_MODEL_ENV[r]]!.trim() : isSet(env.MAESTRO_MODEL) ? env.MAESTRO_MODEL.trim() : null;
-    const roleEnv = envModel === null ? null : canonicalModel(provider, envModel);
+    const roleEnv = envModel === null ? null : spell(provider, envModel);
     const savedModel = saved.models[provider]?.[r];
-    models[r] = roleEnv ? { model: roleEnv, source: "env" } : savedModel ? { model: savedModel, source: "saved" } : { model: PROVIDER_TABLE[provider].defaults[r] ?? null, source: "default" };
+    models[r] = roleEnv ? { model: roleEnv, source: "env" } : savedModel ? { model: spell(provider, savedModel), source: "saved" } : { model: defaultsFor(provider, provider === "ollama" ? connection : undefined)[r] ?? null, source: "default" };
   }
   const host = merged.OLLAMA_HOST?.trim() || DEFAULT_OLLAMA_HOST;
   let loopback = true;
@@ -255,6 +282,10 @@ export function describeLLM(env: NodeJS.ProcessEnv, saved: SavedLLM, extra: { pr
         id,
         label: t.label,
         blurb: t.blurb,
+        billing: t.billing,
+        connections: t.routes
+          ? OLLAMA_CONNECTIONS.map((c) => ({ id: c, label: t.routes![c].label, address: t.routes![c].address, key: t.routes![c].keyEnv ? ("ollama" as const) : null, defaults: Object.fromEntries(LLM_ROLES.map((r) => [r, t.routes![c].defaults[r]])) as LLMSettings["providers"][number]["defaults"] }))
+          : null,
         key: t.keyEnv === "ANTHROPIC_API_KEY" ? "anthropic" : t.keyEnv === "OPENAI_API_KEY" ? "openai" : null,
         ollama: t.ollama ?? null,
         pi: t.piProvider ?? null,
@@ -265,11 +296,13 @@ export function describeLLM(env: NodeJS.ProcessEnv, saved: SavedLLM, extra: { pr
     }),
     provider: { id: provider, source: src("MAESTRO_LLM", saved.provider) },
     models,
-    saved_models: Object.fromEntries(PROVIDERS.flatMap((p) => (saved.models[p] ? [[p, { ...saved.models[p] }]] : []))),
+    saved_models: Object.fromEntries(PROVIDERS.flatMap((p) => (saved.models[p] ? [[p, Object.fromEntries(Object.entries(saved.models[p]!).map(([r, m]) => [r, spell(p, m)]))]] : []))),
     ollama_host: { value: host, source: src("OLLAMA_HOST", saved.ollamaHost), loopback },
+    ollama_connection: { value: connection, source: src("OLLAMA_CLOUD_VIA", saved.ollamaVia) },
     keys: {
       anthropic: isSet(env.ANTHROPIC_API_KEY) ? "env" : saved.anthropicKey ? "saved" : null,
       openai: isSet(env.OPENAI_API_KEY) ? "env" : saved.openaiKey ? "saved" : null,
+      ollama: isSet(env.OLLAMA_API_KEY) ? "env" : saved.ollamaKey ? "saved" : null,
     },
     config_error: configError ?? extra.problem ?? null,
     file: extra.file ?? null,

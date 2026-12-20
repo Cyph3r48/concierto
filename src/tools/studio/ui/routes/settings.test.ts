@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Job, LLMModelList, LLMSettings, LLMTestResult } from "../../../../../apps/studio/src/lib/contract.ts";
 import { parseLLMConfig } from "../../../../../packages/editor/src/llm-config.ts";
-import { fakePi } from "../../../../../packages/editor/test/fake-llm.ts";
+import { fakePi, routeOllamaCloudTo } from "../../../../../packages/editor/test/fake-llm.ts";
 import { createStudioServer, guardRequest, ROUTES, type StudioServerHandle } from "../../ui.ts";
 import { redact } from "./settings.ts";
 
@@ -81,7 +81,7 @@ describe("reading and changing the settings", () => {
     expect(s.providers.map((p) => p.id)).toEqual(["anthropic", "openai", "chatgpt", "ollama", "ollama-local", "pi"]);
     expect(s.providers.find((p) => p.id === "chatgpt")).toMatchObject({ label: "ChatGPT subscription", key: null, pi: "openai-codex", defaults: { storyEditor: "gpt-6.2-sol", cutter: "gpt-6.1-terra", captioner: "gpt-6-luna", critic: "gpt-6.2-sol" } });
     expect(s.providers.find((p) => p.id === "openai")!.blurb).toContain("For your ChatGPT plan, choose ChatGPT subscription.");
-    expect(s.keys).toEqual({ anthropic: null, openai: null });
+    expect(s.keys).toEqual({ anthropic: null, openai: null, ollama: null });
     expect(s.models.critic).toEqual({ model: "claude-opus-5-5", source: "default" });
   });
 
@@ -198,6 +198,117 @@ describe("ChatGPT subscription through Pi", () => {
     expect((await get<LLMSettings>("/api/settings/llm")).provider.id).not.toBe("chatgpt");   // asking changed nothing
     expect((await send("POST", "/api/settings/llm/test", { provider: "gemini" })).status).toBe(400);
     expect((await send("POST", "/api/settings/llm/test", { provider: "chatgpt", call: true })).status).toBe(400);
+  });
+});
+
+describe("Ollama Cloud direct to ollama.com", () => {
+  // A stand-in for ollama.com: every request for that origin is sent here (the real address is never called), and what the key did is recorded.
+  const OKEY = "ollama-route-key-0123456789";
+  const CLOUD_TAGS = [
+    { name: "gpt-oss:120b", capabilities: ["completion", "tools", "thinking"] },
+    { name: "gpt-oss:20b", capabilities: ["completion", "tools", "thinking"] },
+    { name: "kimi-k3.1-pro", capabilities: ["vision", "thinking", "completion", "tools"] },
+    { name: "clef:27b", capabilities: ["decision", "vision"] },
+  ];
+  const auth: { path: string; authorization: string | null }[] = [];
+  let cloud: ReturnType<typeof Bun.serve>;
+  let net: ReturnType<typeof routeOllamaCloudTo>;
+  beforeAll(() => {
+    cloud = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req) {
+        const path = new URL(req.url).pathname;
+        auth.push({ path, authorization: req.headers.get("authorization") });
+        if (path === "/api/tags") return Response.json({ models: CLOUD_TAGS });
+        if (path === "/v1/chat/completions") return req.headers.get("authorization") === `Bearer ${OKEY}` ? Response.json({ choices: [{ message: { content: null, tool_calls: [{ function: { name: "submit", arguments: '{"ok":true}' } }] } }] }) : new Response("Unauthorized", { status: 401 });
+        return new Response("nope", { status: 404 });
+      },
+    });
+    net = routeOllamaCloudTo({ url: `http://127.0.0.1:${cloud.port}` });
+  });
+  afterAll(() => {
+    net.restore();
+    cloud.stop(true);
+  });
+
+  test("choosing direct with a key: the key is write-only, the address is fixed, and ids read back bare", async () => {
+    const res = await put({ provider: "ollama", ollama_connection: "direct", ollama_key: OKEY, models: { ollama: { critic: "kimi-k3.1-pro:cloud" } } });
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain(OKEY);
+    const s = JSON.parse(text) as LLMSettings;
+    expect(s.ollama_connection).toEqual({ value: "direct", source: "saved" });
+    expect(s.keys.ollama).toBe("saved");
+    expect(s.models.critic).toEqual({ model: "kimi-k3.1-pro", source: "saved" });
+    expect(s.models.storyEditor).toEqual({ model: "gpt-oss:120b", source: "default" });
+    expect(s.providers.find((p) => p.id === "ollama")!.connections![0]!.address).toBe("https://ollama.com/v1");
+    expect(JSON.stringify(await get("/api/maestro/llm"))).not.toContain(OKEY);
+    expect(readFileSync(join(root, "data", "settings.json"), "utf8")).toContain(OKEY);
+  });
+
+  test("the picker lists ollama.com's models that call tools, marks vision, and sends no key to read the list", async () => {
+    auth.length = 0;
+    const l = await get<LLMModelList>("/api/settings/llm/models?provider=ollama");
+    expect(l.models.map((m) => [m.id, m.vision])).toEqual([["gpt-oss:120b", false], ["gpt-oss:20b", false], ["kimi-k3.1-pro", true]]);
+    expect(l.other_count).toBe(1);
+    expect(auth).toEqual([{ path: "/api/tags", authorization: null }]);
+    expect(net.asked).toContain("https://ollama.com/api/tags");
+  });
+
+  test("the readiness check says the key is set without sending it, and one tiny call sends it to ollama.com only", async () => {
+    auth.length = 0;
+    const ready = (await (await send("POST", "/api/settings/llm/test", {})).json()) as LLMTestResult;
+    expect(ready).toMatchObject({ provider: "ollama", ok: true });
+    expect(JSON.stringify(ready)).not.toContain(OKEY);
+    expect(auth.every((a) => a.authorization === null)).toBe(true);
+    const called = (await (await send("POST", "/api/settings/llm/test", { call: true })).json()) as LLMTestResult;
+    expect(called.call).toMatchObject({ ok: true, model: "gpt-oss:20b" });
+    expect(auth.at(-1)).toEqual({ path: "/v1/chat/completions", authorization: `Bearer ${OKEY}` });
+    expect(net.asked.filter((u) => !u.startsWith(server.url) && !u.startsWith("https://ollama.com/"))).toEqual([]);
+  });
+
+  test("a wrong key is reported without ever quoting it", async () => {
+    await put({ ollama_key: "ollama-wrong-key-0123456789" });
+    const called = (await (await send("POST", "/api/settings/llm/test", { call: true })).json()) as LLMTestResult;
+    expect(called.call).toMatchObject({ ok: false });
+    expect(called.call!.detail).toContain("401");
+    expect(JSON.stringify(called)).not.toContain("wrong-key");
+    await put({ ollama_key: OKEY });
+  });
+
+  test("no key: not ready, with the reason, and the local-app choice keeps today's behaviour with no key sent", async () => {
+    await put({ ollama_key: null });
+    const none = (await (await send("POST", "/api/settings/llm/test", {})).json()) as LLMTestResult;
+    expect(none).toMatchObject({ ok: false });
+    expect(none.detail).toContain("OLLAMA_API_KEY");
+    await put({ ollama_key: OKEY, ollama_connection: "local-app" });
+    auth.length = 0;
+    seen.length = 0;
+    const app = await get<LLMModelList>("/api/settings/llm/models?provider=ollama");
+    expect(app.models.map((m) => m.id)).toEqual(["gpt-oss:20b-cloud", "kimi-k3.1-pro:cloud"]);
+    expect(auth).toEqual([]);
+    expect(seen).toContain("GET /api/tags");
+    expect((await get<LLMSettings>("/api/settings/llm")).models.critic.model).toBe("kimi-k3.1-pro:cloud");
+    await put({ ollama_connection: "direct" });
+  });
+
+  test("the server decides from the saved provider whether a live edit needs a dollar approval", async () => {
+    const live = { kind: "edit-run", input: { brief: "x", footage: "f_000000000000", simulate: false } };
+    const enqueue = (input: Record<string, unknown> = {}) => send("POST", "/api/jobs", { ...live, input: { ...live.input, ...input } });
+    for (const [provider, billing] of [["anthropic", "per-call"], ["ollama", "plan"], ["ollama-local", "free"], ["chatgpt", "plan"], ["pi", "plan"], ["openai", "per-call"]] as const) {
+      await put({ provider });
+      expect(await get("/api/maestro/llm")).toMatchObject({ billing });
+      const res = await enqueue();
+      if (billing === "per-call") {
+        expect(res.status).toBe(400);
+        expect(((await res.json()) as { error: string }).error).toContain("paid model");
+        expect((await enqueue({ approved_usd: 2 })).status).toBe(202);
+      } else {
+        expect(res.status).toBe(202);
+      }
+    }
+    await put({ provider: "ollama-local" });
   });
 });
 
