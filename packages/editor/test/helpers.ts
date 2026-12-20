@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { writeBundle } from '../../bundle/src/index.ts';
@@ -7,7 +7,10 @@ import { run } from '../src/proc.ts';
 import { newState } from '../src/state.ts';
 import type { MediaIndex, ProjectState, StylePack } from '../src/types.ts';
 
-export const tmp = () => mkdtempSync(join(tmpdir(), 'atelier-'));
+// Every test dir is removed when the test process exits; 2,000 leftovers once filled /tmp.
+const made: string[] = [];
+process.on('exit', () => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
+export const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'atelier-')); made.push(d); return d; };
 
 export const testPack: StylePack = {
   name: 'test', version: '1',
