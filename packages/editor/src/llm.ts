@@ -3,7 +3,7 @@
 // the same checkShape here, so a model that ignores the forced call and writes JSON text is accepted only if it fits.
 import { readFileSync } from 'node:fs';
 import type Anthropic from '@anthropic-ai/sdk';
-import { LLM_ROLES, modelFor, parseLLMConfig, piModelId, PROVIDER_TABLE } from './llm-config.ts';
+import { LLM_ROLES, modelFor, OLLAMA_CLOUD_ORIGIN, parseLLMConfig, piModelId, PROVIDER_TABLE } from './llm-config.ts';
 import type { LLMConfig } from './llm-config.ts';
 import { chatComplete, listOllamaModels } from './llm-openai.ts';
 import { piComplete, piEnv } from './llm-pi.ts';
@@ -47,7 +47,15 @@ function adapter(config: LLMConfig): (req: LLMRequest) => Promise<unknown> {
         return chatComplete({ baseUrl: config.baseUrl, apiKey: config.apiKey, model: modelFor(config, req.role)!, timeoutMs: config.timeoutMs, tokenParam: 'max_completion_tokens' }, req);
       };
     }
-    case 'ollama':
+    case 'ollama': {
+      if (config.connection === 'local-app') return (req) => chatComplete({ baseUrl: config.baseUrl, model: modelFor(config, req.role)!, timeoutMs: config.timeoutMs, tokenParam: 'max_tokens' }, req);
+      return (req) => {
+        if (!config.apiKey) throw new Error('OLLAMA_API_KEY is not set. Create a key at ollama.com (Settings, Keys), or choose the connection through Ollama on this computer.');
+        // The only place the Ollama key is attached: the exact ollama.com origin, never a host the user typed.
+        if (new URL(config.baseUrl).origin !== OLLAMA_CLOUD_ORIGIN) throw new Error(`the Ollama key is only sent to ${OLLAMA_CLOUD_ORIGIN}, not ${new URL(config.baseUrl).origin}`);
+        return chatComplete({ baseUrl: config.baseUrl, apiKey: config.apiKey, model: modelFor(config, req.role)!, timeoutMs: config.timeoutMs, tokenParam: 'max_tokens' }, req);
+      };
+    }
     case 'ollama-local':
       return (req) => chatComplete({ baseUrl: config.baseUrl, model: modelFor(config, req.role)!, timeoutMs: config.timeoutMs, tokenParam: 'max_tokens' }, req);
     case 'pi':
@@ -106,12 +114,19 @@ export async function checkLLM(config: LLMConfig): Promise<LLMStatus> {
       case 'openai': return config.apiKey ? status(true, 'OPENAI_API_KEY is set') : status(false, 'OPENAI_API_KEY is not set');
       case 'ollama':
       case 'ollama-local': {
+        const direct = config.provider === 'ollama' && config.connection === 'direct';
+        // The direct route needs a key to run, so say so before touching the network. The listing is public: the key is never sent here.
+        if (direct && !config.apiKey) return status(false, 'OLLAMA_API_KEY is not set. Create a key at ollama.com (Settings, Keys) and add it here.');
         const host = config.baseUrl.replace(/\/v1$/, '');
         const have = await listOllamaModels(config.baseUrl, Math.min(config.timeoutMs, 5000)).catch((e: unknown) => {
-          throw new Error(`Ollama is not reachable at ${host} (${e instanceof Error ? e.message : e}). Start it with "ollama serve", or set OLLAMA_HOST.`);
+          throw new Error(direct ? `ollama.com is not reachable (${e instanceof Error ? e.message : e}).` : `Ollama is not reachable at ${host} (${e instanceof Error ? e.message : e}). Start it with "ollama serve", or set OLLAMA_HOST.`);
         });
         const want = [...new Set(LLM_ROLES.map((r) => modelFor(config, r)!))];
         const missing = want.filter((m) => !have.includes(m));
+        if (direct) {
+          const keyed = 'An Ollama API key is set (it is checked when a model is called, not here)';
+          return missing.length ? status(true, `${host} is reachable. ${keyed}. Models not listed there: ${missing.join(', ')}`, missing) : status(true, `${host} is reachable with every model the agents use. ${keyed}`);
+        }
         if (!missing.length) return status(true, `Ollama is up at ${host} with every model the agents use`);
         // A local model that is not downloaded cannot run. A cloud model Ollama has not listed yet may still be served.
         return config.provider === 'ollama-local'

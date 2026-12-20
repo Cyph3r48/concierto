@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { DEFAULT_MODELS, liveLLM, parseLLMConfig } from '../src/llm.ts';
+import { defaultsFor, liveLLM, parseLLMConfig } from '../src/llm.ts';
 import type { LLMConfig } from '../src/llm.ts';
-import { GOOD, SCHEMA, fake, req, textMsg, toolCall } from './fake-llm.ts';
+import { GOOD, SCHEMA, fake, req, routeOllamaCloudTo, textMsg, toolCall } from './fake-llm.ts';
 import type { Fake } from './fake-llm.ts';
 import { tmp } from './helpers.ts';
 
@@ -23,7 +23,7 @@ test('ollama: a forced submit call is returned, with no key header, the role\'s 
     const [s] = f.seen;
     assert.equal(s.url, '/v1/chat/completions');
     assert.equal(s.headers.authorization, undefined);
-    assert.equal(s.body.model, DEFAULT_MODELS.ollama.critic);
+    assert.equal(s.body.model, defaultsFor('ollama', 'local-app').critic);
     assert.deepEqual(s.body.tool_choice, { type: 'function', function: { name: 'submit' } });
     assert.equal(s.body.tools[0].function.name, 'submit');
     assert.deepEqual(s.body.tools[0].function.parameters, SCHEMA);
@@ -117,4 +117,53 @@ test('a bad answer is asked again once, and the second good answer is returned',
     assert.deepEqual(await liveLLM(ollama(f))(req()), GOOD);
     assert.equal(f.seen.length, 2);
   } finally { await f.close(); }
+});
+
+test('ollama direct: the key goes to https://ollama.com only, as a bearer token, with the bare model name', async () => {
+  const f = await fake();
+  const net = routeOllamaCloudTo(f);
+  try {
+    f.reply = () => ({ json: toolCall(GOOD) });
+    const config = parseLLMConfig({ MAESTRO_LLM: 'ollama', OLLAMA_API_KEY: 'ok-test-key-0001', MAESTRO_MODEL_CUTTER: 'gpt-oss:120b-cloud' });
+    assert.deepEqual(await liveLLM(config)(req()), GOOD);
+    assert.deepEqual(net.asked, ['https://ollama.com/v1/chat/completions']);
+    assert.equal(f.seen[0].headers.authorization, 'Bearer ok-test-key-0001');
+    assert.equal(f.seen[0].body.model, 'gpt-oss:120b');
+  } finally { net.restore(); await f.close(); }
+});
+
+test('ollama direct without a key fails before any request; the local-app route and ollama-local never send the key', async () => {
+  const f = await fake();
+  const net = routeOllamaCloudTo(f);
+  try {
+    f.reply = () => ({ json: toolCall(GOOD) });
+    await assert.rejects(liveLLM(parseLLMConfig({ MAESTRO_LLM: 'ollama' }))(req()), /OLLAMA_API_KEY is not set/);
+    assert.equal(net.asked.length, 0);
+    for (const env of [{ MAESTRO_LLM: 'ollama', OLLAMA_CLOUD_VIA: 'local' }, { MAESTRO_LLM: 'ollama-local' }]) {
+      await liveLLM(parseLLMConfig({ ...env, OLLAMA_API_KEY: 'ok-test-key-0001', OLLAMA_HOST: f.url }))(req());
+    }
+    assert.equal(f.seen.length, 2);
+    for (const s of f.seen) assert.equal(s.headers.authorization, undefined);
+    assert.equal(net.asked.some((u) => u.startsWith('https://ollama.com')), false);
+  } finally { net.restore(); await f.close(); }
+});
+
+test('ollama direct: a config whose base is not ollama.com is refused before the key can leave', async () => {
+  const f = await fake();
+  try {
+    const bad = { ...parseLLMConfig({ MAESTRO_LLM: 'ollama', OLLAMA_API_KEY: 'ok-test-key-0001' }), baseUrl: `${f.url}/v1` } as LLMConfig;
+    await assert.rejects(liveLLM(bad)(req()), /only sent to https:\/\/ollama\.com/);
+    assert.equal(f.seen.length, 0);
+  } finally { await f.close(); }
+});
+
+test('ollama direct: a redirect from ollama.com is refused and the key stays', async () => {
+  const [a, b] = [await fake(), await fake()];
+  const net = routeOllamaCloudTo(a);
+  try {
+    b.reply = () => ({ json: toolCall(GOOD) });
+    a.reply = () => ({ status: 307, headers: { location: `${b.url}/v1/chat/completions` } });
+    await assert.rejects(liveLLM(parseLLMConfig({ MAESTRO_LLM: 'ollama', OLLAMA_API_KEY: 'ok-test-key-0001' }))(req()), /redirect.*refused/);
+    assert.equal(b.seen.length, 0);
+  } finally { net.restore(); await a.close(); await b.close(); }
 });

@@ -37,7 +37,9 @@ const HELP = `atelier: Phase 0 taste-loop CLI
 Model provider (run and edit): --llm anthropic|openai|chatgpt|ollama|pi, or MAESTRO_LLM (default anthropic). The flag wins.
   MAESTRO_MODEL         one model id for every agent (Pi: "provider/id"); without it each agent has a default per provider
   ANTHROPIC_API_KEY, OPENAI_API_KEY   the key for that provider; each is sent only to its own provider
-  OLLAMA_HOST           the Ollama server, default http://127.0.0.1:11434 (local models and Ollama Cloud models; no key)
+  OLLAMA_HOST           the Ollama app, default http://127.0.0.1:11434, with or without /v1 (local models, and Ollama Cloud through the signed-in app; no key)
+  OLLAMA_API_KEY        Ollama Cloud direct: sent only to https://ollama.com (the default route for --llm ollama)
+  OLLAMA_CLOUD_VIA      direct or local: how --llm ollama reaches Ollama Cloud (unset: local when OLLAMA_HOST is set, else direct)
   pi                    the Pi coding agent CLI on PATH, using the logins already in Pi
   chatgpt               your ChatGPT plan through Pi's openai-codex login (run "pi auth login openai-codex" once); no key, no per-call cost
   MAESTRO_LLM_TIMEOUT_MS  per-answer timeout, default 300000

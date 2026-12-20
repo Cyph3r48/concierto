@@ -71,3 +71,17 @@ export async function withPath<T>(dir: string, fn: () => Promise<T>): Promise<T>
   try { return await fn(); } finally { process.env.PATH = saved.PATH; if (saved.k === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = saved.k; }
 }
 
+
+// ollama.com is a fixed address, so a test cannot point the config at a fake. This sends every request for https://ollama.com to the
+// fake server instead (path and headers kept) and records the URL the code really asked for. Call the returned function to restore fetch.
+export function routeOllamaCloudTo(f: Fake): { asked: string[]; restore(): void } {
+  const real = globalThis.fetch;
+  const asked: string[] = [];
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+    asked.push(url.href);
+    if (url.origin !== 'https://ollama.com') return real(input, init);
+    return real(`${f.url}${url.pathname}${url.search}`, init);
+  }) as typeof fetch;
+  return { asked, restore: () => { globalThis.fetch = real; } };
+}

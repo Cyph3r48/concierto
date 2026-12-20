@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_MODELS, isCloudModel, LLM_ENV_KEYS, LLM_ROLES, modelFor, parseLLMConfig, PROVIDER_TABLE, PROVIDERS } from '../src/llm.ts';
+import { billingFor, canonicalModel, DEFAULT_MODELS, defaultsFor, directModelId, isCloudModel, LLM_ENV_KEYS, LLM_ROLES, localAppModelId, modelFor, OLLAMA_CLOUD_BASE, ollamaBase, ollamaConnection, parseLLMConfig, PROVIDER_TABLE, PROVIDERS } from '../src/llm.ts';
 import { workerEnv } from '../src/proc.ts';
 
 test('the provider defaults to anthropic with today\'s models, and every provider has a default for every role', () => {
@@ -20,7 +20,7 @@ test('an unknown provider is rejected by name, the flag beats the environment, a
 });
 
 test('OLLAMA_HOST takes a bare host:port or a URL, and the OpenAI base URL is fixed', () => {
-  const base = (env: Record<string, string>) => (parseLLMConfig({ MAESTRO_LLM: 'ollama', ...env }) as { baseUrl: string }).baseUrl;
+  const base = (env: Record<string, string>) => (parseLLMConfig({ MAESTRO_LLM: 'ollama', OLLAMA_CLOUD_VIA: 'local', ...env }) as { baseUrl: string }).baseUrl;
   assert.equal(base({}), 'http://127.0.0.1:11434/v1');
   assert.equal(base({ OLLAMA_HOST: '10.0.0.5:11434' }), 'http://10.0.0.5:11434/v1');
   assert.equal(base({ OLLAMA_HOST: 'https://ollama.example/' }), 'https://ollama.example/v1');
@@ -58,4 +58,67 @@ test('a role\'s own model beats MAESTRO_MODEL, which beats the default', () => {
   assert.deepEqual(LLM_ROLES.map((r) => modelFor(c, r)), ['gpt-5-mini', 'gpt-5-mini', 'gpt-5-mini', 'gpt-5']);
   assert.equal(modelFor(parseLLMConfig({ MAESTRO_LLM: 'openai', MAESTRO_MODEL_CUTTER: ' gpt-5-nano ' }), 'cutter'), 'gpt-5-nano');
   assert.equal(modelFor(parseLLMConfig({ MAESTRO_LLM: 'openai' }), 'cutter'), 'gpt-5-mini');
+});
+
+test('an Ollama address is accepted with or without /v1 and a trailing slash, and never doubles it', () => {
+  for (const host of ['10.0.0.5:11434', 'http://10.0.0.5:11434', 'http://10.0.0.5:11434/', 'http://10.0.0.5:11434/v1', 'http://10.0.0.5:11434/v1/', '10.0.0.5:11434/v1']) assert.equal(ollamaBase(host), 'http://10.0.0.5:11434/v1', host);
+  assert.equal(ollamaBase('https://proxy.example/ollama/v1'), 'https://proxy.example/ollama/v1');
+  assert.equal(ollamaBase('https://proxy.example/ollama'), 'https://proxy.example/ollama/v1');
+  assert.equal((parseLLMConfig({ MAESTRO_LLM: 'ollama-local', OLLAMA_HOST: 'http://127.0.0.1:11434/v1' }) as { baseUrl: string }).baseUrl, 'http://127.0.0.1:11434/v1');
+  assert.equal((parseLLMConfig({ MAESTRO_LLM: 'ollama', OLLAMA_HOST: 'https://ollama.com/v1' }) as { baseUrl: string }).baseUrl, OLLAMA_CLOUD_BASE);
+});
+
+test('Ollama Cloud is direct to ollama.com by default, and the local app only when asked or when OLLAMA_HOST names one', () => {
+  const direct = parseLLMConfig({ MAESTRO_LLM: 'ollama', OLLAMA_API_KEY: ' key-abc-123 ' });
+  assert.deepEqual([direct.provider, (direct as { connection: string }).connection, (direct as { baseUrl: string }).baseUrl, (direct as { apiKey?: string }).apiKey], ['ollama', 'direct', 'https://ollama.com/v1', 'key-abc-123']);
+  assert.equal(parseLLMConfig({ MAESTRO_LLM: 'ollama' }).provider === 'ollama' && (parseLLMConfig({ MAESTRO_LLM: 'ollama' }) as { apiKey?: string }).apiKey, undefined);
+  // The env that worked before keeps working: a host set means the app on that host.
+  assert.equal(ollamaConnection({ OLLAMA_HOST: '127.0.0.1:11434' }), 'local-app');
+  assert.equal(ollamaConnection({ OLLAMA_HOST: 'https://ollama.com' }), 'direct');
+  assert.equal(ollamaConnection({ OLLAMA_HOST: 'https://ollama.com/v1', OLLAMA_CLOUD_VIA: 'direct' }), 'direct');
+  assert.equal(ollamaConnection({ OLLAMA_HOST: '127.0.0.1:11434', OLLAMA_CLOUD_VIA: 'direct' }), 'direct');
+  assert.equal(ollamaConnection({ OLLAMA_CLOUD_VIA: ' Local ' }), 'local-app');
+  assert.throws(() => ollamaConnection({ OLLAMA_CLOUD_VIA: 'cloud' }), /must be direct or local/);
+  // Direct ignores a host the user typed: the key can only ever go to ollama.com.
+  const pinned = parseLLMConfig({ MAESTRO_LLM: 'ollama', OLLAMA_CLOUD_VIA: 'direct', OLLAMA_HOST: 'http://10.0.0.5:11434', OLLAMA_API_KEY: 'key-abc-123' }) as { baseUrl: string };
+  assert.equal(pinned.baseUrl, 'https://ollama.com/v1');
+  // The local-app route carries no key at all, even with one in the environment, and cannot point at ollama.com.
+  const app = parseLLMConfig({ MAESTRO_LLM: 'ollama', OLLAMA_CLOUD_VIA: 'local', OLLAMA_API_KEY: 'key-abc-123' });
+  assert.equal('apiKey' in app, false);
+  assert.throws(() => parseLLMConfig({ MAESTRO_LLM: 'ollama', OLLAMA_CLOUD_VIA: 'local', OLLAMA_HOST: 'https://ollama.com' }), /ollama\.com itself/);
+  // ollama-local never gets the key and is unchanged.
+  const local = parseLLMConfig({ MAESTRO_LLM: 'ollama-local', OLLAMA_API_KEY: 'key-abc-123' });
+  assert.equal('apiKey' in local, false);
+  assert.equal(JSON.stringify(local).includes('key-abc-123'), false);
+  assert.equal((local as { baseUrl: string }).baseUrl, 'http://127.0.0.1:11434/v1');
+});
+
+test('the Ollama variables are passed to the edit run, and the defaults are bare for direct and -cloud for the local app', () => {
+  assert.ok((LLM_ENV_KEYS as readonly string[]).includes('OLLAMA_API_KEY') && (LLM_ENV_KEYS as readonly string[]).includes('OLLAMA_CLOUD_VIA'));
+  const d = defaultsFor('ollama', 'direct');
+  const a = defaultsFor('ollama', 'local-app');
+  assert.deepEqual(LLM_ROLES.map((r) => d[r]), ['gpt-oss:120b', 'gpt-oss:120b', 'gpt-oss:20b', 'kimi-k3.1-pro']);
+  assert.deepEqual(DEFAULT_MODELS.ollama, d);
+  // Each route's defaults are the same models under that route's names.
+  for (const r of LLM_ROLES) { assert.equal(localAppModelId(d[r]!), a[r]); assert.equal(directModelId(a[r]!), d[r]); }
+  assert.deepEqual(LLM_ROLES.map((r) => modelFor(parseLLMConfig({ MAESTRO_LLM: 'ollama' }), r)), LLM_ROLES.map((r) => d[r]));
+  assert.deepEqual(LLM_ROLES.map((r) => modelFor(parseLLMConfig({ MAESTRO_LLM: 'ollama', OLLAMA_HOST: '127.0.0.1:11434' }), r)), LLM_ROLES.map((r) => a[r]));
+});
+
+test('a pasted Ollama id means the same model on either route: the -cloud / :cloud suffix is dropped for direct and added for the local app', () => {
+  for (const [pasted, bare] of [['gpt-oss:120b-cloud', 'gpt-oss:120b'], ['gpt-oss:120b', 'gpt-oss:120b'], ['kimi-k3.1-pro:cloud', 'kimi-k3.1-pro'], ['kimi-k3.1-pro', 'kimi-k3.1-pro'], ['glm-5.3-cloud', 'glm-5.3']]) assert.equal(canonicalModel('ollama', pasted, 'direct'), bare, pasted);
+  for (const [pasted, app] of [['gpt-oss:120b', 'gpt-oss:120b-cloud'], ['gpt-oss:120b-cloud', 'gpt-oss:120b-cloud'], ['kimi-k3.1-pro', 'kimi-k3.1-pro:cloud'], ['kimi-k3.1-pro:cloud', 'kimi-k3.1-pro:cloud']]) assert.equal(canonicalModel('ollama', pasted, 'local-app'), app, pasted);
+  assert.equal(canonicalModel('ollama', 'gpt-oss:120b-cloud'), 'gpt-oss:120b-cloud');   // no route named: left alone
+  assert.equal(canonicalModel('ollama-local', 'qwen3-vl:4b-cloud', 'direct'), 'qwen3-vl:4b-cloud');
+  const viaEnv = (env: Record<string, string>) => modelFor(parseLLMConfig({ MAESTRO_LLM: 'ollama', MAESTRO_MODEL_CRITIC: 'kimi-k3.1-pro:cloud', ...env }), 'critic');
+  assert.equal(viaEnv({}), 'kimi-k3.1-pro');
+  assert.equal(viaEnv({ OLLAMA_CLOUD_VIA: 'local', MAESTRO_MODEL_CRITIC: 'kimi-k3.1-pro' }), 'kimi-k3.1-pro:cloud');
+});
+
+test('every provider says how a live edit is charged, and the environment decides which', () => {
+  assert.deepEqual(PROVIDERS.map((p) => [p, PROVIDER_TABLE[p].billing]), [['anthropic', 'per-call'], ['openai', 'per-call'], ['chatgpt', 'plan'], ['ollama', 'plan'], ['ollama-local', 'free'], ['pi', 'plan']]);
+  assert.equal(billingFor({}), 'per-call');
+  assert.equal(billingFor({ MAESTRO_LLM: 'ollama' }), 'plan');
+  assert.equal(billingFor({ MAESTRO_LLM: ' Ollama-Local ' }), 'free');
+  assert.equal(billingFor({ MAESTRO_LLM: 'nonsense' }), 'per-call');
 });

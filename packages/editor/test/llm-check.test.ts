@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
-import { checkLLM, DEFAULT_MODELS, liveLLM, LLM_ROLES, parseLLMConfig } from '../src/llm.ts';
+import { checkLLM, defaultsFor, liveLLM, LLM_ROLES, parseLLMConfig } from '../src/llm.ts';
 import type { LLMConfig } from '../src/llm.ts';
-import { fake, fakePi, req, withPath } from './fake-llm.ts';
+import { fake, fakePi, req, routeOllamaCloudTo, withPath } from './fake-llm.ts';
 import { join } from 'node:path';
 import { tmp } from './helpers.ts';
 
@@ -22,7 +22,7 @@ test('checkLLM: keys, a reachable and an unreachable Ollama, with the models it 
     assert.equal(st.ok, true);
     assert.equal(f.seen[0].url, '/api/tags');
     assert.deepEqual(st.missing, ['gpt-oss:20b-cloud', 'kimi-k3.1-pro:cloud']);
-    f.reply = () => ({ json: { models: LLM_ROLES.map((r) => ({ name: DEFAULT_MODELS.ollama[r] })) } });
+    f.reply = () => ({ json: { models: LLM_ROLES.map((r) => ({ name: defaultsFor('ollama', 'local-app')[r] })) } });
     assert.equal((await checkLLM(ollama(f))).missing, undefined);
   } finally { await f.close(); }
   const down = await checkLLM(parseLLMConfig({ MAESTRO_LLM: 'ollama', OLLAMA_HOST: '127.0.0.1:1' }));
@@ -89,4 +89,28 @@ test('checkLLM chatgpt: pi installed, signed in or not, and an expired token tha
   const saved = process.env.PATH;
   process.env.PATH = empty;
   try { assert.match((await checkLLM(chatgpt)).detail, /pi binary is not on PATH/); } finally { process.env.PATH = saved; }
+});
+
+test('checkLLM ollama direct: needs a key, lists ollama.com without sending it, and says which models are missing', async () => {
+  const f = await fake();
+  const net = routeOllamaCloudTo(f);
+  try {
+    f.reply = () => ({ json: { models: [{ name: 'gpt-oss:120b' }] } });
+    const none = await checkLLM(parseLLMConfig({ MAESTRO_LLM: 'ollama' }));
+    assert.equal(none.ok, false);
+    assert.match(none.detail, /OLLAMA_API_KEY is not set/);
+    assert.equal(f.seen.length, 0);
+    const st = await checkLLM(parseLLMConfig({ MAESTRO_LLM: 'ollama', OLLAMA_API_KEY: 'ok-test-key-0001' }));
+    assert.equal(st.ok, true);
+    assert.deepEqual(st.missing, ['gpt-oss:20b', 'kimi-k3.1-pro']);
+    assert.deepEqual(net.asked, ['https://ollama.com/api/tags']);
+    assert.equal(f.seen[0].headers.authorization, undefined);
+    assert.equal(JSON.stringify(st).includes('ok-test-key-0001'), false);
+    f.reply = () => ({ json: { models: LLM_ROLES.map((r) => ({ name: defaultsFor('ollama', 'direct')[r] })) } });
+    assert.equal((await checkLLM(parseLLMConfig({ MAESTRO_LLM: 'ollama', OLLAMA_API_KEY: 'ok-test-key-0001' }))).missing, undefined);
+    f.reply = () => ({ status: 503 });
+    const down = await checkLLM(parseLLMConfig({ MAESTRO_LLM: 'ollama', OLLAMA_API_KEY: 'ok-test-key-0001' }));
+    assert.equal(down.ok, false);
+    assert.match(down.detail, /ollama\.com is not reachable/);
+  } finally { net.restore(); await f.close(); }
 });
