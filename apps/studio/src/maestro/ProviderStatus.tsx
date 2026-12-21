@@ -1,3 +1,4 @@
+import { Portrait } from "../components/CrewArt.tsx";
 /** Which provider and model each agent of a live edit would use, and whether each is ready. A simulated edit needs none. Asked once; never sends a key. */
 import { useEffect, useState } from "react";
 import { Icon } from "../components/Icon.tsx";
@@ -28,7 +29,7 @@ export function ProviderStatus() {
           <ul className="maestro-agents" aria-label="Model per agent">
             {status.agents.map((a) => (
               <li key={a.role} className={a.ok ? "is-ok" : "is-wait"}>
-                <span>{ROLE_INFO[a.role].label}</span>
+                <div className="crew-role"><Portrait actor={a.role} /><span>{ROLE_INFO[a.role].label}</span></div>
                 <span className="mono">{a.label} · {a.model ?? "its own model"}</span>
                 {a.ok ? null : <span className="llm-tag is-wait">Not ready</span>}
               </li>

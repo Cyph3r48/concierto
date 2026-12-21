@@ -1,3 +1,4 @@
+import { CrewArt } from "../components/CrewArt.tsx";
 /** The Maestro tab: `/maestro` is the edit queue and the new-edit form, `/maestro/<jobId>` is one edit. */
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Empty, PageHead } from "../components/bits.tsx";
@@ -47,8 +48,15 @@ function Queue() {
   const settled = edits.filter((j) => !isActive(j));
   return (
     <>
-      <PageHead icon="baton" title="Maestro" lead="The crew that edits. Send a Montage here from its project, or start from a video of your own." />
-      <ProviderStatus />
+      <header className="ensemble maestro-intro">
+        <div>
+          <span className="eyebrow">Editing room</span>
+          <h1>Maestro</h1>
+          <p>Bring your own footage or send a cut from Montage. Follow the crew from the first trim to the final review.</p>
+        </div>
+        <CrewArt />
+      </header>
+      <div className="edit-workspace">
       <section aria-labelledby="new-edit-title">
         <div className="sec-head">
           <div className="sec-title">
@@ -58,6 +66,8 @@ function Queue() {
         </div>
         <NewEditForm />
       </section>
+      <aside aria-label="Live models"><ProviderStatus /></aside>
+      </div>
       <section aria-labelledby="queue-title" className="sec-gap">
         <div className="sec-head">
           <div className="sec-title">
@@ -73,7 +83,7 @@ function Queue() {
           </ul>
         ) : (
           <Empty icon="baton" title="No edits yet">
-            <p>Open a project's Montage and press Send to Maestro, or start one above.</p>
+            <p>Open a project's Montage and press Send to Maestro, or start one with your own footage.</p>
           </Empty>
         )}
       </section>
@@ -143,6 +153,10 @@ function EditJobPage({ id }: { id: string }) {
         </p>
       ) : null}
 
+      <div className="sec-head room-help">
+        <h2>Editing room</h2>
+        <span className="sec-meta">Hover for a task · Click to follow · Esc to reset</span>
+      </div>
       <div className="maestro-stage">
         <Suspense fallback={<div className="crew-stage crew-loading skeleton" aria-hidden="true" />}>
           <CrewStage events={feed.events} ending={ending} />

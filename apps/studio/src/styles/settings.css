@@ -71,3 +71,13 @@
 /* Speech recognition: a status line, and the download beneath it. */
 .llm-speech { display: grid; gap: 10px; justify-items: start; margin-top: 12px; }
 .llm-speech .llm-pull { justify-self: stretch; max-width: 520px; }
+
+.llm-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 20px; }
+.llm-card { padding: 22px; border-radius: var(--aiops-radius); }
+.llm-card-head strong, .llm-sub { letter-spacing: -.03em; }
+.llm-sub { font-size: 22px; }
+.llm-roles { gap: 14px; background: transparent; border: none; }
+.llm-roles .llm-role { align-items: center; padding: 20px 24px; border: 1px solid var(--aiops-border); border-radius: var(--aiops-radius); background: var(--aiops-surface); box-shadow: var(--studio-panel-shadow); }
+.llm-role .llm-note { margin-top: 6px; }
+.llm-card:focus-within, .llm-role:focus-within { border-color: var(--aiops-accent-line); }
+.llm-speech { border-radius: var(--aiops-radius); padding: 22px; background: var(--aiops-surface); border: 1px solid var(--aiops-border); }

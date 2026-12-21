@@ -50,3 +50,30 @@
 .maestro-agents { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; }
 .maestro-agents li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .maestro-agents li > span:first-child { min-width: 108px; color: var(--aiops-text); font-weight: 600; }
+
+.maestro-intro { margin-bottom: 30px; grid-template-columns: 1fr 1.2fr; }
+.maestro-intro .crew-art { max-width: 590px; justify-self: center; }
+.maestro-intro p { max-width: 50ch; }
+.edit-workspace { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(310px, 1fr); gap: 28px; }
+.edit-workspace > * { min-width: 0; }
+.edit-workspace .maestro-provider { display: block; padding: 20px; border-radius: var(--aiops-radius); background: var(--aiops-surface); box-shadow: var(--studio-panel-shadow); overflow-wrap: anywhere; }
+.maestro-provider > .i { float: left; margin-right: 8px; }
+.maestro-agents { margin-top: 16px; gap: 8px; }
+.maestro-agents li { padding: 10px 14px; border-radius: var(--studio-tile); background: var(--aiops-subtle); }
+.maestro-agents .mono { font-size: 13px; margin-left: auto; min-width: 0; }
+.maestro-agents .portrait { width: 40px; height: 40px; }
+.maestro-form { gap: 20px; padding: clamp(16px, 2vw, 28px); }
+.maestro-form .field { min-width: 0; }
+.maestro-form input[type=file] { width: 100%; height: auto; padding: 12px; border: 1px dashed var(--aiops-accent-line); background: var(--aiops-accent-tint); cursor: pointer; }
+.maestro-form input::file-selector-button { font: inherit; font-weight: 600; color: var(--aiops-text); background: var(--aiops-surface); border: 1px solid var(--aiops-border); border-radius: var(--aiops-radius-control); min-height: 44px; padding-inline: 16px; margin-right: 12px; cursor: pointer; }
+.maestro-form-row .btn-plain { margin-left: auto; }
+.maestro-queue .maestro-row, .maestro-status { padding: 18px 22px; background: var(--aiops-surface); border-radius: var(--aiops-radius); border: 1px solid var(--aiops-border); }
+.maestro-status { margin-bottom: 24px; }
+.room-help h2 { font-size: 20px; letter-spacing: -.03em; margin: 0; }
+.maestro-stage { border-radius: var(--aiops-radius); box-shadow: var(--studio-lift); }
+@media (max-width: 900px) {
+  .edit-workspace, .maestro-intro { grid-template-columns: minmax(0,1fr); }
+  .maestro-intro .crew-art { max-width: 420px; }
+  .maestro-status { flex-wrap: wrap; }
+  .maestro-form-row .field { max-width: none; }
+}

@@ -1,3 +1,4 @@
+import { Portrait } from "../components/CrewArt.tsx";
 /** The AI models: which companies are connected (keys, an Ollama address, a login), and which provider and model each agent uses. */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icon } from "../components/Icon.tsx";
@@ -399,7 +400,7 @@ function RoleRow({ role, settings, draft, lists, onChange }: { role: LLMRoleId; 
   return (
     <li className="llm-role">
       <div>
-        <label className="field-label" htmlFor={id}>{ROLE_INFO[role].label}</label>
+        <div className="crew-role"><Portrait actor={role} /><label className="field-label" htmlFor={id}>{ROLE_INFO[role].label}</label></div>
         <p className="llm-note">{ROLE_INFO[role].does}</p>
       </div>
       <div className="llm-role-pick">

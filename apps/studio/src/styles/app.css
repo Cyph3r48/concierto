@@ -1344,3 +1344,4 @@ body { background: var(--studio-wash) center top / 100% 480px no-repeat var(--ai
 @media (prefers-reduced-motion: reduce) {
   .page, .live-dot::after { animation: none; }
 }
+.crew-role { display: flex; align-items: center; gap: 10px; color: var(--aiops-text); font-size: 16px; font-weight: 650; }
