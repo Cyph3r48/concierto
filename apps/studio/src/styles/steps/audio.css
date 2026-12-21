@@ -126,3 +126,9 @@
 @media (prefers-reduced-motion: reduce) {
   .meter-fill, .voice-btn .i { transition: none; }
 }
+
+.audio-stack { gap: 24px; }
+.audio-box { gap: 18px; }
+.audio-box .voice-row, .audio-box .track { border-radius: var(--aiops-radius-control); min-height: 44px; }
+.track:focus-within { border-color: var(--aiops-accent-line); }
+.meter-track { height: 9px; background: var(--aiops-hover); }

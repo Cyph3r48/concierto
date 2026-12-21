@@ -303,3 +303,8 @@
   .take-row, .take-row[data-aspect="1:1"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .take-row[data-aspect="16:9"], .take-row[data-aspect="21:9"] { grid-template-columns: minmax(0, 1fr); }
 }
+
+.clip-list { min-width: 0; padding: 12px; background: var(--aiops-surface); border: 1px solid var(--aiops-border); border-radius: var(--aiops-radius); box-shadow: var(--studio-panel-shadow); }
+.clip-row { border-radius: var(--aiops-radius-control); }
+.clip-row.is-on { background: var(--aiops-accent-tint); box-shadow: inset 0 0 0 1px var(--aiops-accent-line); }
+.clip-row.is-on .clip-name { color: var(--aiops-accent-ink); }

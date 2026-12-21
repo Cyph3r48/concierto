@@ -170,3 +170,8 @@
   .asset-list { position: static; }
   .variants { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.asset-list { min-width: 0; padding: 12px; background: var(--aiops-surface); border: 1px solid var(--aiops-border); border-radius: var(--aiops-radius); box-shadow: var(--studio-panel-shadow); }
+.asset-row { border-radius: var(--aiops-radius-control); }
+.asset-row.is-on { background: var(--aiops-accent-tint); box-shadow: inset 0 0 0 1px var(--aiops-accent-line); }
+.asset-row.is-on .asset-name { color: var(--aiops-accent-ink); }

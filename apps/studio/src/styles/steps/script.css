@@ -69,3 +69,10 @@
   .script-extra { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .script-tag { padding-top: 0; }
 }
+
+.brief-form { gap: 22px; }
+.script { display: grid; gap: 12px; border: none; background: transparent; }
+.script .script-row { background: var(--aiops-surface); border: 1px solid var(--aiops-border); border-radius: var(--aiops-radius); box-shadow: var(--studio-panel-shadow); }
+.script-row:focus-within { border-color: var(--aiops-accent-line); }
+.script-n .num { color: var(--aiops-accent-ink); font-weight: 700; letter-spacing: -.05em; }
+.band.is-in_band .band-word { color: var(--aiops-text); }

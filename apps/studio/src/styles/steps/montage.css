@@ -144,3 +144,11 @@
   .stage-pill.is-running .stage-dot { animation: none; }
   .tl-beats button { transition: none; }
 }
+
+.montage-side { gap: 18px; }
+.montage-tabs { padding-bottom: 14px; border-bottom: 1px solid var(--aiops-border); }
+.montage-panel { scrollbar-color: var(--aiops-border-strong) transparent; }
+.chunk { border-radius: var(--aiops-radius-control); }
+.chunk:focus-within { background: var(--aiops-accent-tint); }
+.chunk-text, .chunk-time { min-height: 44px; border-radius: var(--aiops-radius-control); }
+.stage-pill { border-radius: var(--studio-tile); }
