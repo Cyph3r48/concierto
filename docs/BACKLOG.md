@@ -6,7 +6,6 @@ Known gaps and next work, by lane (see [`AGENTS.md`](../AGENTS.md)). When you fi
 
 ### Maestro quality
 
-- **Check a model before an edit uses it.** Each agent must answer in a fixed JSON shape, and some models ignore it. On Ollama Cloud, `gpt-oss:120b` and `gpt-oss:20b` sent captions as text and the Captioner failed. Ollama Cloud does not enforce the format, with tools or with `response_format`. Settings' "Test connection" should send each agent's real schema and flag models that fail, before an edit starts.
 - **A failure before the first review loses the run.** Finishing early needs at least one reviewed draft. A Captioner failure in round one stops the job. Options: retry that one step on a fallback model, or render an unreviewed draft.
 - **Burned-in lower-thirds.** In 9:16, a source's name banner gets cropped to a strip with partial text, and captions overlap it. Detect it (the Archivist's bottom-band motion is a start) and either move the captions or keep it out of the crop.
 - **The Critic is strict about tight crops.** On a close-up, `speaker-in-frame` tickets ears at the edge and adds rework rounds. Tune the rubric line in `stylepacks/ugc-vertical.json`, then re-run the Critic with the final wording (not yet done).
@@ -46,3 +45,5 @@ The design brief is [`design/BRIEF.md`](design/BRIEF.md). Unchecked so far:
 ## Requests between lanes
 
 Add a line here when your task needs a change in another lane: what you need, why, and which screen or file it is for.
+
+- **For Integration: show each agent's model check in Settings.** Settings' Test should call `probeConfig` (`packages/editor/src/probe.ts`) and show each agent's result. `LLMTestResult` in the contract gains per-agent results, `testLLMRoute` fills them, and `ModelSettings.tsx` renders them.
