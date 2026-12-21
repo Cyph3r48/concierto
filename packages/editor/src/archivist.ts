@@ -1,10 +1,11 @@
 // Deterministic ingest: ffprobe metadata, ASR words, silences, scene cuts, filler flags. No LLM.
 import { fileURLToPath } from 'node:url';
+import { detectFocus } from './focus.ts';
 import { run } from './proc.ts';
 import { WHISPER_DEPS } from './speech.ts';
 import { buildReel, reelDuration } from './reel.ts';
 import { log } from './state.ts';
-import type { Agent, Asset, MediaIndex, Word } from './types.ts';
+import type { Agent, Asset, FocusPoint, Frame, MediaIndex, Word } from './types.ts';
 
 const FILLERS = new Set(['um', 'umm', 'uh', 'uhh', 'er', 'erm', 'ah', 'hmm', 'like']);
 const FILLER_PAIRS = [['you', 'know'], ['i', 'mean'], ['sort', 'of'], ['kind', 'of']];
@@ -62,17 +63,21 @@ export async function assetFromFile(id: string, path: string): Promise<Asset> {
 // The calls that look at a file. Tests swap them; the live ones are the functions above.
 export interface Indexers {
   probe: typeof probe; detectSilences: typeof detectSilences; detectScenes: typeof detectScenes; transcribe: typeof transcribe;
+  detectFocus?: typeof detectFocus;   // a tool set without it never looks for the speaker
 }
-const live: Indexers = { probe, detectSilences, detectScenes, transcribe };
+const live: Indexers = { probe, detectSilences, detectScenes, transcribe, detectFocus };
 
 // Index every asset, then shift each asset's words, silences and scene cuts onto the reel.
-export async function indexAssets(assets: Asset[], tools: Indexers = live): Promise<MediaIndex> {
+// With a `frame` (the pack's), an asset wider than it is also searched for the speaker, since it will be cropped.
+export async function indexAssets(assets: Asset[], tools: Indexers = live, frame?: Frame): Promise<MediaIndex> {
   if (!assets.length) throw new Error('nothing to index: the project has no assets');
   const metas = await Promise.all(assets.map((a) => tools.probe(a.path)));
   const reel = buildReel(assets.map((a, i) => ({ assetId: a.id, duration: metas[i].duration })));
   const words: Word[] = [];
   const silences: MediaIndex['silences'] = [];
   const sceneCuts: number[] = [];
+  const focus: FocusPoint[] = [];
+  let searched = false;
   for (const [i, a] of assets.entries()) {
     const at = reel[i].offset;
     // An asset with no audio stream has no silences and nothing to transcribe; asking ffmpeg for them would fail.
@@ -81,16 +86,21 @@ export async function indexAssets(assets: Asset[], tools: Indexers = live): Prom
     words.push(...w.map((x) => ({ ...x, start: x.start + at, end: x.end + at })));
     silences.push(...sil.map((x) => ({ start: x.start + at, end: x.end + at })));
     sceneCuts.push(...cuts.map((t) => t + at));
+    if (frame && tools.detectFocus && metas[i].width / metas[i].height > frame.width / frame.height) {
+      searched = true;
+      focus.push(...(await tools.detectFocus(a.path)).map((p) => ({ t: p.t + at, x: p.x })));
+    }
   }
   const { fps, width, height } = metas[0];
-  return { reel, duration: reelDuration(reel), fps, width, height, words, silences, sceneCuts };
+  return { reel, duration: reelDuration(reel), fps, width, height, words, silences, sceneCuts, ...(searched ? { focus } : {}) };
 }
 
 export const archivist: Agent = {
   async run(s) {
-    const media = await indexAssets(s.assets);
+    const media = await indexAssets(s.assets, live, s.stylePack.frame);
     const dead = media.silences.reduce((n, x) => n + x.end - x.start, 0);
-    log(s, 'archivist', `Indexed ${media.duration.toFixed(0)} s of video in ${s.assets.length} asset${s.assets.length === 1 ? '' : 's'}: ${media.words.length} words (${media.words.filter((w) => w.filler).length} filler), ${media.silences.length} silences totalling ${dead.toFixed(0)} s, ${media.sceneCuts.length} scene cuts.`);
+    const where = media.focus?.length ? ` The speaker sits ${Math.min(...media.focus.map((p) => p.x)).toFixed(2)}-${Math.max(...media.focus.map((p) => p.x)).toFixed(2)} of the way across the picture (${media.focus.length} s of motion found); the crop follows.` : '';
+    log(s, 'archivist', `Indexed ${media.duration.toFixed(0)} s of video in ${s.assets.length} asset${s.assets.length === 1 ? '' : 's'}: ${media.words.length} words (${media.words.filter((w) => w.filler).length} filler), ${media.silences.length} silences totalling ${dead.toFixed(0)} s, ${media.sceneCuts.length} scene cuts.${where}`);
     return { media };
   },
 };

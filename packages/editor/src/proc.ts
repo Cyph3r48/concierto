@@ -21,6 +21,16 @@ export function run(cmd: string, args: string[], opts: { cwd?: string; env?: Rec
   });
 }
 
+// stdout as bytes, for raw video frames.
+export function runBytes(cmd: string, args: string[]): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    execFile(cmd, args, { env: workerEnv(), encoding: 'buffer', maxBuffer: 512 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) reject(new Error(`${cmd} failed: ${err.message}\n${String(stderr).slice(-2000)}`));
+      else resolve(stdout);
+    });
+  });
+}
+
 export async function probeDuration(path: string): Promise<number> {
   const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path]);
   return Number(stdout.trim());
