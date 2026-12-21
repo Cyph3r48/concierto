@@ -92,6 +92,8 @@ async function modelsOf(app: App, provider: Provider): Promise<LLMModelList> {
   const reply = (r: Omit<LLMModelList, "provider">): LLMModelList => ({ provider, ...r });
 
   if (provider === "ollama" && ollamaConnection(app.settings.llmEnv()) === "direct") {
+    // ollama.com is not asked until the user has connected it with a key: opening Settings must not reach out to a company they never chose.
+    if (!app.settings.llmEnv().OLLAMA_API_KEY?.trim()) return reply({ source: "live", error: "Add an Ollama API key to list the models on ollama.com.", other_count: 0, models: [] });
     // ollama.com's own list: public, so no key is sent to read it. Only models that call tools can run the agents.
     try {
       const { models, hidden } = await listOllamaCloud();

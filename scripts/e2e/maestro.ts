@@ -18,6 +18,7 @@ import { streamProblems } from "../../packages/editor/src/stream-check.ts";
 import type { SceneEvent } from "../../packages/editor/src/types.ts";
 import { choreograph } from "../../packages/control-room/src/choreo.js";
 import { createState, reduce, tick } from "../../packages/control-room/src/model.js";
+import { fakePi } from "../../packages/editor/test/fake-llm.ts";
 import { createStudioServer } from "../../src/tools/studio/ui.ts";
 
 export interface MaestroContext {
@@ -86,6 +87,10 @@ export async function maestroSection(c: MaestroContext): Promise<{ summary: Reco
   const { check } = c;
   const masterBefore = sha(join(c.projectDir, "final", "final.mp4"));
 
+  // The Settings page asks every provider whether it is ready, which runs `pi`. A fake `pi` goes first on PATH, so the real one (and
+  // whatever it is signed in to) is never touched.
+  const realPath = process.env.PATH;
+  process.env.PATH = `${fakePi().bin}:${realPath}`;
   const server = createStudioServer({ port: 0, projectsDir: c.projectsDir, watch: false, dbPath: ":memory:", libraryDir: join(c.work, "maestro-library"), editsDir: join(c.work, "edits") });
   const api = (path: string, init: RequestInit = {}) => c.localFetch(`${server.url}${path}`, { ...init, headers: { origin: server.url, "content-type": "application/json", ...(init.headers ?? {}) } });
   const jobOf = async (id: string) => ((await (await api(`/api/jobs/${id}`)).json()) as { job: Job }).job;
@@ -233,14 +238,14 @@ export async function maestroSection(c: MaestroContext): Promise<{ summary: Reco
     const E2E_KEY = "sk-ant-e2e-0123456789abcdef";
     await page.goto(`${server.url}/maestro`, { waitUntil: "load" });
     await page.click("a[aria-label=Settings]");
-    await page.waitForSelector(".llm-choices input[type=radio]", { timeout: 20_000 });
-    const choices = await page.evaluate(() => ({ path: location.pathname, radios: document.querySelectorAll(".llm-choices input[type=radio]").length, roles: document.querySelectorAll(".llm-role select").length }));
+    await page.waitForSelector(".llm-card", { timeout: 20_000 });
+    const choices = await page.evaluate(() => ({ path: location.pathname, cards: document.querySelectorAll(".llm-card").length, roles: document.querySelectorAll(".llm-role select").length }));
     await page.fill("#llm-key-anthropic", E2E_KEY);
     await page.click("text=Save changes");
-    await page.waitForSelector("text=Key saved", { timeout: 10_000 });
+    await page.waitForSelector("text=A key is saved on this computer", { timeout: 10_000 });
     const shown = await page.evaluate((k: string) => document.documentElement.outerHTML.includes(k) || [...document.querySelectorAll("input")].some((i) => i.value.includes(k)), E2E_KEY);
     const apiText = await (await api("/api/settings/llm")).text();
-    check(choices.path === "/settings" && choices.radios === 6 && choices.roles === 4 && !shown && !apiText.includes(E2E_KEY) && apiText.includes('"anthropic":"saved"'), "settings: the gear opens /settings with six providers and a model per agent; a saved key is never shown again, in the page or the API", `${choices.radios} providers, ${choices.roles} agents`);
+    check(choices.path === "/settings" && choices.cards === 6 && choices.roles === 4 && !shown && !apiText.includes(E2E_KEY) && apiText.includes('"anthropic":"saved"'), "settings: the gear opens /settings with six providers to connect and a provider and model per agent; a saved key is never shown again, in the page or the API", `${choices.cards} providers, ${choices.roles} agents`);
     await shoot("settings.png");
 
     const outside = requested.filter((u) => !u.startsWith(server.url) && !u.startsWith("data:") && !u.startsWith("blob:"));
@@ -248,6 +253,7 @@ export async function maestroSection(c: MaestroContext): Promise<{ summary: Reco
     check(consoleErrors.length === 0, "maestro: no console error or CSP violation in the browser", consoleErrors.slice(0, 2).join(" | "));
     summary.maestro = { job: job.id, events: frames.length, score: result.score, render_lufs: loud.lufs, requests: requested.length, shots: c.shots };
   } finally {
+    process.env.PATH = realPath;
     await browser?.close();
     await server.stop();
   }

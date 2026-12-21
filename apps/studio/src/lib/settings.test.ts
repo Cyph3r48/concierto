@@ -79,7 +79,7 @@ describe("saving the draft", () => {
     expect(patchFromDraft(s, d)).toEqual({ agents: { critic: { provider: "openai", model: "gpt-5-mini" } } });
   });
 
-  test("a draft kept across a save keeps what was typed for the address and the keys, and shows the agents as now saved", () => {
+  test("a quick save (one connection, one key removed) keeps what was typed for the address and the keys, and shows the agents as now saved", () => {
     const s = settings();
     const typed = { ...draftFor(s), host: "10.0.0.5:11434", ollamaKey: "typed-key-0123456789" };
     const after = draftFor(settings({ agents: agents({ critic: agent("pi", null, "saved") }) }), typed);

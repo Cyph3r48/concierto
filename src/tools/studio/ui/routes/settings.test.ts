@@ -203,6 +203,21 @@ describe("the model lists", () => {
     await put({ ollama_connection: "direct" });
   });
 
+  test("ollama.com is not asked for its models until a key connects it", async () => {
+    const asked: string[] = [];
+    const net = routeOriginsTo({ [OLLAMA_COM]: { url: `http://127.0.0.1:${ollama.port}` } });
+    try {
+      const list = await get<LLMModelList>("/api/settings/llm/models?provider=ollama");
+      expect(list).toMatchObject({ provider: "ollama", models: [], error: expect.stringContaining("API key") });
+      await get("/api/settings/llm/models");
+      await get("/api/settings/llm");
+      asked.push(...net.asked.filter((u) => u.startsWith("https://ollama.com")));
+    } finally {
+      net.restore();
+    }
+    expect(asked).toEqual([]);
+  });
+
   test("Claude and OpenAI are fixed lists; an unreachable Ollama says so, in its own list only; an unknown provider is refused", async () => {
     expect((await get<LLMModelList>("/api/settings/llm/models?provider=openai")).models.map((m) => m.id)).toEqual(["gpt-5", "gpt-5-mini", "gpt-5-nano"]);
     await put({ ollama_host: "127.0.0.1:1" });

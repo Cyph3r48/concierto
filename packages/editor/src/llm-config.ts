@@ -97,7 +97,7 @@ export const PROVIDER_TABLE: Record<Provider, ProviderInfo> = {
     ],
   },
   pi: {
-    label: 'Pi coding agent', blurb: 'Uses the models you are already logged in to in Pi. No key here.', billing: 'plan',
+    label: 'Pi coding agent', blurb: 'Uses the models you are already signed in to through Pi. No key here.', billing: 'plan',
     defaults: { storyEditor: undefined, cutter: undefined, captioner: undefined, critic: undefined },
     known: [],
   },

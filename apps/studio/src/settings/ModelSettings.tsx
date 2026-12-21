@@ -59,13 +59,14 @@ export function ModelSettings() {
   const setAgent = (role: LLMRoleId, choice: AgentDraft) => setDraft((d) => (d ? { ...d, agents: { ...d.agents, [role]: choice } } : d));
   const shared = sharedProvider(draft);
 
-  async function save(body: Record<string, unknown>, done: string) {
+  /** `keep`: a quick save (one connection, one key removed) leaves what is still being typed and chosen untouched. The full save clears it: it was all sent. */
+  async function save(body: Record<string, unknown>, done: string, keep = false) {
     setSaving(true);
     setNote(null);
     try {
       const next = await api.saveLLMSettings(body);
       setSettings(next);
-      setDraft((d) => draftFor(next, d ?? undefined));
+      setDraft((d) => (keep && d ? { ...draftFor(next, d), agents: d.agents } : draftFor(next)));
       setTest(null);
       setRefresh((n) => n + 1);
       setNote({ ok: true, text: done });
@@ -180,7 +181,7 @@ function ProviderCard({ info, settings, draft, set, lists, busy, checking, onRec
   busy: boolean;
   checking: boolean;
   onRecheck: () => void;
-  onSave: (body: Record<string, unknown>, done: string) => void;
+  onSave: (body: Record<string, unknown>, done: string, keep: boolean) => void;
   onRefresh: () => void;
   onUseEverywhere: (model: string) => void;
 }) {
@@ -197,15 +198,14 @@ function ProviderCard({ info, settings, draft, set, lists, busy, checking, onRec
       <p className="llm-note">{info.blurb}</p>
       <Readiness r={settings.readiness[info.id]} busy={checking} onRecheck={onRecheck} />
       <div className="llm-panel">
-        {info.connections ? <ConnectionChoice info={info} settings={settings} busy={busy} onChoose={(id) => onSave({ ollama_connection: id }, "Saved. The next edit uses it.")} /> : null}
-        {keyKind ? <KeyField kind={keyKind} state={settings.connections.keys[keyKind]} value={draft[KEY_FIELD[keyKind]]} onChange={(v) => set({ [KEY_FIELD[keyKind]]: v })} onRemove={() => onSave({ [`${keyKind}_key`]: null }, "Key removed.")} busy={busy} /> : null}
+        {info.connections ? <ConnectionChoice info={info} settings={settings} busy={busy} onChoose={(id) => onSave({ ollama_connection: id }, "Saved. The next edit uses it.", true)} /> : null}
+        {keyKind ? <KeyField kind={keyKind} state={settings.connections.keys[keyKind]} value={draft[KEY_FIELD[keyKind]]} onChange={(v) => set({ [KEY_FIELD[keyKind]]: v })} onRemove={() => onSave({ [`${keyKind}_key`]: null }, "Key removed.", true)} busy={busy} /> : null}
         {conn?.address ? <FixedAddress address={conn.address} /> : null}
         {info.ollama && !conn?.address ? <HostField id={info.id} settings={settings} draft={draft} set={set} local={info.ollama === "local"} /> : null}
         {conn && !conn.address ? <p className="llm-note">Ollama has to be running and signed in to your Ollama account (<code>ollama signin</code>). Hosted models are the ones whose names end in <code>-cloud</code> or <code>:cloud</code>.</p> : null}
         {conn?.address ? <p className="llm-note">Hosted models are listed from ollama.com. Their names carry no <code>-cloud</code> or <code>:cloud</code> ending here; one pasted with it still works.</p> : null}
         {info.ollama === "local" ? <LocalModels info={info} settings={settings} list={lists[info.id] ?? null} draft={draft} onRefresh={onRefresh} onUseEverywhere={onUseEverywhere} /> : null}
-        {info.pi ? <p className="llm-note">This runs on your ChatGPT plan through the Pi coding agent, so there is no key to paste and no per-call charge. Every edit counts against your plan's usage limits.</p> : null}
-        {info.id === "pi" ? <p className="llm-note">Pi uses the models you are logged in to in Pi (<code>pi auth login</code>). Leave an agent on "Pi's own model" to use Pi's default, or pick one.</p> : null}
+        {info.id === "pi" ? <p className="llm-note">Leave an agent on "Pi's own model" to use whatever Pi picks, or choose one of the models Pi lists. Log in to more of them with <code>pi auth login</code>.</p> : null}
       </div>
     </li>
   );
@@ -241,7 +241,7 @@ function ConnectionChoice({ info, settings, busy, onChoose }: { info: LLMProvide
           </span>
         </label>
       ))}
-      {env ? <p className="llm-note">Set by <code>OLLAMA_CLOUD_VIA</code> in your environment, which wins over this page.</p> : <p className="llm-note">Choosing one saves it at once. Unsaved model changes on this page are dropped.</p>}
+      {env ? <p className="llm-note">Set by <code>OLLAMA_CLOUD_VIA</code> in your environment, which wins over this page.</p> : <p className="llm-note">Choosing one saves it at once.</p>}
     </fieldset>
   );
 }

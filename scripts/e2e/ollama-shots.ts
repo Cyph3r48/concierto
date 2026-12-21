@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fakePi } from "../../packages/editor/test/fake-llm.ts";
 import { createStudioServer } from "../../src/tools/studio/ui.ts";
 
 const out = process.argv[2];
@@ -49,6 +50,10 @@ globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
   return url.origin === "https://ollama.com" ? realFetch(`http://127.0.0.1:${fake.port}${url.pathname}${url.search}`, init) : realFetch(input, init);
 }) as typeof fetch;
 
+// `pi` is asked whether it is ready on every Settings load: a fake one first on PATH, so the real one is never run.
+process.env.PATH = `${fakePi().bin}:${process.env.PATH}`;
+const everyone = (provider: string) => ({ agents: Object.fromEntries(["storyEditor", "cutter", "captioner", "critic"].map((r) => [r, { provider, model: null }])) });
+
 const server = createStudioServer({ port: 0, projectsDir: join(work, "projects"), watch: false, dbPath: ":memory:", libraryDir: join(work, "library"), editsDir: join(work, "edits"), settingsFile: join(work, "settings.json") });
 const put = (body: unknown) => fetch(`${server.url}/api/settings/llm`, { method: "PUT", headers: { "content-type": "application/json", origin: server.url }, body: JSON.stringify(body) });
 
@@ -66,7 +71,7 @@ const shot = async (name: string) => {
 
 try {
   // 1. Ollama Cloud, direct (the default): fixed address, key field, ollama.com's list with vision marked.
-  await put({ provider: "ollama" });
+  await put({ ...everyone("ollama"), ollama_connection: "direct" });
   await page.goto(`${server.url}/settings`, { waitUntil: "load" });
   await page.waitForSelector("#llm-address", { timeout: 20_000 });
   await idle();
@@ -74,29 +79,29 @@ try {
   // 2. A key typed and saved: it is then "saved" and never shown again; one tiny test goes to the fake ollama.com.
   await page.fill("#llm-key-ollama", "ollama-demo-key-0123456789");
   await page.click("text=Save changes");
-  await page.waitForSelector("text=Key saved", { timeout: 10_000 });
+  await page.waitForSelector("text=A key is saved on this computer", { timeout: 10_000 });
   const leaked = await page.evaluate(() => document.documentElement.outerHTML.includes("ollama-demo-key") || [...document.querySelectorAll("input")].some((i) => i.value.includes("ollama-demo-key")));
   if (leaked) throw new Error("the saved Ollama key is in the page");
-  await page.click("text=Test connection");
+  await page.click("text=Test connections");
   await page.waitForSelector(".llm-result", { timeout: 20_000 });
   await shot("11-ollama-direct-key-saved-tested");
   // 3. Through Ollama on this computer: the address field and the sign-in note, no key.
-  await put({ ollama_host: `127.0.0.1:${fakeApp.port}/v1` });
+  await put({ ollama_host: `127.0.0.1:${fakeApp.port}/v1`, ollama_connection: "local-app" });
   await page.goto(`${server.url}/settings`, { waitUntil: "load" });
   // A host saved with no connection chosen means the app on that host, as it did before the direct route existed.
-  await page.waitForSelector("#llm-host", { timeout: 20_000 });
+  await page.waitForSelector("#llm-host-ollama", { timeout: 20_000 });
   await idle();
-  const host = await page.inputValue("#llm-host");
+  const host = await page.inputValue("#llm-host-ollama");
   if (host !== `http://127.0.0.1:${fakeApp.port}`) throw new Error(`the address was not normalized: ${host}`);
   await shot("12-ollama-local-app");
   // 4. Maestro's new-edit form with a plan provider selected: no dollar approval; then with Claude: the $2 approval.
-  await put({ provider: "ollama", ollama_connection: "direct" });
+  await put({ ...everyone("ollama"), ollama_connection: "direct" });
   await page.goto(`${server.url}/maestro`, { waitUntil: "load" });
   await page.waitForSelector("form[aria-label='New edit']", { timeout: 20_000 });
   await page.uncheck("form[aria-label='New edit'] input[type=checkbox]");
   await page.waitForSelector("text=No per-call charge", { timeout: 10_000 });
   await shot("13-maestro-new-edit-plan");
-  await put({ provider: "anthropic" });
+  await put({ ...everyone("anthropic") });
   await page.goto(`${server.url}/maestro`, { waitUntil: "load" });
   await page.waitForSelector("form[aria-label='New edit']", { timeout: 20_000 });
   await page.uncheck("form[aria-label='New edit'] input[type=checkbox]");
