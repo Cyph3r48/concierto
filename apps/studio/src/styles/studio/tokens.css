@@ -1,6 +1,4 @@
-/* Studio-only tokens. tokens.css stays a byte-mirror of the dashboard's; anything Studio
-   needs beyond it lives here. Media always sits on a dark stage, in both themes. */
-
+/* Media stays dark in both themes. */
 :root {
   --studio-stage: oklch(0.11 0.004 25); /* behind every video and image */
   --studio-on-stage: oklch(0.97 0 0); /* text and icons over media */
@@ -19,12 +17,12 @@
    up from the dashboard: body 15–16px, nothing under 13px, 44px controls, a 64px top bar, a 60px
    stepper, rounder boxes. Sizes are stated in the stylesheets; the shared measures live here. */
 :root {
-  --aiops-radius: 16px; /* boxes (the dashboard's 12, a size up) */
-  --aiops-radius-control: 12px; /* buttons, inputs, rows */
+  --aiops-radius: 22px; /* boxes (the dashboard's 12, a size up) */
+  --aiops-radius-control: 14px; /* buttons, inputs, rows */
   --steps-h: 60px; /* the stepper; the top bar's 64px is set in app.css, after base.css */
-  --studio-tile: 12px; /* media tiles, stage frames */
+  --studio-tile: 16px; /* media tiles, stage frames */
   --studio-lift: 0 0 0 1px var(--aiops-border), 0 1px 2px rgb(0 0 0 / 4%), 0 10px 28px rgb(0 0 0 / 7%); /* a card resting above the page */
-  --studio-glow: 0 0 0 1px oklch(0.65 0.2 25 / 55%), 0 4px 18px oklch(0.65 0.2 25 / 45%); /* the one hot thing on a tile: a ≥100× lift */
+  --studio-glow: 0 0 0 1px oklch(0.65 0.2 285 / 55%), 0 4px 18px oklch(0.65 0.2 285 / 45%); /* the one hot thing on a tile: a ≥100× lift */
   --studio-tint: linear-gradient(180deg, var(--aiops-accent-tint), transparent); /* a wash behind a hero block */
   --studio-clear: transparent; /* a border that keeps its width and drops its line */
   --studio-drop: 0 2px 10px rgb(0 0 0 / 24%); /* a pill or round button floating on media */
@@ -39,5 +37,14 @@
   --studio-ok-line: color-mix(in oklch, var(--aiops-ok) 32%, transparent); /* the border of an ok-tinted card */
 }
 :root.dark {
-  --studio-lift: 0 0 0 1px var(--aiops-border), 0 1px 0 oklch(1 0 0 / 4%) inset, 0 14px 36px rgb(0 0 0 / 38%);
+  --studio-lift: 0 0 0 1px var(--aiops-border), 0 1px 0 oklch(1 0 0 / 4%) inset, 0 10px 28px rgb(0 0 0 / 16%);
+}
+
+:root {
+  --studio-wash: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--aiops-accent) 7%, transparent), transparent 70%);
+  --studio-banner: radial-gradient(ellipse at 80% 90%, #6552b5, transparent 58%), linear-gradient(115deg,#19182e,#302857);
+  --studio-caption: #dad9fb;
+  --studio-action: #c6baff;
+  --studio-action-text: #191331;
+  --studio-panel-shadow: 0 4px 18px rgb(11 12 30 / 6%);
 }

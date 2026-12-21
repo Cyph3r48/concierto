@@ -1,54 +1,50 @@
-/*
- * AI Ops design tokens: the one file that decides how AI Ops looks.
- *
- * The website and the desktop app both read this file and nothing else for
- * colour, type, shape and easing. To restyle AI Ops, edit a value here.
- * Rules for using each token: docs/design/aiops-design-rules.md.
- * Studio copy of apps/dashboard/web/styles/tokens.css; only change: JetBrains Mono leads the mono stack.
- *
- * Light values first, dark values below. Dark applies when the root element
- * carries the class "dark". Dark is the default; a reader who picks light keeps it.
- */
+/* Concierto visual system • docs/design/DESIGN.md */
+@font-face {
+  font-family: "Adwaita Sans";
+  src: url("./fonts/AdwaitaSans-Regular.ttf") format("truetype");
+  font-weight: 100 900;
+  font-display: swap;
+}
 
 :root {
   color-scheme: light;
 
   /* Type */
   --aiops-font-sans:
-    "Space Grotesk", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
+    "Adwaita Sans", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
     "Helvetica Neue", Arial, sans-serif; /* weights 400, 500, 600, 700 */
   --aiops-font-mono:
     "JetBrains Mono", ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 
   /* Backgrounds */
-  --aiops-canvas: #ffffff; /* the page, and behind the conversation */
+  --aiops-canvas: #f4f5fa; /* the page, and behind the conversation */
   --aiops-surface: #ffffff; /* things that float: cards, menus, dialogs, popovers */
   --aiops-sidebar: #ffffff; /* the sidebar; told apart by its border, not its fill */
-  --aiops-subtle: #fafafa; /* quiet fills: table headers, box headers */
-  --aiops-hover: #f0f0f0; /* hovered and pressed rows and buttons */
-  --aiops-code: #f6f6f6; /* code blocks and inline code */
-  --aiops-message: #f0f0f0; /* your own message bubble */
+  --aiops-subtle: #f8f8fc; /* quiet fills: table headers, box headers */
+  --aiops-hover: #ececf6; /* hovered and pressed rows and buttons */
+  --aiops-code: #eeeef7; /* code blocks and inline code */
+  --aiops-message: #ececf6; /* your own message bubble */
   --aiops-logo-tile: #ffffff; /* behind a tool's logo; white in both themes so any logo reads */
 
   /* Text, strongest to weakest */
-  --aiops-text: #191919; /* headings, labels, anything you act on */
-  --aiops-text-body: #404040; /* paragraphs you read */
-  --aiops-text-muted: #727272; /* secondary text; the weakest that may carry meaning */
-  --aiops-text-faint: #9a9a9a; /* hints and numbers that only decorate */
+  --aiops-text: #171729; /* headings, labels, anything you act on */
+  --aiops-text-body: #333449; /* paragraphs you read */
+  --aiops-text-muted: #575c73; /* secondary text; the weakest that may carry meaning */
+  --aiops-text-faint: #626780; /* hints and numbers that only decorate */
 
   /* Lines */
-  --aiops-border: #e9e9e9; /* hairlines and box outlines */
-  --aiops-border-strong: #dcdcdc; /* input and button outlines */
-  --aiops-mark: #a8a8a8; /* list bullets, separators, step lines not yet reached */
-  --aiops-underline: #c4c4c4; /* underlines on neutral links */
+  --aiops-border: #dddfec; /* hairlines and box outlines */
+  --aiops-border-strong: #b9bdd2; /* input and button outlines */
+  --aiops-mark: #808499; /* list bullets, separators, step lines not yet reached */
+  --aiops-underline: #9295ab; /* underlines on neutral links */
 
-  /* Accent: the one brand colour, red. Current item, links, focus rings, main buttons.
-     Red means the brand here, never an error: nothing on the site shows an error in colour. */
-  --aiops-accent: oklch(0.55 0.21 27);
+  /* Accent: iris. Current item, links, focus rings, main buttons.
+     Reserve iris for navigation and action. */
+  --aiops-accent: #6042d4;
   --aiops-accent-text: #ffffff; /* text on an accent fill */
-  --aiops-accent-ink: oklch(0.49 0.2 27); /* accent-coloured text on the page */
-  --aiops-accent-tint: oklch(0.968 0.018 27); /* accent-coloured fill behind text */
-  --aiops-accent-line: oklch(0.86 0.07 27); /* accent-coloured border */
+  --aiops-accent-ink: #5335c0; /* accent-coloured text on the page */
+  --aiops-accent-tint: #eeeafe; /* accent-coloured fill behind text */
+  --aiops-accent-line: #c6baff; /* accent-coloured border */
 
   /* Done */
   --aiops-ok: oklch(0.58 0.15 152);
@@ -56,7 +52,7 @@
   --aiops-ok-tint: oklch(0.96 0.03 152);
 
   /* Icon colours. Icons and small marks only, never text or fills.
-     None is red or near it: red is the accent's alone. */
+     Use labels for status. */
   --aiops-amber: oklch(0.7 0.14 75); /* time, waiting */
   --aiops-lane-foundation: oklch(0.56 0.19 295);
   --aiops-lane-attract: oklch(0.7 0.14 75);
@@ -70,7 +66,7 @@
   --aiops-shadow:
     0 0 0 1px rgb(0 0 0 / 8%), 0 8px 24px rgb(0 0 0 / 8%), 0 2px 6px rgb(0 0 0 / 4%);
   --aiops-scrim: rgb(25 25 25 / 18%); /* behind a drawer or sheet */
-  --aiops-glass: rgb(255 255 255 / 82%); /* the docked chat composer: the surface, see-through, over a blur */
+  --aiops-glass: color-mix(in srgb, var(--aiops-sidebar) 92%, transparent); /* the docked chat composer: the surface, see-through, over a blur */
 
   /* Shape */
   --aiops-radius: 12px; /* boxes: cards, code, tables, callouts */
@@ -85,31 +81,31 @@
 :root.dark {
   color-scheme: dark;
 
-  /* A deep grey with a slight red tint */
-  --aiops-canvas: oklch(0.155 0.006 25);
-  --aiops-surface: oklch(0.195 0.007 25);
-  --aiops-sidebar: oklch(0.155 0.006 25);
-  --aiops-subtle: oklch(0.175 0.006 25);
-  --aiops-hover: oklch(0.235 0.008 25);
-  --aiops-code: oklch(0.195 0.007 25);
-  --aiops-message: oklch(0.235 0.008 25);
+  /* Midnight */
+  --aiops-canvas: #0c0d14;
+  --aiops-surface: #171923;
+  --aiops-sidebar: #12141e;
+  --aiops-subtle: #12141d;
+  --aiops-hover: #242736;
+  --aiops-code: #212333;
+  --aiops-message: #222434;
   --aiops-logo-tile: #ffffff; /* stays white in dark, on purpose */
 
-  --aiops-text: oklch(0.96 0.004 25);
-  --aiops-text-body: oklch(0.88 0.005 25);
-  --aiops-text-muted: oklch(0.64 0.008 25);
-  --aiops-text-faint: oklch(0.54 0.008 25);
+  --aiops-text: #f6f6ff;
+  --aiops-text-body: #d9dbea;
+  --aiops-text-muted: #a4a9c1;
+  --aiops-text-faint: #959bb6;
 
-  --aiops-border: oklch(0.25 0.008 25);
-  --aiops-border-strong: oklch(0.33 0.01 25);
-  --aiops-mark: oklch(0.47 0.01 25);
-  --aiops-underline: oklch(0.45 0.01 25);
+  --aiops-border: #2b2e40;
+  --aiops-border-strong: #41455d;
+  --aiops-mark: #777e99;
+  --aiops-underline: #747d99;
 
-  --aiops-accent: oklch(0.65 0.2 25);
-  --aiops-accent-text: #ffffff;
-  --aiops-accent-ink: oklch(0.74 0.15 25);
-  --aiops-accent-tint: oklch(0.65 0.2 25 / 14%);
-  --aiops-accent-line: oklch(0.65 0.2 25 / 40%);
+  --aiops-accent: #b4a3ff;
+  --aiops-accent-text: #191331;
+  --aiops-accent-ink: #c1b4ff;
+  --aiops-accent-tint: #292344;
+  --aiops-accent-line: #564886;
 
   --aiops-ok: oklch(0.76 0.16 152);
   --aiops-ok-text: #0b0b0c;
@@ -126,5 +122,5 @@
   --aiops-shadow:
     0 0 0 1px rgb(255 255 255 / 10%), 0 12px 32px rgb(0 0 0 / 60%), 0 2px 6px rgb(0 0 0 / 40%);
   --aiops-scrim: rgb(0 0 0 / 55%);
-  --aiops-glass: oklch(0.195 0.007 25 / 82%);
+  --aiops-glass: color-mix(in srgb, var(--aiops-sidebar) 92%, transparent);
 }
