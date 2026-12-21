@@ -51,12 +51,15 @@ const check = (ok: boolean, what: string, detail = "") => {
 
 // --- 0. no provider keys, and a guard that counts any fetch the run makes -------------------
 for (const name of Object.keys(process.env)) if (/^(VIDLAB|APIFY|ELEVENLABS|OPENAI|ANTHROPIC|GEMINI|HF_|HUGGING)/.test(name)) delete process.env[name];
-let fetchAttempts = 0;
+// Settings and /maestro ask the Ollama app on this computer whether it is up, so a fetch to loopback is expected. One to any other host is not.
+const fetchedHosts: string[] = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = ((...args: Parameters<typeof fetch>) => {
-  fetchAttempts++;
+  const input = args[0];
+  fetchedHosts.push(new URL(typeof input === "string" || input instanceof URL ? input : input.url).hostname);
   return realFetch(...args);
 }) as typeof fetch;
+const LOOPBACK_HOST = /^(127\.\d+\.\d+\.\d+|localhost|\[?::1\]?)$/;
 
 const argv = process.argv.slice(2);
 const outFlag = argv.indexOf("--out");
@@ -286,7 +289,8 @@ const maestro = await maestroSection({
 });
 
 // --- 6. no network ----------------------------------------------------------------------------------
-check(fetchAttempts === 0, "no fetch() call was made by the run", `${fetchAttempts} attempts`);
+const leaving = fetchedHosts.filter((h) => !LOOPBACK_HOST.test(h));
+check(leaving.length === 0, "no fetch() call left this computer during the run", `${leaving.length} to another host${leaving.length ? `: ${[...new Set(leaving)].join(", ")}` : ""}; ${fetchedHosts.length - leaving.length} to loopback (the Ollama app, asked by Settings)`);
 if (argv.includes("--probe-network")) {
   const outside = interfaces.filter((i) => i !== "lo");
   if (outside.length) {
