@@ -60,7 +60,7 @@ npx skills add https://vidlab.ai -g -y
 
 ### Option 3 — Manual Studio Setup
 
-**Prerequisites:** [Bun](https://bun.sh) `1.2+` · `ffmpeg` & `ffprobe` (`brew install ffmpeg`) · Python `3.9+` *(optional: `mlx_whisper` or `whisper` for word-level caption sync)*
+**Prerequisites:** [Bun](https://bun.sh) `1.2+` · `ffmpeg` & `ffprobe` (`brew install ffmpeg`) · Python `3.9+` *(optional: `mlx_whisper` or `whisper` for word-level caption sync)* · [`uv`](https://docs.astral.sh/uv/) for Maestro to transcribe footage you import: run `bun run setup:speech` once while online (or press Download speech recognition in Settings), because edits run offline
 
 ```bash
 git clone https://github.com/machina-exm/machinas-ugc-studio.git

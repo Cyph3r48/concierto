@@ -528,7 +528,13 @@ The page lets the owner connect providers (the three API keys, how Ollama Cloud 
    contacted until an Ollama key is saved, so merely opening the page never reaches a company the owner
    did not choose. A live `edit-run` refuses to start when an agent's provider is not ready and names
    which, so a mixed edit does not fail half way for a missing key.
-9. **Not done.** The keys are not encrypted at rest and there is no OS keychain integration. The
+9. **Speech recognition is the one download that is allowed online, and only on request.** Edits (`packages/editor/src/proc.ts`) run
+   every worker with `UV_OFFLINE`, `HF_HUB_OFFLINE` and `TRANSFORMERS_OFFLINE` set, and that does not change. The
+   `speech.fetch` job (Settings, or `bun run setup:speech`) is the only place a child runs without them: it takes no input,
+   runs `uv run --with faster-whisper` once to fill the uv and Hugging Face caches, and gets the worker environment (tool paths, cache
+   folders, the model name) with no key. A live edit that has to transcribe footage checks the caches first, offline, and refuses to start,
+   saying so, instead of failing in the Archivist.
+10. **Not done.** The keys are not encrypted at rest and there is no OS keychain integration. The
    `Test connections` call with a real model was exercised only against a fake server, except for the one
    live check noted below.
 

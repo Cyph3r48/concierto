@@ -6,11 +6,12 @@
  * is the `ollama.pull` job (`POST /api/jobs`), so its progress rides the existing live stream.
  */
 import { relative } from "node:path";
-import type { LLMModelList, LLMModelLists, LLMModelOption, LLMReadiness, LLMSettings, LLMTestReport, LLMTestResult } from "../../../../../apps/studio/src/lib/contract.ts";
+import type { SpeechStatus, LLMModelList, LLMModelLists, LLMModelOption, LLMReadiness, LLMSettings, LLMTestReport, LLMTestResult } from "../../../../../apps/studio/src/lib/contract.ts";
 import { checkLLM, liveLLM, notReady } from "../../../../../packages/editor/src/llm.ts";
 import { DEFAULT_OLLAMA_HOST, LLM_ROLES, ollamaConnection, parseLLMConfig, PROVIDER_TABLE, PROVIDERS, resolveRole } from "../../../../../packages/editor/src/llm-config.ts";
 import type { LLMConfig, Provider } from "../../../../../packages/editor/src/llm-config.ts";
 import { piEnv } from "../../../../../packages/editor/src/llm-pi.ts";
+import { whisperModel } from "../../../../../packages/editor/src/speech.ts";
 import { run } from "../../../../../packages/editor/src/proc.ts";
 import { PROJECT_ROOT } from "../../../../lib/env.ts";
 import { listOllama, listOllamaCloud, ollamaRoot } from "../../../../lib/studio/ollama.ts";
@@ -53,6 +54,13 @@ const refused = (err: unknown): never => {
 /** `GET /api/settings/llm` */
 export async function getLLMSettingsRoute({ app }: RouteContext): Promise<Response> {
   return json(await view(app));
+}
+
+/** `GET /api/settings/speech`: is speech recognition downloaded, so an edit of footage can be transcribed offline? Reads the caches only. */
+export async function speechStatusRoute({ app }: RouteContext): Promise<Response> {
+  const env = app.settings.llmEnv();
+  const detail = await app.speech.problem(env);
+  return json({ ready: detail === null, model: whisperModel(env), detail } satisfies SpeechStatus);
 }
 
 /** `PUT /api/settings/llm`: change any of agents (a provider and model each), ollama_connection, ollama_host, the three keys. Answers with the settings now in force. */

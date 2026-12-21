@@ -162,7 +162,9 @@ Where the task was ambiguous the safer or smaller reading was taken.
    passes at every commit; the rest of the import commit is a verbatim copy.
 2. **The ASR test** runs the real Whisper when `uv` and a cached model exist and skips (`t.skip`)
    otherwise, as before. ASR needs a model cached beforehand: workers run with `HF_HUB_OFFLINE`,
-   `TRANSFORMERS_OFFLINE` and `UV_OFFLINE` set.
+   `TRANSFORMERS_OFFLINE` and `UV_OFFLINE` set. Cache it once with `bun run setup:speech` (the CLI's
+   `speech` command; `speech --check` only reports), or from Studio's Settings. `src/speech.ts` holds the
+   check (offline, under a second) and the download (the one child that may go online).
 3. **The reel design** (above) rather than changing every agent's prompt to name assets.
 4. **Cues become the transcript, not seeded captions.** An imported bundle's cues feed the
    Archivist as words (so no ASR runs); the Captioner still writes the captions for the new cut.
@@ -185,6 +187,14 @@ Where the task was ambiguous the safer or smaller reading was taken.
     writes the bundle and has the importer validate it. If any step fails the job throws and no
     `job.done` is emitted. A retry reuses a valid editor bundle already on disk and refuses an
     invalid one.
+11a. **A job always ends, and the best draft ships.** The Director keeps the highest-scoring reviewed draft
+    (`state.best`: its EDL version, captions, paper edit and tickets) and a rework that scores lower never
+    replaces it. The final render and the result bundle are built from it; when it is not the latest cut,
+    that cut comes back as a new EDL version (history stays append-only) and the feed says which draft ships.
+    If an agent (or a render) fails after at least one draft was reviewed, the Director finishes with the
+    best draft and `job.done` carries a `note` naming the failure. With no reviewed draft the job fails as
+    before and its stream ends with `job.stopped` (the Studio server writes the same event when it kills or
+    cancels the editor). A stream ends with exactly one of `job.done` and `job.stopped`.
 12. **The render is cut to the timeline's length.** Single-pass `loudnorm` left the audio about
     100 ms past the picture; the offline check caught it.
 13. **Loudness is single-pass `loudnorm`** (I=-14, TP=-1.5). It landed within +/- 0.1 LU on the

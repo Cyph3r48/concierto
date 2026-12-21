@@ -32,6 +32,7 @@ import type {
   LLMTestReport,
   SceneHistory,
   SequencePatch,
+  SpeechStatus,
   TakePatch,
   VoicePatch,
   VoicesResponse,
@@ -155,6 +156,8 @@ export const api = {
   /** Which provider and model each agent of a live edit would use, whether each is ready, and how the edit is charged. */
   maestroLLM: () => request<MaestroLLMStatus>("/api/maestro/llm"),
 
+  /** Is speech recognition downloaded, so an edit of footage can be transcribed offline? Reads the caches only. */
+  speechStatus: () => request<SpeechStatus>("/api/settings/speech"),
   llmSettings: () => request<LLMSettings>("/api/settings/llm"),
   /** Keys are write-only: pass one to save it, `null` to remove it. The answer never carries a key. */
   saveLLMSettings: (body: Record<string, unknown>) => send<LLMSettings>("PUT", "/api/settings/llm", body),

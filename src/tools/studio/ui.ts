@@ -26,7 +26,7 @@ import { createRouter, fail, guardRequest, HttpError, type Route, type StudioApp
 import { serveProjectMedia } from "./ui/media.ts";
 import { listModelsRoute, listVoicesRoute, voicePreviewRoute } from "./ui/routes/catalog.ts";
 import { getCostsRoute, putCapsRoute } from "./ui/routes/costs.ts";
-import { getLLMSettingsRoute, llmModelsRoute, putLLMSettingsRoute, testLLMRoute } from "./ui/routes/settings.ts";
+import { getLLMSettingsRoute, llmModelsRoute, putLLMSettingsRoute, speechStatusRoute, testLLMRoute } from "./ui/routes/settings.ts";
 import {
   cancelJobRoute,
   createJobRoute,
@@ -123,6 +123,7 @@ export const ROUTES: readonly Route[] = [
   ["PUT", "/api/settings/llm", putLLMSettingsRoute],
   ["GET", "/api/settings/llm/models", llmModelsRoute],
   ["POST", "/api/settings/llm/test", testLLMRoute],
+  ["GET", "/api/settings/speech", speechStatusRoute],
 
   // Costs and the model catalogue
   ["GET", "/api/costs", getCostsRoute],
@@ -157,7 +158,7 @@ export interface StudioServerOptions {
    */
   settingsFile?: string | null;
   /** Stand-ins for the providers and local tools the jobs call (tests). */
-  services?: Pick<StudioRuntimeOptions, "apify" | "assist" | "vidlab" | "elevenlabs" | "montage" | "editor" | "media" | "transcriber" | "downloader" | "scrapePollMs" | "autoDownload">;
+  services?: Pick<StudioRuntimeOptions, "apify" | "assist" | "vidlab" | "elevenlabs" | "montage" | "editor" | "speech" | "media" | "transcriber" | "downloader" | "scrapePollMs" | "autoDownload">;
   /** Shows a file in Finder. Tests pass a stand-in; the default runs `open -R`. */
   reveal?: (abs: string) => Promise<void>;
   /** Publish a `project` event when a project.json changes on disk. Default true. */
@@ -199,6 +200,7 @@ export function createStudioServer(options: StudioServerOptions = {}): StudioSer
     vidlab: runtime.vidlab,
     elevenlabs: runtime.elevenlabs,
     montage: runtime.montage,
+    speech: runtime.speech,
     settings,
     reveal: options.reveal ?? revealInFinder,
     downloader: runtime.downloader,

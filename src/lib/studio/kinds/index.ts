@@ -23,6 +23,7 @@ import { createMontageBuildKind } from "./montage-build.ts";
 import { createMusicGenerateKind } from "./music-generate.ts";
 import { createOllamaPullKind, type OllamaPullServices } from "./ollama-pull.ts";
 import { createScrapeKind } from "./scrape.ts";
+import { createSpeechFetchKind, type SpeechServices } from "./speech-fetch.ts";
 import type { ResearchServices } from "./services.ts";
 import { createVoiceConvertKind } from "./voice-convert.ts";
 import { createVoiceExtractKind } from "./voice-extract.ts";
@@ -52,6 +53,6 @@ export function editJobKinds(services: EditServices): AnyJobKind[] {
   return [createEditRunKind(services)];
 }
 
-export function settingsJobKinds(services: OllamaPullServices): AnyJobKind[] {
-  return [createOllamaPullKind(services)];
+export function settingsJobKinds(services: OllamaPullServices & SpeechServices): AnyJobKind[] {
+  return [createOllamaPullKind(services), createSpeechFetchKind(services)];
 }

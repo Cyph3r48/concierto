@@ -3,7 +3,7 @@
  * the model picker's groups, and what a model can do. Tested in settings.test.ts.
  */
 import type { Job, LLMConnectionInfo, LLMModelList, LLMModelOption, LLMProviderInfo, LLMRoleId, LLMSettings } from "./contract.ts";
-import { JOB_KIND_OLLAMA_PULL, LLM_ROLE_IDS } from "./contract.ts";
+import { JOB_KIND_OLLAMA_PULL, JOB_KIND_SPEECH_FETCH, LLM_ROLE_IDS } from "./contract.ts";
 
 export const ROLE_INFO: Record<LLMRoleId, { label: string; does: string }> = {
   storyEditor: { label: "Story Editor", does: "Plans the cut: what stays, what goes, in what order." },
@@ -150,6 +150,12 @@ export function sightOf(list: LLMModelList | null, model: string | null): Sight 
 /** The download job for `model` that is queued or running, else the latest one that ended. */
 export function pullFor(jobs: readonly Job[], model: string): Job | null {
   const mine = jobs.filter((j) => j.kind === JOB_KIND_OLLAMA_PULL && j.input.model === model);
+  return mine.find((j) => j.state === "queued" || j.state === "running") ?? mine.reduce<Job | null>((a, j) => (a === null || j.created_at > a.created_at ? j : a), null);
+}
+
+/** The speech download that is queued or running, else the latest one that ended. */
+export function speechFetchFor(jobs: readonly Job[]): Job | null {
+  const mine = jobs.filter((j) => j.kind === JOB_KIND_SPEECH_FETCH);
   return mine.find((j) => j.state === "queued" || j.state === "running") ?? mine.reduce<Job | null>((a, j) => (a === null || j.created_at > a.created_at ? j : a), null);
 }
 

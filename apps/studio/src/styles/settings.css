@@ -67,3 +67,7 @@
 @media (max-width: 859px) {
   .llm-role { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Speech recognition: a status line, and the download beneath it. */
+.llm-speech { display: grid; gap: 10px; justify-items: start; margin-top: 12px; }
+.llm-speech .llm-pull { justify-self: stretch; max-width: 520px; }

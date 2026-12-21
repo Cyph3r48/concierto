@@ -949,6 +949,21 @@ export interface OllamaPullResult {
 }
 export const JOB_KIND_OLLAMA_PULL = "ollama.pull";
 
+/** `speech.fetch`: download faster-whisper and the Whisper model, once, so edits can transcribe speech offline. */
+export const JOB_KIND_SPEECH_FETCH = "speech.fetch";
+export interface SpeechFetchResult {
+  model: string;
+}
+
+/** `GET /api/settings/speech`: whether speech recognition can run offline now. Reads the caches only; never reaches the network. */
+export interface SpeechStatus {
+  ready: boolean;
+  /** The Whisper model in use (`ATELIER_WHISPER_MODEL`, default "small"). */
+  model: string;
+  /** Why it is not ready, in words for the user; null when it is. */
+  detail: string | null;
+}
+
 export interface EditJobBody {
   brief: string;
   pack?: StylePackId;

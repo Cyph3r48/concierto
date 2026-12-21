@@ -7,6 +7,7 @@ import type { Database } from "bun:sqlite";
 import type { StudioEventBus } from "../../../lib/studio/events.ts";
 import type { JobRunner } from "../../../lib/studio/jobs.ts";
 import type { Ledger } from "../../../lib/studio/ledger.ts";
+import type { SpeechTools } from "../../../../packages/editor/src/speech.ts";
 import type { MontageEngine } from "../../../lib/studio/montage/engine.ts";
 import type { ElevenLabsClient } from "../../../lib/studio/providers/elevenlabs.ts";
 import type { VidlabClient } from "../../../lib/studio/providers/vidlab.ts";
@@ -61,6 +62,8 @@ export interface StudioApp {
   elevenlabs: ElevenLabsClient;
   /** The montage engine: what is built, what is stale. */
   montage: MontageEngine;
+  /** Speech recognition: whether it is downloaded (the download is the `speech.fetch` job). */
+  speech: SpeechTools;
   /** The saved AI-model settings. */
   settings: SettingsStore;
   /** Show an absolute path in Finder. */

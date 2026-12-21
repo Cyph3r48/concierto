@@ -326,6 +326,46 @@ describe("running an edit job", () => {
     sim.close();
   });
 
+  describe("speech recognition is checked before a live edit that has to transcribe", () => {
+    const needsFfmpeg = hasFfmpeg ? test : test.skip;
+    const NOT_READY = 'Speech recognition is not downloaded yet (it needs faster-whisper and the Whisper "tiny" model). Open Settings and press "Download speech recognition".';
+    const env = { MAESTRO_LLM: "anthropic", ANTHROPIC_API_KEY: "sk-ant-0123456789", ATELIER_WHISPER_MODEL: "tiny" };
+    const live = { brief: "x", simulate: false, approved_usd: MAESTRO_LIVE_ESTIMATE_USD };
+    function setup(name: string) {
+      const asked: NodeJS.ProcessEnv[] = [];
+      const ran: unknown[] = [];
+      const state = { cached: false };
+      const speech = { problem: async (e: NodeJS.ProcessEnv) => (asked.push(e), state.cached ? null : NOT_READY), fetch: async () => undefined };
+      const rt = createStudioRuntime({ projectsDir, editsDir: join(root, name), editor: fakeEditor({ calls: ran as never }), llmEnv: () => env, speech });
+      return { rt, asked, ran, state };
+    }
+
+    needsFfmpeg("footage with no captions is refused, plainly and retryably, before the editor starts; Retry works once it is downloaded", async () => {
+      const { rt, asked, ran, state } = setup("speech-edits");
+      const folder = join(rt.editsDir, "footage", "f_0123456789ab");
+      mkdirSync(folder, { recursive: true });
+      Bun.spawnSync(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x568:rate=30:duration=1", "-f", "lavfi", "-i", "sine=frequency=220:duration=1", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-c:a", "aac", "-shortest", join(folder, "footage.mp4")]);
+      const job = await rt.runner.wait((await rt.runner.enqueue({ kind: "edit-run", input: { ...live, footage: "f_0123456789ab" } })).id);
+      expect(job).toMatchObject({ state: "failed", retryable: true, error: `A live edit cannot start. ${NOT_READY}` });
+      expect(ran).toHaveLength(0);
+      expect(asked[0]!.ATELIER_WHISPER_MODEL).toBe("tiny");
+      state.cached = true;
+      rt.runner.retry(job.id);
+      expect((await rt.runner.wait(job.id)).state).toBe("succeeded");
+      expect(ran).toHaveLength(1);
+      rt.close();
+    });
+
+    test("a simulated edit and a project bundle that brings its own captions never ask", async () => {
+      const { rt, asked, ran } = setup("speech-quiet-edits");
+      await rt.runner.wait((await rt.runner.enqueue({ kind: "edit-run", project_key: key, input: { brief: "x", bundle: BUNDLE } })).id);
+      expect((await rt.runner.wait((await rt.runner.enqueue({ kind: "edit-run", project_key: key, input: { ...live, bundle: BUNDLE } })).id)).state).toBe("succeeded");
+      expect(ran).toHaveLength(2);
+      expect(asked).toHaveLength(0);
+      rt.close();
+    });
+  });
+
   test("cancel stops the editor and leaves the job canceled", async () => {
     let started!: () => void;
     const running = new Promise<void>((r) => (started = r));

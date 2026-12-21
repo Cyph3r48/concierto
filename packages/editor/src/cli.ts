@@ -9,6 +9,7 @@ import { liveLLM, loadLLMConfig } from './llm.ts';
 import { liveRender } from './render.ts';
 import { startServer } from './serve.ts';
 import { scriptedFor, simulate } from './simulate.ts';
+import { fetchSpeech, speechProblem, whisperModel } from './speech.ts';
 import { PROJECT_NAME, loadState, newState } from './state.ts';
 import { fmt, tlDuration } from './timeline.ts';
 import type { ProjectState } from './types.ts';
@@ -23,6 +24,9 @@ const HELP = `atelier: Phase 0 taste-loop CLI
       Edit a ugc-bundle/1 folder and write the result bundle to project/<job>/result/bundle-r<N>. The importer must pass the
       input and the result. --simulate answers with the scripted model: no API key, no network. Without it the live model
       is used (see "Model provider" below). Reads nothing but the bundle; downloads nothing.
+  bun src/cli.ts speech [--check]
+      Download faster-whisper and the Whisper model (ATELIER_WHISPER_MODEL, default "small") once, with the network allowed.
+      Edits run offline and refuse to start on footage that needs speech recognition until this has run. --check only reports.
   bun src/cli.ts report <project>
       Per-round score, tickets with status, and EDL version history.
   bun src/cli.ts simulate [--name demo] [--speed 1] [--seed 1] [--minutes 8] [--fresh] [--escalate]
@@ -74,7 +78,7 @@ async function main(argv: string[]) {
   const { values, positionals } = parseArgs({
     args: argv, allowPositionals: true,
     options: { brief: { type: 'string' }, llm: { type: 'string' }, pack: { type: 'string' }, name: { type: 'string' }, speed: { type: 'string' }, port: { type: 'string' }, seed: { type: 'string' }, minutes: { type: 'string' },
-      fresh: { type: 'boolean' }, escalate: { type: 'boolean' }, simulate: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
+      fresh: { type: 'boolean' }, escalate: { type: 'boolean' }, simulate: { type: 'boolean' }, check: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
   });
   const [cmd, arg] = positionals;
   if (values.help || !cmd) { console.log(HELP); return; }
@@ -84,6 +88,16 @@ async function main(argv: string[]) {
     const s = loadState(join('project', arg));
     if (!s) throw new Error(`no project "${arg}" (looked in project/${arg}/state.json)`);
     console.log(report(s));
+    return;
+  }
+  if (cmd === 'speech') {
+    if (!values.check) {
+      console.log(`Downloading faster-whisper and the Whisper "${whisperModel()}" model (needs the internet, once).`);
+      await fetchSpeech(process.env, (line) => console.log(line));
+    }
+    const problem = await speechProblem();
+    if (problem) throw new Error(problem);
+    console.log(`Speech recognition is ready (Whisper "${whisperModel()}").`);
     return;
   }
   if (cmd === 'run') {

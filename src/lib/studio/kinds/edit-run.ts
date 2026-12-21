@@ -22,6 +22,7 @@ import { JOB_KIND_EDIT_RUN, MAESTRO_LIVE_ESTIMATE_USD, STYLE_PACKS, type EditRun
 import { type Track, validateBundle, writeBundle } from "../../../../packages/bundle/src/index.ts";
 import { checkAll, notReady } from "../../../../packages/editor/src/llm.ts";
 import { type Billing, billingForConfig, LLM_ENV_KEYS, type LLMConfig, parseLLMConfig } from "../../../../packages/editor/src/llm-config.ts";
+import { liveSpeech, type SpeechTools } from "../../../../packages/editor/src/speech.ts";
 import { SCENE_KINDS } from "../../../../packages/editor/src/types.ts";
 import { PROJECT_ROOT } from "../../env.ts";
 import { assertInsideDir, probeMedia, resolveMediaBinary } from "../../studio-media.ts";
@@ -85,6 +86,8 @@ export interface EditServices {
   editor?: EditorRunner;
   /** The environment a live run's provider settings are read from. Default `process.env`; the server passes it merged with the saved Settings. */
   env?: () => NodeJS.ProcessEnv;
+  /** Whether speech recognition is downloaded (asked before a live edit that has to transcribe). Default: the real check, which reads the caches. */
+  speech?: SpeechTools;
 }
 
 export interface EditorRun {
@@ -301,6 +304,7 @@ const latestResult = (dir: string): { dir: string; revision: number } | null => 
 export function createEditRunKind(services: EditServices): JobKind<EditRunInput> {
   const editor = services.editor ?? spawnEditor(services.env);
   const env = () => services.env?.() ?? process.env;
+  const speech = services.speech ?? liveSpeech;
   // A setting the editor cannot read is charged as the strictest kind; the run then stops on the same error.
   const billing = (): Billing => {
     try {
@@ -391,6 +395,12 @@ export function createEditRunKind(services: EditServices): JobKind<EditRunInput>
         const bundleDir = await resolveBundle(ctx, jobDir);
         const checked = validateBundle(bundleDir);
         if (!checked.ok) throw new JobFailure(`The bundle is not valid: ${checked.errors.slice(0, 3).map((e) => `${e.at}: ${e.message}`).join("; ")}`, false);
+        // The editor runs offline, so speech recognition must already be downloaded. Only footage with no captions of its own is transcribed (the importer's rule).
+        // Retryable: once it is downloaded in Settings, Retry works.
+        if (!input.simulate && checked.bundle.captions.cues.length === 0 && checked.bundle.assets.some((a) => a.hasAudio)) {
+          const problem = await speech.problem(editorEnv(false, env()));
+          if (problem) throw new JobFailure(`A live edit cannot start. ${problem}`, true);
+        }
 
         // Lines already in the file belong to an earlier attempt that this one resumes.
         const file = eventsFile(services.editsDir, job.id);

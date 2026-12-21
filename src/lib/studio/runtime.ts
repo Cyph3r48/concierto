@@ -16,6 +16,7 @@ import type { EditorRunner } from "./kinds/edit-run.ts";
 import type { FinishServices } from "./kinds/finish.ts";
 import type { GenerateServices } from "./kinds/generation.ts";
 import { DEFAULT_OLLAMA_HOST } from "../../../packages/editor/src/llm-config.ts";
+import { liveSpeech, type SpeechTools } from "../../../packages/editor/src/speech.ts";
 import { editJobKinds, finishJobKinds, generateJobKinds, researchJobKinds, settingsJobKinds, STUDIO_JOB_KINDS } from "./kinds/index.ts";
 import type { ResearchServices } from "./kinds/services.ts";
 import { createLedger, type Ledger } from "./ledger.ts";
@@ -39,6 +40,8 @@ export interface StudioRuntimeOptions {
   editsDir?: string;
   /** Runs the editor for `edit-run` jobs. Tests pass a stand-in; the default spawns the editor CLI. */
   editor?: EditorRunner;
+  /** Checks for and downloads speech recognition. Tests pass a stand-in; the default runs uv. */
+  speech?: SpeechTools;
   /** The environment live model settings are read from at the start of each job: `process.env` with the saved Settings filled in. Default `process.env`. */
   llmEnv?: () => NodeJS.ProcessEnv;
   /** Replaces the whole kind list (tests). Default: every built-in kind. */
@@ -80,6 +83,8 @@ export interface StudioRuntime {
   elevenlabs: ElevenLabsClient;
   /** The montage engine: plans and builds. */
   montage: MontageEngine;
+  /** Speech recognition: whether it is downloaded, and the download. */
+  speech: SpeechTools;
   projectsDir: string;
   editsDir: string;
   /** The downloader this runtime was given (tests), if any. */
@@ -123,7 +128,8 @@ export function createStudioRuntime(options: StudioRuntimeOptions = {}): StudioR
     autoDownload: options.autoDownload,
   };
   const llmEnv = options.llmEnv ?? (() => process.env);
-  const kinds = options.kinds ?? [...STUDIO_JOB_KINDS, ...researchJobKinds(services), ...generateJobKinds(generate), ...finishJobKinds(finish), ...editJobKinds({ bus, projectsDir, editsDir, editor: options.editor, env: llmEnv }), ...settingsJobKinds({ host: () => llmEnv().OLLAMA_HOST?.trim() || DEFAULT_OLLAMA_HOST }), ...(options.extraKinds ?? [])];
+  const speech = options.speech ?? liveSpeech;
+  const kinds = options.kinds ?? [...STUDIO_JOB_KINDS, ...researchJobKinds(services), ...generateJobKinds(generate), ...finishJobKinds(finish), ...editJobKinds({ bus, projectsDir, editsDir, editor: options.editor, env: llmEnv, speech }), ...settingsJobKinds({ host: () => llmEnv().OLLAMA_HOST?.trim() || DEFAULT_OLLAMA_HOST, speech, env: llmEnv }), ...(options.extraKinds ?? [])];
   runner = createJobRunner({ db, bus, ledger, kinds, lanes: options.lanes });
 
   return {
@@ -135,6 +141,7 @@ export function createStudioRuntime(options: StudioRuntimeOptions = {}): StudioR
     vidlab,
     elevenlabs,
     montage,
+    speech,
     projectsDir,
     editsDir,
     downloader: options.downloader,

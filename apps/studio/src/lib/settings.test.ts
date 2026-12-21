@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Job, LLMModelList, LLMProviderInfo, LLMSettings } from "./contract.ts";
 import { parseRoute } from "./router.ts";
-import { allOnProvider, blockedReason, choiceValue, connectionOf, defaultsOf, draftFor, parseChoice, patchFromDraft, pickerGroups, pullFor, sharedProvider, sightOf } from "./settings.ts";
+import { allOnProvider, blockedReason, choiceValue, connectionOf, defaultsOf, draftFor, parseChoice, patchFromDraft, pickerGroups, pullFor, sharedProvider, sightOf, speechFetchFor } from "./settings.ts";
 
 const roles = ["storyEditor", "cutter", "captioner", "critic"] as const;
 const claude = { storyEditor: "claude-opus-5-5", cutter: "claude-sonnet-5-5", captioner: "claude-haiku-5-5", critic: "claude-opus-5-5" };
@@ -186,6 +186,16 @@ describe("downloads", () => {
     expect(pullFor(jobs, "qwen3-vl:4b")?.id).toBe("c");
     expect(pullFor(jobs.filter((j) => j.id !== "c"), "qwen3-vl:4b")?.id).toBe("b");
     expect(pullFor([], "qwen3-vl:4b")).toBeNull();
+  });
+});
+
+describe("the speech download", () => {
+  const job = (id: string, state: Job["state"], created_at: string, kind = "speech.fetch"): Job => ({ id, kind, state, created_at, input: {} }) as Job;
+  test("the running one wins, else the latest, and model pulls are not speech", () => {
+    const jobs = [job("a", "failed", "2026-01-01"), job("b", "succeeded", "2026-01-02"), job("p", "running", "2026-01-04", "ollama.pull")];
+    expect(speechFetchFor(jobs)?.id).toBe("b");
+    expect(speechFetchFor([...jobs, job("c", "running", "2026-01-00")])?.id).toBe("c");
+    expect(speechFetchFor([])).toBeNull();
   });
 });
 

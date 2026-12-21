@@ -1,6 +1,7 @@
 // Deterministic ingest: ffprobe metadata, ASR words, silences, scene cuts, filler flags. No LLM.
 import { fileURLToPath } from 'node:url';
 import { run } from './proc.ts';
+import { WHISPER_DEPS } from './speech.ts';
 import { buildReel, reelDuration } from './reel.ts';
 import { log } from './state.ts';
 import type { Agent, Asset, MediaIndex, Word } from './types.ts';
@@ -47,7 +48,7 @@ export async function detectScenes(source: string, threshold = 0.3): Promise<num
 
 export async function transcribe(source: string): Promise<Word[]> {
   const script = fileURLToPath(new URL('../scripts/transcribe.py', import.meta.url));
-  const { stdout } = await run('uv', ['run', '--with', 'faster-whisper', '--with', 'av<16', 'python', script, source]);
+  const { stdout } = await run('uv', ['run', ...WHISPER_DEPS, 'python', script, source]);
   return flagFillers(JSON.parse(stdout));
 }
 
