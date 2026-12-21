@@ -799,15 +799,21 @@ export interface EditRunResult {
   simulated: boolean;
 }
 
-/** `POST /api/projects/:key/maestro` and the Maestro tab's form. */
-/** Which model provider a live edit would use and whether it is ready (the editor's `checkLLM`). Simulated edits need none. */
+/**
+ * `GET /api/maestro/llm`: which provider and model each agent of a live edit would use, whether each is ready (the editor's
+ * `checkAll`), and how the edit is charged. Simulated edits need none. Never calls a model; never carries a key.
+ */
 export interface MaestroLLMStatus {
-  provider: string | null;
+  /** Every provider the agents use is ready. */
   ok: boolean;
+  /** One line for the page: that every agent is ready, or which provider is not and why. */
   detail: string;
-  missing?: string[];
-  /** How a live edit on this provider is charged; decides whether the user approves a dollar ceiling. */
+  /** How a live edit is charged, by its strictest provider; decides whether the user approves a dollar ceiling. */
   billing: LLMBilling;
+  /** The providers in use and how each is charged, for the page to name. Empty when the settings cannot run. */
+  billing_label: string;
+  agents: Array<{ role: LLMRoleId; provider: string; model: string | null; ok: boolean; detail: string }>;
+  providers: Array<{ provider: string; ok: boolean; detail: string }>;
 }
 
 // ---------------------------------------------------------------------------
@@ -853,18 +859,38 @@ export interface LLMProviderInfo {
   recommend: Array<{ model: string; size: string; note: string }>;
 }
 
-/** `GET|PUT /api/settings/llm`. Carries no key: `keys` says only whether one is set and where it came from. */
+/** Which provider and model one agent runs, and what decides it. */
+export interface LLMAgent {
+  provider: string;
+  /** The model in force, spelled the way the provider's route spells it; null for Pi's own pick. */
+  model: string | null;
+  source: LLMSource;
+  /** The environment variable that decides this agent when `source` is `env`, so the page can name it. */
+  env_var: string | null;
+}
+
+/** Whether a provider can run now (the editor's `checkLLM`): a key set, Ollama up, a login. `missing` lists models it does not have. */
+export interface LLMReadiness {
+  ok: boolean;
+  detail: string;
+  missing?: string[];
+}
+
+/**
+ * `GET|PUT /api/settings/llm`. Carries no key: `connections.keys` says only whether one is set and where it came from.
+ * Every agent has its own provider and model; the connections are what reaching the providers takes, shared by whoever uses them.
+ */
 export interface LLMSettings {
   providers: LLMProviderInfo[];
-  provider: { id: string; source: LLMSource };
-  /** The model each agent uses with the provider in force. */
-  models: Record<LLMRoleId, { model: string | null; source: LLMSource }>;
-  /** What is saved for each provider, so the page can show it when you switch. */
-  saved_models: Record<string, Partial<Record<LLMRoleId, string>>>;
-  ollama_host: { value: string; source: LLMSource; loopback: boolean };
-  /** How Ollama Cloud is reached. `default` is direct unless OLLAMA_HOST names an Ollama on this computer. */
-  ollama_connection: { value: LLMConnectionId; source: LLMSource };
-  keys: { anthropic: "env" | "saved" | null; openai: "env" | "saved" | null; ollama: "env" | "saved" | null };
+  agents: Record<LLMRoleId, LLMAgent>;
+  connections: {
+    ollama_host: { value: string; source: LLMSource; loopback: boolean };
+    /** How Ollama Cloud is reached. `default` is direct unless OLLAMA_HOST names an Ollama on this computer. */
+    ollama_connection: { value: LLMConnectionId; source: LLMSource };
+    keys: { anthropic: "env" | "saved" | null; openai: "env" | "saved" | null; ollama: "env" | "saved" | null };
+  };
+  /** Each provider, as the connections stand now. Providers no agent uses are checked for their connection alone. */
+  readiness: Record<string, LLMReadiness>;
   /** Why the settings in force cannot run, in words; null when they can. */
   config_error: string | null;
   /** Where the settings are saved, relative to the project; null in memory. */
@@ -893,14 +919,26 @@ export interface LLMModelList {
   other_count: number;
 }
 
-/** `POST /api/settings/llm/test`. */
+/** `GET /api/settings/llm/models` with no provider: every provider's list, by provider id. */
+export interface LLMModelLists {
+  lists: Record<string, LLMModelList>;
+}
+
+/** One provider's readiness, and with `call` the one tiny request sent to it. */
 export interface LLMTestResult {
   provider: string;
   ok: boolean;
   detail: string;
   missing?: string[];
-  /** Present when a real call was asked for. */
+  /** Present when a real call was asked for: the model of the agent it was sent as. */
   call?: { ok: boolean; model: string; ms: number; detail: string };
+}
+
+/** `POST /api/settings/llm/test`: every provider the agents use (or the one asked for), each checked once. */
+export interface LLMTestReport {
+  ok: boolean;
+  detail: string;
+  results: LLMTestResult[];
 }
 
 /** What the `ollama.pull` job returns. */

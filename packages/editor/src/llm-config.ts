@@ -178,7 +178,7 @@ export function piModelId(t: TargetOf<'chatgpt' | 'pi'>): string | undefined {
 }
 
 /** The model an agent runs, spelled the way its provider's route spells it. */
-export function agentModel(connections: LLMConnections, role: LLMRole, choice: AgentChoice): string | undefined {
+export function agentModel(connections: Pick<LLMConnections, 'ollamaVia'>, role: LLMRole, choice: AgentChoice): string | undefined {
   const via = choice.provider === 'ollama' ? connections.ollamaVia : undefined;
   const id = choice.model ?? defaultsFor(choice.provider, via)[role];
   return id === undefined ? id : canonicalModel(choice.provider, id, via);
@@ -276,7 +276,7 @@ export function parseRoleSpec(spec: string): { provider?: Provider; model?: stri
  * provider for every agent: a role setting that names another provider is dropped, not run on a model that provider lacks.
  */
 export function parseRoles(env: Record<string, string | undefined>, flags: { provider?: string } = {}): Record<LLMRole, AgentChoice> {
-  const everyone = parseProvider(flags.provider ?? (env.MAESTRO_LLM || 'anthropic'));
+  const everyone = parseProvider(flags.provider ?? (env.MAESTRO_LLM?.trim() || 'anthropic'));
   const bare = env.MAESTRO_MODEL?.trim() || undefined;
   return Object.fromEntries(LLM_ROLES.map((r) => {
     const spec = parseRoleSpec(env[ROLE_MODEL_ENV[r]] ?? '');

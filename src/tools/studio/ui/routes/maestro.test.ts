@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { EditRunResult, Job, SceneHistory } from "../../../../../apps/studio/src/lib/contract.ts";
+import type { EditRunResult, Job, MaestroLLMStatus, SceneHistory } from "../../../../../apps/studio/src/lib/contract.ts";
 import { fakeEditor, SCRIPT } from "../../../../lib/studio/kinds/edit-run.fixture.ts";
 import { builtProject } from "../../../../lib/studio/montage/built-project.fixture.ts";
 import { createStudioProject } from "../../../../lib/studio-project.ts";
@@ -143,28 +143,50 @@ describe("a standalone edit from imported footage", () => {
   });
 });
 
-describe("the live model's readiness", () => {
+describe("the live models' readiness", () => {
   const saved = { ...process.env };
+  const VARS = ["MAESTRO_LLM", "MAESTRO_MODEL_CRITIC", "MAESTRO_MODEL_CUTTER", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"];
   afterAll(() => {
-    for (const k of ["MAESTRO_LLM", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"]) saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k]);
+    for (const k of VARS) saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k]);
   });
-  const status = async () => (await fetch(`${server.url}/api/maestro/llm`)).json() as Promise<{ provider: string | null; ok: boolean; detail: string }>;
+  const status = async () => (await fetch(`${server.url}/api/maestro/llm`)).json() as Promise<MaestroLLMStatus>;
 
-  test("names the provider and whether it is ready, without ever returning a key", async () => {
+  test("names the provider and model of every agent and whether each is ready, without ever returning a key", async () => {
     process.env.MAESTRO_LLM = "openai";
     process.env.OPENAI_API_KEY = "sk-test-secret-value";
-    expect(await status()).toMatchObject({ provider: "openai", ok: true });
+    const s = await status();
+    expect(s).toMatchObject({ ok: true, billing: "per-call", billing_label: "OpenAI (billed per use)", providers: [{ provider: "openai", ok: true }] });
+    expect(s.agents.map((a) => [a.role, a.provider, a.model, a.ok])).toEqual([["storyEditor", "openai", "gpt-5", true], ["cutter", "openai", "gpt-5-mini", true], ["captioner", "openai", "gpt-5-nano", true], ["critic", "openai", "gpt-5", true]]);
     delete process.env.OPENAI_API_KEY;
-    expect(await status()).toMatchObject({ provider: "openai", ok: false, detail: "OPENAI_API_KEY is not set" });
+    expect(await status()).toMatchObject({ ok: false, detail: "OpenAI: OPENAI_API_KEY is not set", providers: [{ provider: "openai", ok: false, detail: "OPENAI_API_KEY is not set" }] });
     process.env.OPENAI_API_KEY = "sk-test-secret-value";
     expect(JSON.stringify(await status())).not.toContain("secret");
+  });
+
+  test("agents on different providers are each checked by their own provider, and billed by the strictest", async () => {
+    process.env.MAESTRO_LLM = "openai";
+    process.env.OPENAI_API_KEY = "sk-test-secret-value";
+    process.env.MAESTRO_MODEL_CRITIC = "anthropic/claude-opus-5-5";
+    delete process.env.ANTHROPIC_API_KEY;
+    const s = await status();
+    expect(s.ok).toBe(false);
+    expect(s.detail).toBe("Claude: ANTHROPIC_API_KEY is not set");
+    expect(s.providers.map((p) => [p.provider, p.ok]).sort()).toEqual([["anthropic", false], ["openai", true]]);
+    expect(s.agents.map((a) => [a.role, a.provider, a.ok])).toEqual([["storyEditor", "openai", true], ["cutter", "openai", true], ["captioner", "openai", true], ["critic", "anthropic", false]]);
+    expect(s).toMatchObject({ billing: "per-call", billing_label: "OpenAI (billed per use), Claude (billed per use)" });
+    process.env.ANTHROPIC_API_KEY = "sk-ant-test-secret";
+    expect((await status()).ok).toBe(true);
+    // With no per-call agent left, the edit is not billed per call (Ollama Cloud with no key is checked without any network).
+    process.env.MAESTRO_LLM = "ollama";
+    process.env.MAESTRO_MODEL_CRITIC = "ollama/kimi-k3.1-pro";
+    expect(await status()).toMatchObject({ billing: "plan", ok: false, billing_label: "Ollama Cloud (plan limits)" });
   });
 
   test("an unknown provider is reported in words, not a 500", async () => {
     process.env.MAESTRO_LLM = "nope";
     const s = await status();
     expect(s.ok).toBe(false);
-    expect(s.provider).toBeNull();
+    expect(s.agents).toEqual([]);
     expect(s.detail).toContain("unknown LLM provider");
   });
 });

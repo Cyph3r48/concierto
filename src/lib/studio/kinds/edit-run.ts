@@ -8,18 +8,20 @@
  * step and the Maestro page. Nothing here imports the editor's agents: the seam is the bundle
  * folder in, the bundle folder and the event file out.
  *
- * `simulate` (the default) uses the editor's scripted model: no key, no network. A live run on a
- * per-call provider (Claude, OpenAI) is billed per use, so it must carry `approved_usd` at or above the
- * quoted estimate. A live run on a plan provider (ChatGPT subscription, Ollama Cloud, Pi) or a free one
- * (the local model) has no per-call charge and needs no dollar approval. The provider is the one in
- * force when the job is made (the environment, else the saved Settings).
+ * `simulate` (the default) uses the editor's scripted model: no key, no network. Each agent of a live run
+ * has its own provider. If any is per-call (Claude, OpenAI) the run is billed per use, so it must carry
+ * `approved_usd` at or above the quoted estimate. A run on plan providers (ChatGPT subscription, Ollama
+ * Cloud, Pi) and free ones (the local model) has no per-call charge and needs no dollar approval. A live
+ * run does not start unless every provider its agents use is ready. The providers are the ones in force
+ * when the job is made (the environment, else the saved Settings).
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { JOB_KIND_EDIT_RUN, MAESTRO_LIVE_ESTIMATE_USD, STYLE_PACKS, type EditRunResult, type EditTicket, type SceneEventWire, type StylePackId } from "../../../../apps/studio/src/lib/contract.ts";
 import { type Track, validateBundle, writeBundle } from "../../../../packages/bundle/src/index.ts";
-import { billingFor, LLM_ENV_KEYS } from "../../../../packages/editor/src/llm-config.ts";
+import { checkAll, notReady } from "../../../../packages/editor/src/llm.ts";
+import { type Billing, billingForConfig, LLM_ENV_KEYS, type LLMConfig, parseLLMConfig } from "../../../../packages/editor/src/llm-config.ts";
 import { SCENE_KINDS } from "../../../../packages/editor/src/types.ts";
 import { PROJECT_ROOT } from "../../env.ts";
 import { assertInsideDir, probeMedia } from "../../studio-media.ts";
@@ -270,7 +272,26 @@ const latestResult = (dir: string): { dir: string; revision: number } | null => 
 
 export function createEditRunKind(services: EditServices): JobKind<EditRunInput> {
   const editor = services.editor ?? spawnEditor(services.env);
-  const billing = () => billingFor(services.env?.() ?? process.env);
+  const env = () => services.env?.() ?? process.env;
+  // A setting the editor cannot read is charged as the strictest kind; the run then stops on the same error.
+  const billing = (): Billing => {
+    try {
+      return billingForConfig(parseLLMConfig(env())).billing;
+    } catch {
+      return "per-call";
+    }
+  };
+
+  /** Why a live edit cannot start (the settings cannot run, or a provider its agents use is not ready), or null. */
+  async function liveProblem(): Promise<string | null> {
+    let config: LLMConfig;
+    try {
+      config = parseLLMConfig(env());
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
+    return notReady(Object.values((await checkAll(config)).byProvider));
+  }
 
   /** Which bundle folder the job edits, built first when it comes from footage. */
   async function resolveBundle(ctx: JobContext<EditRunInput>, jobDir: string): Promise<string> {
@@ -334,6 +355,10 @@ export function createEditRunKind(services: EditServices): JobKind<EditRunInput>
       const jobDir = jobFolder(services.editsDir, job.id);
       mkdirSync(jobDir, { recursive: true });
       try {
+        if (!input.simulate) {
+          const problem = await liveProblem();
+          if (problem) throw new JobFailure(`A live edit cannot start. ${problem}`, false);
+        }
         progress(0.02, "Preparing the bundle");
         const bundleDir = await resolveBundle(ctx, jobDir);
         const checked = validateBundle(bundleDir);

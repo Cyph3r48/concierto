@@ -176,3 +176,9 @@ export async function checkAll(config: LLMConfig): Promise<{ byProvider: Partial
   })) as Record<LLMRole, RoleStatus>;
   return { byProvider, roles };
 }
+
+/** One line naming each provider that is not ready and why, or null when every one is. */
+export function notReady(statuses: Iterable<{ provider: Provider; ok: boolean; detail: string }>): string | null {
+  const bad = [...statuses].filter((s) => !s.ok);
+  return bad.length ? bad.map((s) => `${PROVIDER_TABLE[s.provider].label}: ${s.detail}`).join('; ') : null;
+}

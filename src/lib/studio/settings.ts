@@ -1,9 +1,12 @@
 /**
- * The saved AI-model settings: which provider, which model per agent, how Ollama Cloud is reached, the Ollama host and the three API keys.
+ * The saved AI-model settings: which provider and model each agent uses, how Ollama Cloud is reached, the Ollama host and the three API keys.
  *
  * One file, `data/settings.json` (override with STUDIO_SETTINGS), mode 0600, written atomically. `data/` is not in git.
- * The environment always wins: a variable that is set (in the shell or in `.env`) beats the saved value for that field,
- * and the page shows which one is in force. The editor job reads the file when it starts, so a change needs no restart.
+ * The file is `{version: 2, llm: {agents: {<agent>: {provider, model}}, connections: {keys, ollamaHost, ollamaVia}}}`; a version 1 file
+ * (one provider for every agent, a model list per provider) is converted when it is read and rewritten as version 2 at the next save.
+ * The environment always wins: `MAESTRO_LLM` and `MAESTRO_MODEL` (one provider and model for every agent) and `MAESTRO_MODEL_<AGENT>`
+ * beat what the page saved, and the page shows which one is in force. Every other variable beats the saved value for its own field.
+ * The editor job reads the file when it starts, so a change needs no restart.
  *
  * Keys are write-only. Nothing here returns one to a caller that serves a browser: `describeLLM` says only whether a key
  * is set and where it came from.
@@ -11,18 +14,19 @@
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { availableParallelism, freemem, totalmem } from "node:os";
 import { dirname, join } from "node:path";
-import type { LLMSettings } from "../../../apps/studio/src/lib/contract.ts";
-import { canonicalModel, DEFAULT_OLLAMA_HOST, defaultsFor, isLoopbackHost, LLM_ROLES, OLLAMA_CONNECTIONS, ollamaConnection, parseLLMConfig, PROVIDER_TABLE, PROVIDERS, ROLE_MODEL_ENV, stripV1 } from "../../../packages/editor/src/llm-config.ts";
-import type { OllamaConnection, Provider } from "../../../packages/editor/src/llm-config.ts";
+import type { LLMReadiness, LLMSettings } from "../../../apps/studio/src/lib/contract.ts";
+import { agentModel, canonicalModel, DEFAULT_OLLAMA_HOST, isLoopbackHost, LLM_ROLES, OLLAMA_CONNECTIONS, ollamaConnection, parseLLMConfig, parseRoles, PROVIDER_TABLE, PROVIDERS, ROLE_MODEL_ENV, stripV1 } from "../../../packages/editor/src/llm-config.ts";
+import type { AgentChoice, OllamaConnection, Provider } from "../../../packages/editor/src/llm-config.ts";
 import type { LLMRole } from "../../../packages/editor/src/types.ts";
 import { PROJECT_ROOT } from "../env.ts";
 
-export type RoleModels = Partial<Record<LLMRole, string>>;
+/** One agent's saved choice. No `model`: the provider's default. */
+export interface SavedAgent {
+  provider: Provider;
+  model?: string;
+}
 
-export interface SavedLLM {
-  provider?: Provider;
-  /** Each provider keeps its own choices, so switching away and back loses nothing. */
-  models: Partial<Record<Provider, RoleModels>>;
+export interface SavedConnections {
   ollamaHost?: string;
   /** How Ollama Cloud is reached. Unset: direct, unless a host is saved or set (an Ollama app on that host). */
   ollamaVia?: OllamaConnection;
@@ -31,10 +35,15 @@ export interface SavedLLM {
   ollamaKey?: string;
 }
 
-/** What a PUT may change. `null` clears a field. */
+/** An agent with no saved choice runs on Claude's default model for it. */
+export interface SavedLLM {
+  agents: Partial<Record<LLMRole, SavedAgent>>;
+  connections: SavedConnections;
+}
+
+/** What a PUT may change. For an agent, `null` clears the choice; a `model` of `null` or none means the provider's default. */
 export interface LLMPatch {
-  provider?: Provider;
-  models?: Partial<Record<Provider, Partial<Record<LLMRole, string | null>>>>;
+  agents?: Partial<Record<LLMRole, { provider: Provider; model?: string | null } | null>>;
   ollamaHost?: string | null;
   /** The user confirmed that `ollamaHost` is not on this computer. */
   allowRemoteHost?: boolean;
@@ -64,22 +73,8 @@ const isSet = (v: string | undefined): v is string => v !== undefined && v.trim(
 
 const asString = (v: unknown, ok: RegExp): string | undefined => (typeof v === "string" && ok.test(v) ? v : undefined);
 
-/** The file is the owner's to edit, so a field that does not fit is dropped, not fatal. */
-export function parseSaved(raw: unknown): SavedLLM {
-  const llm = (raw && typeof raw === "object" ? (raw as { llm?: unknown }).llm : null) as Record<string, unknown> | null;
-  const out: SavedLLM = { models: {} };
-  if (!llm || typeof llm !== "object") return out;
-  if (PROVIDERS.includes(llm.provider as Provider)) out.provider = llm.provider as Provider;
-  const models = llm.models && typeof llm.models === "object" ? (llm.models as Record<string, unknown>) : {};
-  for (const p of PROVIDERS) {
-    const per = models[p] && typeof models[p] === "object" ? (models[p] as Record<string, unknown>) : {};
-    const kept: RoleModels = {};
-    for (const r of LLM_ROLES) {
-      const m = asString(per[r], MODEL_RE);
-      if (m) kept[r] = canonicalModel(p, m);
-    }
-    if (Object.keys(kept).length) out.models[p] = kept;
-  }
+function parseConnections(llm: Record<string, unknown>): SavedConnections {
+  const out: SavedConnections = {};
   if (typeof llm.ollamaHost === "string") {
     try {
       out.ollamaHost = normalizeOllamaHost(llm.ollamaHost);
@@ -94,6 +89,39 @@ export function parseSaved(raw: unknown): SavedLLM {
   if (a) out.anthropicKey = a;
   if (o) out.openaiKey = o;
   if (k) out.ollamaKey = k;
+  return out;
+}
+
+const asObject = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+/**
+ * The file is the owner's to edit, so a field that does not fit is dropped, not fatal. A version 1 file kept one provider for every
+ * agent and a model list per provider: each agent becomes that provider with its model there (the other providers' lists are not kept).
+ */
+export function parseSaved(raw: unknown): SavedLLM {
+  const file = asObject(raw);
+  const llm = asObject(file.llm);
+  const out: SavedLLM = { agents: {}, connections: {} };
+  if (file.version === 2 || "agents" in llm || "connections" in llm) {
+    const agents = asObject(llm.agents);
+    for (const r of LLM_ROLES) {
+      const a = asObject(agents[r]);
+      if (!PROVIDERS.includes(a.provider as Provider)) continue;
+      const provider = a.provider as Provider;
+      const model = asString(a.model, MODEL_RE);
+      out.agents[r] = model ? { provider, model: canonicalModel(provider, model) } : { provider };
+    }
+    out.connections = parseConnections(asObject(llm.connections));
+    return out;
+  }
+  const chosen = PROVIDERS.includes(llm.provider as Provider) ? (llm.provider as Provider) : undefined;
+  const models = asObject(asObject(llm.models)[chosen ?? "anthropic"]);
+  for (const r of LLM_ROLES) {
+    const model = asString(models[r], MODEL_RE);
+    // An agent the file never chose anything for stays unset: it already means Claude's default.
+    if (chosen || model) out.agents[r] = { provider: chosen ?? "anthropic", ...(model ? { model: canonicalModel(chosen ?? "anthropic", model) } : {}) };
+  }
+  out.connections = parseConnections(llm);
   return out;
 }
 
@@ -118,28 +146,26 @@ function parseKey(v: unknown, label: string): string | null {
 }
 
 export function parsePatch(body: Record<string, unknown>): LLMPatch {
-  const allowed = ["provider", "models", "ollama_host", "ollama_connection", "allow_remote_host", "anthropic_key", "openai_key", "ollama_key"];
+  const allowed = ["agents", "ollama_host", "ollama_connection", "allow_remote_host", "anthropic_key", "openai_key", "ollama_key"];
   const extra = Object.keys(body).filter((k) => !allowed.includes(k));
   if (extra.length) throw new SettingsError(`Unknown field(s): ${extra.join(", ")}`);
   const patch: LLMPatch = {};
-  if (body.provider !== undefined) {
-    if (!PROVIDERS.includes(body.provider as Provider)) throw new SettingsError(`provider must be one of: ${PROVIDERS.join(", ")}`);
-    patch.provider = body.provider as Provider;
-  }
-  if (body.models !== undefined) {
-    const models = body.models as Record<string, unknown> | null;
-    if (!models || typeof models !== "object" || Array.isArray(models)) throw new SettingsError("models must be an object keyed by provider");
-    patch.models = {};
-    for (const [p, per] of Object.entries(models)) {
-      if (!PROVIDERS.includes(p as Provider)) throw new SettingsError(`models: unknown provider "${p}"`);
-      if (!per || typeof per !== "object" || Array.isArray(per)) throw new SettingsError(`models.${p} must be an object keyed by agent`);
-      const roles: Partial<Record<LLMRole, string | null>> = {};
-      for (const [r, m] of Object.entries(per)) {
-        if (!LLM_ROLES.includes(r as LLMRole)) throw new SettingsError(`models.${p}: unknown agent "${r}"`);
-        if (m !== null && m !== "" && (typeof m !== "string" || !MODEL_RE.test(m.trim()))) throw new SettingsError(`models.${p}.${r} is not a model name`);
-        roles[r as LLMRole] = m === null || m === "" ? null : canonicalModel(p as Provider, (m as string).trim());
+  if (body.agents !== undefined) {
+    const agents = body.agents as Record<string, unknown> | null;
+    if (!agents || typeof agents !== "object" || Array.isArray(agents)) throw new SettingsError("agents must be an object keyed by agent");
+    patch.agents = {};
+    for (const [r, a] of Object.entries(agents)) {
+      if (!LLM_ROLES.includes(r as LLMRole)) throw new SettingsError(`agents: unknown agent "${r}"`);
+      if (a === null) {
+        patch.agents[r as LLMRole] = null;
+        continue;
       }
-      patch.models[p as Provider] = roles;
+      const choice = a as { provider?: unknown; model?: unknown };
+      if (typeof a !== "object" || Array.isArray(a) || !PROVIDERS.includes(choice.provider as Provider)) throw new SettingsError(`agents.${r}.provider must be one of: ${PROVIDERS.join(", ")}`);
+      const provider = choice.provider as Provider;
+      const m = choice.model;
+      if (m !== undefined && m !== null && m !== "" && (typeof m !== "string" || !MODEL_RE.test(m.trim()))) throw new SettingsError(`agents.${r}.model is not a model name`);
+      patch.agents[r as LLMRole] = { provider, model: m === undefined || m === null || m === "" ? null : canonicalModel(provider, (m as string).trim()) };
     }
   }
   if (body.ollama_host !== undefined) {
@@ -167,34 +193,29 @@ export function parsePatch(body: Record<string, unknown>): LLMPatch {
 
 /** The saved settings after the patch. Throws a SettingsError when the result cannot run. */
 export function applyPatch(saved: SavedLLM, patch: LLMPatch): SavedLLM {
-  const next: SavedLLM = { ...saved, models: structuredClone(saved.models) };
-  if (patch.provider !== undefined) next.provider = patch.provider;
-  for (const [p, roles] of Object.entries(patch.models ?? {}) as [Provider, Partial<Record<LLMRole, string | null>>][]) {
-    const kept: RoleModels = { ...next.models[p] };
-    for (const [r, m] of Object.entries(roles) as [LLMRole, string | null][]) {
-      if (m === null) delete kept[r];
-      else kept[r] = m;
-    }
-    if (Object.keys(kept).length) next.models[p] = kept;
-    else delete next.models[p];
+  const next: SavedLLM = { agents: { ...saved.agents }, connections: { ...saved.connections } };
+  for (const [r, a] of Object.entries(patch.agents ?? {}) as [LLMRole, { provider: Provider; model?: string | null } | null][]) {
+    if (a === null) delete next.agents[r];
+    else next.agents[r] = a.model ? { provider: a.provider, model: a.model } : { provider: a.provider };
   }
+  const c = next.connections;
   if (patch.ollamaHost !== undefined) {
-    if (patch.ollamaHost === null) delete next.ollamaHost;
+    if (patch.ollamaHost === null) delete c.ollamaHost;
     else {
       if (!isLoopbackHost(patch.ollamaHost) && patch.allowRemoteHost !== true) {
         throw new SettingsError(`${patch.ollamaHost} is not on this computer. Your prompts and video frames would be sent to it. Confirm that you mean it, or use 127.0.0.1:11434.`);
       }
-      next.ollamaHost = patch.ollamaHost;
+      c.ollamaHost = patch.ollamaHost;
     }
   }
   if (patch.ollamaVia !== undefined) {
-    if (patch.ollamaVia === null) delete next.ollamaVia;
-    else next.ollamaVia = patch.ollamaVia;
+    if (patch.ollamaVia === null) delete c.ollamaVia;
+    else c.ollamaVia = patch.ollamaVia;
   }
   for (const [field, value] of [["anthropicKey", patch.anthropicKey], ["openaiKey", patch.openaiKey], ["ollamaKey", patch.ollamaKey]] as const) {
     if (value === undefined) continue;
-    if (value === null) delete next[field];
-    else next[field] = value;
+    if (value === null) delete c[field];
+    else c[field] = value;
   }
   try {
     parseLLMConfig(mergeLLMEnv({}, next));
@@ -204,33 +225,33 @@ export function applyPatch(saved: SavedLLM, patch: LLMPatch): SavedLLM {
   return next;
 }
 
-/** The provider that is in force: the environment's, else the saved one, else Claude. Null when MAESTRO_LLM is not a provider. */
-function effectiveProvider(env: Record<string, string | undefined>, saved: SavedLLM): Provider | null {
-  if (isSet(env.MAESTRO_LLM)) {
-    const p = env.MAESTRO_LLM.trim().toLowerCase();
-    return PROVIDERS.includes(p as Provider) ? (p as Provider) : null;
-  }
-  return saved.provider ?? "anthropic";
+/** Which variable puts this agent in the environment's hands: its own, or the one provider and model for every agent. Null when the page decides. */
+function envVarFor(env: Record<string, string | undefined>, role: LLMRole): string | null {
+  for (const key of [ROLE_MODEL_ENV[role], "MAESTRO_LLM", "MAESTRO_MODEL"]) if (isSet(env[key])) return key;
+  return null;
 }
 
 /**
  * `env` with the saved values filled in for every LLM variable it leaves unset. The result has the shape the editor
  * reads (`LLM_ENV_KEYS`), so one object serves the status check in this process and the child the job starts.
- * An environment-set MAESTRO_MODEL stands for every agent, so it also switches off the saved per-agent choices.
+ * Each saved agent becomes `MAESTRO_MODEL_<AGENT>=<provider>/<model>` for an agent the environment does not decide. An
+ * environment-set MAESTRO_LLM or MAESTRO_MODEL stands for every agent, so it also switches the saved agents off.
  */
 export function mergeLLMEnv(env: NodeJS.ProcessEnv, saved: SavedLLM): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = { ...env };
   const fill = (key: string, value: string | undefined) => {
     if (value !== undefined && !isSet(env[key])) out[key] = value;
   };
-  fill("MAESTRO_LLM", saved.provider);
-  const provider = effectiveProvider(env, saved);
-  if (provider && !isSet(env.MAESTRO_MODEL)) for (const r of LLM_ROLES) fill(ROLE_MODEL_ENV[r], saved.models[provider]?.[r]);
-  fill("OLLAMA_HOST", saved.ollamaHost);
-  fill("OLLAMA_CLOUD_VIA", saved.ollamaVia);
-  fill("ANTHROPIC_API_KEY", saved.anthropicKey);
-  fill("OPENAI_API_KEY", saved.openaiKey);
-  fill("OLLAMA_API_KEY", saved.ollamaKey);
+  for (const r of LLM_ROLES) {
+    const a = saved.agents[r];
+    if (a && envVarFor(env, r) === null) out[ROLE_MODEL_ENV[r]] = `${a.provider}/${a.model ?? ""}`;
+  }
+  const c = saved.connections;
+  fill("OLLAMA_HOST", c.ollamaHost);
+  fill("OLLAMA_CLOUD_VIA", c.ollamaVia);
+  fill("ANTHROPIC_API_KEY", c.anthropicKey);
+  fill("OPENAI_API_KEY", c.openaiKey);
+  fill("OLLAMA_API_KEY", c.ollamaKey);
   return out;
 }
 
@@ -240,10 +261,9 @@ export function mergeLLMEnv(env: NodeJS.ProcessEnv, saved: SavedLLM): NodeJS.Pro
 
 type Source = "env" | "saved" | "default";
 
-/** The settings as the page sees them. Carries no key: only whether each is set, and by what. */
-export function describeLLM(env: NodeJS.ProcessEnv, saved: SavedLLM, extra: { problem?: string | null; file?: string | null } = {}): LLMSettings {
+/** The settings as the page sees them. Carries no key: only whether each is set, and by what. `readiness` is what the caller found by asking each provider. */
+export function describeLLM(env: NodeJS.ProcessEnv, saved: SavedLLM, extra: { problem?: string | null; file?: string | null; readiness?: Record<string, LLMReadiness> } = {}): LLMSettings {
   const merged = mergeLLMEnv(env, saved);
-  const provider = effectiveProvider(env, saved) ?? "anthropic";
   const src = (key: string, savedValue: unknown): Source => (isSet(env[key]) ? "env" : savedValue !== undefined ? "saved" : "default");
 
   let configError: string | null = null;
@@ -260,14 +280,19 @@ export function describeLLM(env: NodeJS.ProcessEnv, saved: SavedLLM, extra: { pr
   } catch {
     // an unusable OLLAMA_CLOUD_VIA is already reported as config_error
   }
-  const spell = (p: Provider, id: string) => canonicalModel(p, id, p === "ollama" ? connection : undefined);
-  const models = {} as LLMSettings["models"];
-  for (const r of LLM_ROLES) {
-    const envModel = isSet(env[ROLE_MODEL_ENV[r]]) ? env[ROLE_MODEL_ENV[r]]!.trim() : isSet(env.MAESTRO_MODEL) ? env.MAESTRO_MODEL.trim() : null;
-    const roleEnv = envModel === null ? null : spell(provider, envModel);
-    const savedModel = saved.models[provider]?.[r];
-    models[r] = roleEnv ? { model: roleEnv, source: "env" } : savedModel ? { model: spell(provider, savedModel), source: "saved" } : { model: defaultsFor(provider, provider === "ollama" ? connection : undefined)[r] ?? null, source: "default" };
+  let choices: Record<LLMRole, AgentChoice>;
+  try {
+    choices = parseRoles(merged);
+  } catch {
+    choices = Object.fromEntries(LLM_ROLES.map((r) => [r, { provider: "anthropic" }])) as Record<LLMRole, AgentChoice>;
   }
+  const agents = Object.fromEntries(
+    LLM_ROLES.map((r) => {
+      const envVar = envVarFor(env, r);
+      const source: Source = envVar ? "env" : saved.agents[r] ? "saved" : "default";
+      return [r, { provider: choices[r].provider, model: agentModel({ ollamaVia: connection }, r, choices[r]) ?? null, source, env_var: envVar }];
+    }),
+  ) as LLMSettings["agents"];
   const host = merged.OLLAMA_HOST?.trim() || DEFAULT_OLLAMA_HOST;
   let loopback = true;
   try {
@@ -275,6 +300,7 @@ export function describeLLM(env: NodeJS.ProcessEnv, saved: SavedLLM, extra: { pr
   } catch {
     loopback = false;
   }
+  const c = saved.connections;
   return {
     providers: PROVIDERS.map((id) => {
       const t = PROVIDER_TABLE[id];
@@ -294,16 +320,17 @@ export function describeLLM(env: NodeJS.ProcessEnv, saved: SavedLLM, extra: { pr
         recommend: (t.recommend ?? []).map((x) => ({ ...x })),
       };
     }),
-    provider: { id: provider, source: src("MAESTRO_LLM", saved.provider) },
-    models,
-    saved_models: Object.fromEntries(PROVIDERS.flatMap((p) => (saved.models[p] ? [[p, Object.fromEntries(Object.entries(saved.models[p]!).map(([r, m]) => [r, spell(p, m)]))]] : []))),
-    ollama_host: { value: host, source: src("OLLAMA_HOST", saved.ollamaHost), loopback },
-    ollama_connection: { value: connection, source: src("OLLAMA_CLOUD_VIA", saved.ollamaVia) },
-    keys: {
-      anthropic: isSet(env.ANTHROPIC_API_KEY) ? "env" : saved.anthropicKey ? "saved" : null,
-      openai: isSet(env.OPENAI_API_KEY) ? "env" : saved.openaiKey ? "saved" : null,
-      ollama: isSet(env.OLLAMA_API_KEY) ? "env" : saved.ollamaKey ? "saved" : null,
+    agents,
+    connections: {
+      ollama_host: { value: host, source: src("OLLAMA_HOST", c.ollamaHost), loopback },
+      ollama_connection: { value: connection, source: src("OLLAMA_CLOUD_VIA", c.ollamaVia) },
+      keys: {
+        anthropic: isSet(env.ANTHROPIC_API_KEY) ? "env" : c.anthropicKey ? "saved" : null,
+        openai: isSet(env.OPENAI_API_KEY) ? "env" : c.openaiKey ? "saved" : null,
+        ollama: isSet(env.OLLAMA_API_KEY) ? "env" : c.ollamaKey ? "saved" : null,
+      },
     },
+    readiness: extra.readiness ?? {},
     config_error: configError ?? extra.problem ?? null,
     file: extra.file ?? null,
     machine: { memory_gb: Math.round(totalmem() / 2 ** 30), free_gb: Math.round((freemem() / 2 ** 30) * 10) / 10, cpus: availableParallelism() },
@@ -324,7 +351,7 @@ export interface SettingsStore {
   path: string | null;
 }
 
-const EMPTY: SavedLLM = { models: {} };
+const EMPTY: SavedLLM = { agents: {}, connections: {} };
 
 export function createSettingsStore(path: string | null): SettingsStore {
   let memory: SavedLLM = EMPTY;
@@ -345,7 +372,7 @@ export function createSettingsStore(path: string | null): SettingsStore {
       if (problem) throw new SettingsError(problem, 409);
       const next = applyPatch(saved, patch);
       if (path === null) memory = next;
-      else writeAtomic(path, `${JSON.stringify({ version: 1, llm: next }, null, 2)}\n`);
+      else writeAtomic(path, `${JSON.stringify({ version: 2, llm: next }, null, 2)}\n`);
       return next;
     },
     llmEnv: (base = process.env) => mergeLLMEnv(base, read().saved),

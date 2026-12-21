@@ -9,8 +9,8 @@ import { closeSync, existsSync, mkdirSync, openSync, readSync, renameSync, rmSyn
 import { extname, join } from "node:path";
 import { type EditJobBody, type EditRunResult, JOB_KIND_EDIT_RUN, type MaestroLLMStatus, type SceneHistory, STYLE_PACKS, type StylePackId } from "../../../../../apps/studio/src/lib/contract.ts";
 import { detectMedia, HEAD_BYTES } from "../../../../../packages/bundle/src/media.ts";
-import { checkLLM } from "../../../../../packages/editor/src/llm.ts";
-import { billingFor, parseLLMConfig } from "../../../../../packages/editor/src/llm-config.ts";
+import { checkAll, notReady } from "../../../../../packages/editor/src/llm.ts";
+import { billingForConfig, LLM_ROLES, parseLLMConfig } from "../../../../../packages/editor/src/llm-config.ts";
 import { eventsFile, jobFolder, readEvents } from "../../../../lib/studio/kinds/edit-run.ts";
 import { JobError } from "../../../../lib/studio/jobs.ts";
 import { ExportRefusal, exportBundle } from "../../../../lib/studio/montage/export-bundle.ts";
@@ -118,17 +118,26 @@ function editJob(app: RouteContext["app"], rawId: string) {
   return job;
 }
 
-/** `GET /api/maestro/llm`: the provider a live edit would use (the environment, else the saved Settings) and whether it is ready. Never calls a model; never returns a key. */
+/** `GET /api/maestro/llm`: the provider and model each agent of a live edit would use (the environment, else the saved Settings), whether each is ready, and how the edit is charged. Never calls a model; never returns a key. */
 export async function llmStatusRoute({ app }: RouteContext): Promise<Response> {
-  const env = app.settings.llmEnv();
-  const billing = billingFor(env);
-  let body: MaestroLLMStatus;
+  let config: ReturnType<typeof parseLLMConfig>;
   try {
-    body = { ...(await checkLLM(parseLLMConfig(env))), billing };
+    config = parseLLMConfig(app.settings.llmEnv());
   } catch (err) {
-    body = { provider: null, ok: false, detail: err instanceof Error ? err.message : String(err), billing };
+    return json({ ok: false, detail: err instanceof Error ? err.message : String(err), billing: "per-call", billing_label: "", agents: [], providers: [] } satisfies MaestroLLMStatus);
   }
-  return json(body);
+  const { billing, label } = billingForConfig(config);
+  const { byProvider, roles } = await checkAll(config);
+  const providers = Object.values(byProvider).map(({ provider, ok, detail }) => ({ provider, ok, detail }));
+  const problem = notReady(providers);
+  return json({
+    ok: problem === null,
+    detail: problem ?? "Every agent's model is ready",
+    billing,
+    billing_label: label,
+    agents: LLM_ROLES.map((r) => ({ role: r, provider: roles[r].provider, model: roles[r].model, ok: roles[r].ok, detail: roles[r].detail })),
+    providers,
+  } satisfies MaestroLLMStatus);
 }
 
 /** `GET /api/maestro/jobs/:id/scene`: the events so far, so a page opened mid-run can catch up before the live ones. */

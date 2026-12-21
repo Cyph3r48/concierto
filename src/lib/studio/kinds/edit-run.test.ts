@@ -75,6 +75,16 @@ describe("a live edit is approved in dollars only where it is billed per call", 
     }
   });
 
+  test("agents on different providers are billed by the strictest: one per-call agent means the approval, plan beats free", () => {
+    const mixed = (env: Record<string, string>) => on({ MAESTRO_LLM: "chatgpt", ...env });
+    expect(() => mixed({ MAESTRO_MODEL_CRITIC: "anthropic/claude-opus-5-5" }).parse(live)).toThrow(/paid model/);
+    expect(mixed({ MAESTRO_MODEL_CRITIC: "ollama/kimi-k3.1-pro" }).parse(live).approved_usd).toBeNull();
+    const local = on({ MAESTRO_LLM: "ollama-local", MAESTRO_MODEL_CUTTER: "chatgpt/gpt-6.1-terra" });
+    expect((local.quote!(local.parse(live), { project_key: null }) as { breakdown: { label: string }[] }).breakdown[0]!.label).toMatch(/plan's limits/);
+    const free = on({ MAESTRO_LLM: "ollama-local", MAESTRO_MODEL_CUTTER: "ollama-local/qwen3-vl:2b" });
+    expect((free.quote!(free.parse(live), { project_key: null }) as { breakdown: { label: string }[] }).breakdown[0]!.label).toMatch(/Free/);
+  });
+
   test("the provider is read when the job is made, so the saved Settings change the answer with no restart", () => {
     let llm: Record<string, string> = { MAESTRO_LLM: "anthropic" };
     const k = createEditRunKind({ bus: undefined as never, projectsDir: root, editsDir: root, env: () => llm });
@@ -225,6 +235,36 @@ describe("running an edit job", () => {
     expect(shared.map((s) => s.seq)).toEqual([2, 3, 4]);
     expect(readFileSync(eventsFile(rt2.editsDir, job.id), "utf8").trim().split("\n")).toHaveLength(5);
     rt2.close();
+  });
+
+  test("a live edit starts only when every provider its agents use is ready, and a refusal names the ones that are not", async () => {
+    const calls2: unknown[] = [];
+    const live = (env: Record<string, string>) => createStudioRuntime({ projectsDir, editsDir: join(root, "live-edits"), editor: fakeEditor({ calls: calls2 as never }), llmEnv: () => env });
+    const input = { brief: "x", bundle: BUNDLE, simulate: false, approved_usd: MAESTRO_LIVE_ESTIMATE_USD };
+    // Claude has a key, OpenAI (the Critic) has none: the run is refused, naming OpenAI and not Claude, and the editor never starts.
+    const half = live({ MAESTRO_LLM: "anthropic", ANTHROPIC_API_KEY: "sk-ant-0123456789", MAESTRO_MODEL_CRITIC: "openai/gpt-5" });
+    const refused = await half.runner.wait((await half.runner.enqueue({ kind: "edit-run", project_key: key, input })).id);
+    expect(refused).toMatchObject({ state: "failed", retryable: false });
+    expect(refused.error).toContain("OpenAI: OPENAI_API_KEY is not set");
+    expect(refused.error).not.toContain("Claude");
+    expect(calls2).toHaveLength(0);
+    half.close();
+    // Both keys set: it starts, and the editor is told this is a live run.
+    const both = live({ MAESTRO_LLM: "anthropic", ANTHROPIC_API_KEY: "sk-ant-0123456789", OPENAI_API_KEY: "sk-test-0123456789", MAESTRO_MODEL_CRITIC: "openai/gpt-5" });
+    const ok = await both.runner.wait((await both.runner.enqueue({ kind: "edit-run", project_key: key, input })).id);
+    expect(ok.state).toBe("succeeded");
+    expect(calls2).toHaveLength(1);
+    expect(calls2[0]).toMatchObject({ simulate: false });
+    both.close();
+    // Settings the editor cannot read stop it with the reason.
+    const bad = live({ MAESTRO_MODEL_CRITIC: "ollama-local/qwen3-vl:4b", OLLAMA_HOST: "10.0.0.5:11434" });
+    const stopped = await bad.runner.wait((await bad.runner.enqueue({ kind: "edit-run", project_key: key, input })).id);
+    expect(stopped.error).toMatch(/cannot start.*must run on this computer/);
+    bad.close();
+    // A simulated edit needs no provider at all.
+    const sim = live({});
+    expect((await sim.runner.wait((await sim.runner.enqueue({ kind: "edit-run", project_key: key, input: { brief: "x", bundle: BUNDLE } })).id)).state).toBe("succeeded");
+    sim.close();
   });
 
   test("cancel stops the editor and leaves the job canceled", async () => {

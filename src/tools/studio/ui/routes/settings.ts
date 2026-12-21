@@ -1,15 +1,15 @@
 /**
- * Settings routes: the AI model (provider, a model per agent, how Ollama Cloud is reached, the Ollama host, three API keys).
+ * Settings routes: the AI models (a provider and model per agent, how Ollama Cloud is reached, the Ollama host, three API keys).
  *
  * Every state-changing route here passes the server's Origin and Host guard first (`guardRequest`), so a web page in
  * the browser cannot reach them. No response carries a key: the page learns only whether one is set. A model download
  * is the `ollama.pull` job (`POST /api/jobs`), so its progress rides the existing live stream.
  */
 import { relative } from "node:path";
-import type { LLMModelList, LLMModelOption, LLMSettings, LLMTestResult } from "../../../../../apps/studio/src/lib/contract.ts";
-import { checkLLM, liveLLM } from "../../../../../packages/editor/src/llm.ts";
-import { DEFAULT_OLLAMA_HOST, modelFor, ollamaConnection, parseLLMConfig, PROVIDER_TABLE, PROVIDERS } from "../../../../../packages/editor/src/llm-config.ts";
-import type { Provider } from "../../../../../packages/editor/src/llm-config.ts";
+import type { LLMModelList, LLMModelLists, LLMModelOption, LLMReadiness, LLMSettings, LLMTestReport, LLMTestResult } from "../../../../../apps/studio/src/lib/contract.ts";
+import { checkLLM, liveLLM, notReady } from "../../../../../packages/editor/src/llm.ts";
+import { DEFAULT_OLLAMA_HOST, LLM_ROLES, ollamaConnection, parseLLMConfig, PROVIDER_TABLE, PROVIDERS, resolveRole } from "../../../../../packages/editor/src/llm-config.ts";
+import type { LLMConfig, Provider } from "../../../../../packages/editor/src/llm-config.ts";
 import { piEnv } from "../../../../../packages/editor/src/llm-pi.ts";
 import { run } from "../../../../../packages/editor/src/proc.ts";
 import { PROJECT_ROOT } from "../../../../lib/env.ts";
@@ -19,11 +19,30 @@ import { HttpError, json, optBool, readJsonBody, type RouteContext } from "../ht
 
 type App = RouteContext["app"];
 
-const view = (app: App): LLMSettings => {
+const READY_MS = 8000;
+
+/** Each provider asked once: ready, or why not. Never throws and never waits long on one. A config that cannot run marks every provider with that reason. */
+async function readinessOf(env: NodeJS.ProcessEnv): Promise<Record<string, LLMReadiness>> {
+  let config: LLMConfig;
+  try {
+    config = parseLLMConfig(env);
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    return Object.fromEntries(PROVIDERS.map((p) => [p, { ok: false, detail }]));
+  }
+  const ask = (p: Provider) =>
+    Promise.race([checkLLM(config, p), new Promise<{ ok: false; detail: string }>((done) => setTimeout(() => done({ ok: false, detail: `${PROVIDER_TABLE[p].label} did not answer in time.` }), READY_MS).unref())]);
+  return Object.fromEntries(await Promise.all(PROVIDERS.map(async (p) => {
+    const { ok, detail, missing } = (await ask(p)) as LLMReadiness;
+    return [p, { ok, detail, ...(missing ? { missing } : {}) }] as const;
+  })));
+}
+
+const view = async (app: App): Promise<LLMSettings> => {
   const { saved, problem } = app.settings.read();
   // Inside the project: `data/settings.json`. Elsewhere (STUDIO_SETTINGS): the full path.
   const rel = app.settings.path ? relative(PROJECT_ROOT, app.settings.path) : null;
-  return describeLLM(process.env, saved, { problem, file: rel === null || rel.startsWith("..") ? app.settings.path : rel });
+  return describeLLM(process.env, saved, { problem, file: rel === null || rel.startsWith("..") ? app.settings.path : rel, readiness: await readinessOf(app.settings.llmEnv()) });
 };
 
 const refused = (err: unknown): never => {
@@ -32,11 +51,11 @@ const refused = (err: unknown): never => {
 };
 
 /** `GET /api/settings/llm` */
-export function getLLMSettingsRoute({ app }: RouteContext): Response {
-  return json(view(app));
+export async function getLLMSettingsRoute({ app }: RouteContext): Promise<Response> {
+  return json(await view(app));
 }
 
-/** `PUT /api/settings/llm`: change any of provider, models, ollama_connection, ollama_host, the three keys. Answers with the settings now in force. */
+/** `PUT /api/settings/llm`: change any of agents (a provider and model each), ollama_connection, ollama_host, the three keys. Answers with the settings now in force. */
 export async function putLLMSettingsRoute({ req, app }: RouteContext): Promise<Response> {
   const body = await readJsonBody(req);
   try {
@@ -44,7 +63,7 @@ export async function putLLMSettingsRoute({ req, app }: RouteContext): Promise<R
   } catch (err) {
     refused(err);
   }
-  return json(view(app));
+  return json(await view(app));
 }
 
 const PI_LIST_MS = 8000;
@@ -67,13 +86,10 @@ async function piModels(only?: string): Promise<LLMModelOption[]> {
   return models;
 }
 
-/** `GET /api/settings/llm/models?provider=`: what the picker offers. Live for Ollama (ollama.com direct, or the app's cloud and local models) and Pi; a fixed list otherwise. */
-export async function llmModelsRoute({ url, app }: RouteContext): Promise<Response> {
-  const id = url.searchParams.get("provider") ?? "";
-  if (!PROVIDERS.includes(id as Provider)) throw new HttpError(400, `provider must be one of: ${PROVIDERS.join(", ")}`);
-  const provider = id as Provider;
+/** What one provider's picker offers. Live for Ollama (ollama.com direct, or the app's cloud and local models) and Pi; a fixed list otherwise. */
+async function modelsOf(app: App, provider: Provider): Promise<LLMModelList> {
   const info = PROVIDER_TABLE[provider];
-  const reply = (r: Omit<LLMModelList, "provider">) => json({ provider, ...r } satisfies LLMModelList);
+  const reply = (r: Omit<LLMModelList, "provider">): LLMModelList => ({ provider, ...r });
 
   if (provider === "ollama" && ollamaConnection(app.settings.llmEnv()) === "direct") {
     // ollama.com's own list: public, so no key is sent to read it. Only models that call tools can run the agents.
@@ -105,10 +121,26 @@ export async function llmModelsRoute({ url, app }: RouteContext): Promise<Respon
   return reply({ source: "static", error: null, other_count: 0, models: info.known.map((m) => ({ id: m, vision: true, tools: true, size: null })) });
 }
 
+/** `GET /api/settings/llm/models?provider=` lists one provider's models; with no provider, every provider's, by id, so one picker can offer them all. */
+export async function llmModelsRoute({ url, app }: RouteContext): Promise<Response> {
+  const id = url.searchParams.get("provider");
+  if (id === null) {
+    const lists = await Promise.all(PROVIDERS.map((p) => modelsOf(app, p)));
+    return json({ lists: Object.fromEntries(lists.map((l) => [l.provider, l])) } satisfies LLMModelLists);
+  }
+  if (!PROVIDERS.includes(id as Provider)) throw new HttpError(400, `provider must be one of: ${PROVIDERS.join(", ")}`);
+  return json(await modelsOf(app, id as Provider));
+}
+
 const TEST_CALL_MS = 120_000;
 const TEST_SCHEMA = { type: "object", required: ["ok"], properties: { ok: { type: "boolean" } } };
+/** The agent a provider's one tiny test message is sent as: the cheapest one that uses it. */
+const TEST_ROLE_ORDER = ["captioner", "cutter", "storyEditor", "critic"] as const;
 
-/** `POST /api/settings/llm/test` `{call?: true}` or `{provider}`: checkLLM on the settings in force, and with `call` one tiny real request. `provider` checks another provider's readiness and makes no call. */
+/**
+ * `POST /api/settings/llm/test` `{call?: true}` or `{provider}`: every provider the agents use, each checked once with `checkLLM`, and with
+ * `call` one tiny real request to each that is ready. `provider` checks that provider alone, used or not, and makes no call.
+ */
 export async function testLLMRoute({ req, app }: RouteContext): Promise<Response> {
   const body = await readJsonBody(req);
   const extra = Object.keys(body).filter((k) => k !== "call" && k !== "provider");
@@ -117,29 +149,33 @@ export async function testLLMRoute({ req, app }: RouteContext): Promise<Response
   const other = body.provider;
   if (other !== undefined && (!PROVIDERS.includes(other as Provider) || call)) throw new HttpError(400, `provider must be one of: ${PROVIDERS.join(", ")}, and cannot be combined with call`);
 
-  let config: ReturnType<typeof parseLLMConfig>;
+  let config: LLMConfig;
   try {
-    config = parseLLMConfig(app.settings.llmEnv(), { provider: other as string | undefined });
+    config = parseLLMConfig(app.settings.llmEnv());
   } catch (err) {
-    return json({ provider: "", ok: false, detail: err instanceof Error ? err.message : String(err) } satisfies LLMTestResult);
+    return json({ ok: false, detail: err instanceof Error ? err.message : String(err), results: [] } satisfies LLMTestReport);
   }
-  const status = await checkLLM(config);
-  const result: LLMTestResult = { ...status };
-  if (call && status.ok) {
-    const model = modelFor(config, "captioner") ?? "the model Pi picks";
+  const providers = other ? [other as Provider] : PROVIDERS.filter((p) => LLM_ROLES.some((r) => config.roles[r].provider === p));
+  const results = await Promise.all(providers.map(async (provider): Promise<LLMTestResult> => {
+    const result: LLMTestResult = await checkLLM(config, provider);
+    const role = TEST_ROLE_ORDER.find((r) => config.roles[r].provider === provider);
+    if (!call || !result.ok || !role) return result;
+    const model = resolveRole(config, role).model ?? "the model Pi picks";
     const started = Date.now();
     try {
-      await liveLLM({ ...config, timeoutMs: Math.min(config.timeoutMs, TEST_CALL_MS) })({ role: "captioner", system: "You are a connection test.", prompt: "Reply by calling the tool with ok set to true.", schema: TEST_SCHEMA });
+      await liveLLM({ ...config, timeoutMs: Math.min(config.timeoutMs, TEST_CALL_MS) })({ role, system: "You are a connection test.", prompt: "Reply by calling the tool with ok set to true.", schema: TEST_SCHEMA });
       result.call = { ok: true, model, ms: Date.now() - started, detail: `${model} answered.` };
     } catch (err) {
       result.call = { ok: false, model, ms: Date.now() - started, detail: redact(err instanceof Error ? err.message : String(err), config) };
     }
-  }
-  return json(result);
+    return result;
+  }));
+  const problem = notReady(results as { provider: Provider; ok: boolean; detail: string }[]);
+  return json({ ok: problem === null, detail: problem ?? "Every provider is ready.", results } satisfies LLMTestReport);
 }
 
-/** An error text can quote a request; make sure it never carries the key. */
-export function redact(text: string, config: ReturnType<typeof parseLLMConfig>): string {
-  const key = "apiKey" in config ? config.apiKey : undefined;
-  return (key ? text.split(key).join("[key]") : text).replace(/\s+/g, " ").slice(0, 400);
+/** An error text can quote a request; make sure it never carries a key. */
+export function redact(text: string, config: LLMConfig): string {
+  const keys = [config.connections.anthropicKey, config.connections.openaiKey, config.connections.ollamaKey].filter((k): k is string => !!k);
+  return keys.reduce((t, k) => t.split(k).join("[key]"), text).replace(/\s+/g, " ").slice(0, 400);
 }
