@@ -26,13 +26,18 @@ export interface MediaIndex {
   words: Word[];             // reel time, from ASR
   silences: { start: number; end: number }[];   // reel time
   sceneCuts: number[];       // reel time
+  // Where the speaker is across the picture, one point per second of footage wider than the pack's frame (src/focus.ts).
+  focus?: FocusPoint[];
 }
+export interface FocusPoint { t: number; x: number }   // t: reel time; x: 0 at the picture's left edge, 1 at its right
 
 export interface Beat { label: string; srcIn: number; srcOut: number; why: string }
 export interface PaperEdit { hook: string; beats: Beat[] }
 
 // The EDL is the source of truth for the cut. The timeline is clips[] played in order.
-export interface Clip { id: string; assetId: string; srcIn: number; srcOut: number }   // srcIn/srcOut: asset time
+// focusX: where a wide picture is cropped to fit a narrower frame (a vertical pack), as a fraction of the picture's width,
+// 0 at its left edge and 1 at its right. The crop is centred there. Absent means the centre.
+export interface Clip { id: string; assetId: string; srcIn: number; srcOut: number; focusX?: number }   // srcIn/srcOut: asset time
 // 'import' is the cut a bundle arrived with (EDL v1 of a bundle project). It is history, not an agent's output.
 export interface EDL { version: number; clips: Clip[]; author: AgentName | 'import'; reason: string }
 
@@ -50,8 +55,12 @@ export interface Origin { projectId: string; revision: number; timeline: number;
 export interface CaptionCue { assetId: string; srcStart: number; srcEnd: number; text: string; emphasis: string[] }   // asset time
 
 export interface RubricLine { id: string; text: string; owner: ReworkAgent }
+// The shape a pack's video has. A pack that names one gets it from any footage: the picture is cropped to fill it.
+// A pack without one renders in the input's own frame, letterboxed (src/frame.ts).
+export interface Frame { width: number; height: number }
 export interface StylePack {
   name: string; version: string;
+  frame?: Frame;
   pacing: { maxPause: number; targetLength: [number, number]; hookMax: number };
   captions: {
     font: string; size: number; color: string; emphasisColor: string; maxWords: number; position: 'bottom' | 'center';

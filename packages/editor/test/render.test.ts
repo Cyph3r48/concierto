@@ -6,7 +6,7 @@ import { run, probeDuration } from '../src/proc.ts';
 import { liveRender, progressParser } from '../src/render.ts';
 import { assetFromFile } from '../src/archivist.ts';
 import { importBundle } from '../src/import.ts';
-import { baseState, realBundle, shortClip, syntheticClip, syntheticMedia, testPack, tmp } from './helpers.ts';
+import { barClip, baseState, middleRow, realBundle, shortClip, syntheticClip, syntheticMedia, testPack, tmp } from './helpers.ts';
 
 test('proxy render of a 3-clip EDL with burned captions', { timeout: 120_000 }, async () => {
   const dir = tmp();
@@ -121,4 +121,64 @@ test('the render is as long as the cut: the loudness pass does not leave audio h
   const r = await liveRender.render(s, 'final');
   const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,duration', '-of', 'json', r.path]);
   for (const st of JSON.parse(stdout).streams) assert.ok(Math.abs(Number(st.duration) - 2.4) < 0.04, `${st.codec_type} lasts ${st.duration} s, the cut is 2.4 s`);
+});
+
+// A 1280x720 picture with a white bar at columns 200-280 (left of centre) in a pack that names a 1080x1920 frame.
+async function verticalState(dir: string, focusX?: number, source = { size: '1280x720', bar: { x: 200, w: 80 } }) {
+  const path = await barClip(dir, 'bar.mp4', source);
+  const s = baseState(dir, path);
+  s.assets = [await assetFromFile('a1', path)];
+  s.stylePack = { ...testPack, frame: { width: 1080, height: 1920 } };
+  s.media = { ...syntheticMedia(), reel: [{ assetId: 'a1', offset: 0, duration: 2 }], duration: 2, width: 1280, height: 720 };
+  s.edls = [{ version: 1, author: 'cutter', reason: 't', clips: [{ id: 'c1', assetId: 'a1', srcIn: 0, srcOut: 1.5, ...(focusX === undefined ? {} : { focusX }) }] }];
+  return s;
+}
+const white = (row: number[]) => row.map((v, x) => (v > 200 ? x : -1)).filter((x) => x >= 0);
+
+test('a pack with a frame makes landscape footage a cropped 9:16 video: 1080x1920 final, 540x960 proxy, no black bars', { timeout: 120_000 }, async () => {
+  const dir = tmp();
+  const s = await verticalState(dir, 240 / 1280);
+  const final = await liveRender.render(s, 'final');
+  const proxy = await liveRender.render(s, 'proxy');
+  const size = async (p: string) => (await run('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', p])).stdout.trim();
+  assert.equal(await size(final.path), '1080,1920');
+  assert.equal(await size(proxy.path), '540,960');
+  // Letterboxing a 16:9 picture into 9:16 leaves black above and below; a crop fills every row with picture (flat grey 0x30 = 48).
+  const row = await middleRow(proxy.path);
+  assert.ok(row.slice(0, 4).every((v) => v > 30 && v < 70), `the picture reaches the frame's edge, got ${row.slice(0, 4)}`);
+  const top = join(dir, 'top.gray');
+  await run('ffmpeg', ['-y', '-v', 'error', '-ss', '0.5', '-i', proxy.path, '-frames:v', '1', '-vf', 'format=gray,crop=iw:8:0:0', '-f', 'rawvideo', top]);
+  assert.ok(readFileSync(top).every((b) => b > 30), 'the top rows are picture, not black padding');
+});
+
+test('the crop follows the clip\'s focus: a bar left of centre is in frame at its focus and out of frame at the centre', { timeout: 120_000 }, async () => {
+  const dir = tmp();
+  const at = white(await middleRow((await liveRender.render(await verticalState(dir, 240 / 1280), 'proxy')).path));
+  // The bar is 80 of 1280 columns; the window is 405 wide. Followed, the bar sits in the middle of the 540 columns.
+  assert.ok(at.length > 30 && Math.abs((at[0] + at.at(-1)!) / 2 - 270) < 12, `bar spans ${at[0]}-${at.at(-1)}`);
+  const centred = white(await middleRow((await liveRender.render(await verticalState(dir), 'proxy')).path));
+  assert.equal(centred.length, 0, 'with no focus the crop is centred and misses the bar');
+  const edge = white(await middleRow((await liveRender.render(await verticalState(dir, -3), 'proxy')).path));
+  // Held at the left edge, the window is columns 0-404, so the bar lands at 200/405 of the width.
+  assert.ok(edge.length > 30 && Math.abs(edge[0] - 266) < 8, `a focus past the left edge is held at the edge: bar at ${edge[0]}`);
+});
+
+test('a clip already in the pack\'s shape is not cropped, so Montage footage renders as it did', { timeout: 120_000 }, async () => {
+  const dir = tmp();
+  const s = await verticalState(dir, 0.9, { size: '1080x1920', bar: { x: 100, w: 90 } });
+  const at = white(await middleRow((await liveRender.render(s, 'final')).path));
+  assert.ok(at[0] >= 98 && at[0] <= 102 && at.at(-1)! >= 187 && at.at(-1)! <= 191, `bar stays at 100-190, got ${at[0]}-${at.at(-1)}`);
+});
+
+test('a pack without a frame still letterboxes landscape footage into the bundle canvas', { timeout: 120_000 }, async () => {
+  const dir = tmp();
+  const s = await verticalState(dir, 240 / 1280);
+  s.stylePack = testPack;
+  s.output = { width: 1080, height: 1920, frameRate: { num: 25, den: 1 } };
+  const final = await liveRender.render(s, 'final');
+  const { stdout } = await run('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', final.path]);
+  assert.equal(stdout.trim(), '1080,1920');
+  const top = join(dir, 'top.gray');
+  await run('ffmpeg', ['-y', '-v', 'error', '-ss', '0.5', '-i', final.path, '-frames:v', '1', '-vf', 'format=gray,crop=iw:8:0:0', '-f', 'rawvideo', top]);
+  assert.ok(readFileSync(top).every((b) => b < 24), 'the top rows are black padding');
 });

@@ -5,6 +5,7 @@ import { closeSync, existsSync, openSync, readSync } from 'node:fs';
 import { basename } from 'node:path';
 import { detectMedia, validateBundle, writeBundle } from '../../bundle/src/index.ts';
 import type { Bundle, CaptionCue as BundleCue, Track, TrackItem, WriteAsset } from '../../bundle/src/index.ts';
+import { frameOf } from './frame.ts';
 import { fitLayer } from './layers.ts';
 import { mapCues, tlDuration } from './timeline.ts';
 import type { Asset, ProjectState } from './types.ts';
@@ -83,6 +84,8 @@ export function exportResult(s: ProjectState, outDir: string, measured: { durati
     });
     if (items.length) tracks.push({ id: layer.id, kind: 'audio', items });
   }
+  // The bundle has no crop to carry: its picture track names the uncropped source, and the render is the only place the reframe lives.
+  if (edl.clips.some((c) => c.focusX !== undefined)) unsupported.push(`reframe: the picture is cropped to fill the ${frameOf(s).width}x${frameOf(s).height} frame around the speaker in the render only; the clips in this bundle are the uncropped footage and carry no crop`);
   if (s.layers.length) unsupported.push(`audio layers are mixed at their own gain with no ducking under the voice; the loudness pass then levels the whole mix to ${s.stylePack.audio.lufs} LUFS`);
 
   // Captions: from source time through the final EDL to timeline time, one after another with no overlap.
@@ -96,7 +99,7 @@ export function exportResult(s: ProjectState, outDir: string, measured: { durati
 
   const written = writeBundle(outDir, {
     projectId: s.origin?.projectId ?? basename(s.dir), revision: (s.origin?.revision ?? 0) + 1, producedBy: 'editor',
-    canvas: s.output ? { width: s.output.width, height: s.output.height } : { width: s.media!.width, height: s.media!.height }, frameRate: frameRate(s),
+    canvas: frameOf(s), frameRate: frameRate(s),
     assets: [...assets.values()], tracks,
     captions: { cues, styles: { main: { pack: s.stylePack.name, font: s.stylePack.captions.font, position: s.stylePack.captions.position } }, srtText: cues.map((c, i) => `${i + 1}\n${stamp(c.start)} --> ${stamp(c.end)}\n${c.text}\n`).join('\n') },
     render: { source: render.path, duration: secToUs(measured.duration), loudnessLufs: measured.lufs },

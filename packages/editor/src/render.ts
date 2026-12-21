@@ -2,6 +2,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { run, probeDuration } from './proc.ts';
+import { fitFilter, frameOf } from './frame.ts';
 import { fitLayer } from './layers.ts';
 import { mapCues, tlDuration, toAss } from './timeline.ts';
 import type { ProjectState, Render } from './types.ts';
@@ -16,14 +17,16 @@ export interface RenderTools {
   loudness(r: Render): Promise<Loudness>;
 }
 
-const PROXY_HEIGHT = 540;
+const PROXY_SHORT_SIDE = 540;
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 
-// The output frame: the input's canvas when it names one, else the first asset's. A proxy is the same shape at 540 lines.
-export function outputSize(s: Pick<ProjectState, 'media' | 'output'>, kind: Render['kind']) {
-  const frame = s.output ?? s.media!;
-  if (kind === 'final') return { width: frame.width, height: frame.height };
-  return { width: even((frame.width * PROXY_HEIGHT) / frame.height), height: PROXY_HEIGHT };
+// The output frame (src/frame.ts). A proxy is the same shape with its short side at 540: 960x540 for a landscape cut,
+// 540x960 for a vertical one, so the Critic can still read the captions.
+export function outputSize(s: Pick<ProjectState, 'stylePack' | 'media' | 'output'>, kind: Render['kind']) {
+  const frame = frameOf(s);
+  if (kind === 'final') return frame;
+  const k = PROXY_SHORT_SIDE / Math.min(frame.width, frame.height);
+  return { width: even(frame.width * k), height: even(frame.height * k) };
 }
 
 export function buildArgs(s: ProjectState, kind: Render['kind'], out: string, assFile: string): string[] {
@@ -37,7 +40,7 @@ export function buildArgs(s: ProjectState, kind: Render['kind'], out: string, as
   const parts: string[] = [];
   edl.clips.forEach((c, i) => {
     const k = used.findIndex((a) => a.id === c.assetId);
-    parts.push(`[${k}:v]trim=start=${c.srcIn}:end=${c.srcOut},setpts=PTS-STARTPTS,scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps}[v${i}]`);
+    parts.push(`[${k}:v]trim=start=${c.srcIn}:end=${c.srcOut},setpts=PTS-STARTPTS,${fitFilter({ width, height }, !!s.stylePack.frame, c.focusX)},fps=${fps}[v${i}]`);
     parts.push(used[k].hasAudio
       ? `[${k}:a]atrim=start=${c.srcIn}:end=${c.srcOut},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[a${i}]`
       : `anullsrc=r=48000:cl=stereo,atrim=end=${c.srcOut - c.srcIn},asetpts=PTS-STARTPTS[a${i}]`);

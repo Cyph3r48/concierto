@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { writeBundle } from '../../bundle/src/index.ts';
@@ -110,4 +110,24 @@ export async function realBundle(dir: string, o: BundleOptions = {}): Promise<st
   });
   if (!written.ok) throw new Error(`fixture bundle is invalid: ${JSON.stringify(written.errors)}`);
   return written.dir;
+}
+
+// A 2 s clip with a flat grey picture and a white bar `bar.w` wide at column `bar.x`: where a crop landed shows in which columns are white.
+// With `bar.sway` the bar moves 8 px either way, like a speaker's head, so the clip has motion at that place and nowhere else.
+export async function barClip(dir: string, name: string, o: { size: string; bar: { x: number; w: number; sway?: boolean }; seconds?: number }): Promise<string> {
+  const out = join(dir, name);
+  const [w, h] = o.size.split('x').map(Number);
+  const x = o.bar.sway ? `${o.bar.x}+8*sin(t*5)` : `${o.bar.x}`;
+  await run('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', `color=c=0x303030:s=${w}x${h}:r=25:d=${o.seconds ?? 2}`,
+    '-f', 'lavfi', '-i', `sine=frequency=440:sample_rate=48000:duration=${o.seconds ?? 2}`,
+    '-vf', `drawbox=x='${x}':y=0:w=${o.bar.w}:h=${h}:color=white:t=fill`,
+    '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', out]);
+  return out;
+}
+
+// The brightness (0-255) of each column in the middle row of a video's first frame.
+export async function middleRow(path: string, at = 0.5): Promise<number[]> {
+  const raw = join(tmp(), 'row.gray');
+  await run('ffmpeg', ['-y', '-v', 'error', '-ss', String(at), '-i', path, '-frames:v', '1', '-vf', 'format=gray,crop=iw:1:0:ih/2', '-f', 'rawvideo', raw]);
+  return [...readFileSync(raw)];
 }

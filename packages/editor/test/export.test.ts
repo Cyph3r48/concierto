@@ -32,3 +32,19 @@ test('a project that did not come from a bundle exports revision 1 with the firs
   const again = exportResult(s, join(dir, 'out', 'bundle'), { duration: 2, lufs: -14 });
   assert.ok(!again.ok && /exists/.test(again.errors.join()), 'a bundle is never overwritten');
 });
+
+test('a pack\'s frame is the result bundle\'s canvas, and a cropped cut says the crop is not in the tracks', { timeout: 120_000 }, async () => {
+  const dir = tmp();
+  const x = await assetFromFile('x', await shortClip(dir, 'x.mp4', { seconds: 3, size: '640x360' }));
+  const s = baseState(dir, x.path);
+  s.assets = [x];
+  s.stylePack = { ...s.stylePack, frame: { width: 1080, height: 1920 } };
+  s.media = await indexAssets(s.assets, { probe, detectSilences, detectScenes, transcribe: async () => [] });
+  s.edls = [{ version: 1, author: 'cutter', reason: 't', clips: [{ id: 'c1', assetId: 'x', srcIn: 0.5, srcOut: 1.5, focusX: 0.6 }] }];
+  const final = await liveRender.render(s, 'final');
+  s.renders.push(final);
+  const out = exportResult(s, join(dir, 'out', 'bundle'), { duration: await probeDuration(final.path), lufs: (await liveRender.loudness(final)).lufs });
+  assert.ok(out.ok, out.ok ? '' : out.errors.join('; '));
+  assert.deepEqual(out.bundle.canvas, { width: 1080, height: 1920 });
+  assert.ok(out.bundle.unsupported.some((u) => /^reframe: .*1080x1920.*render only/.test(u)), out.bundle.unsupported.join(' | '));
+});

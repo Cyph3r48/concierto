@@ -1,6 +1,7 @@
 {
   "name": "UGC Vertical",
   "version": "0.1.0",
+  "frame": { "width": 1080, "height": 1920 },
   "pacing": { "maxPause": 0.5, "targetLength": [10, 45], "hookMax": 3 },
   "captions": {
     "font": "Liberation Sans", "size": 35, "color": "#FFFFFF", "emphasisColor": "#FFD60A", "maxWords": 4, "position": "bottom",
