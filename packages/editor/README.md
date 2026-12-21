@@ -140,6 +140,36 @@ the two times are equal.
 | Caption cues (timeline time) | mapped back to asset time through the main track, spread into words: the transcript the agents read | cues mapped from the final EDL |
 | Anything else | named in `unsupported` | carried forward and reported again, plus the editor's own notes |
 
+## The frame, and the vertical crop
+
+A style pack may name the shape of its video: `"frame": { "width": 1080, "height": 1920 }` (`ugc-vertical` does,
+`cinematic-founder` does not). `frameOf` in `src/frame.ts` picks the output frame:
+
+1. the pack's frame, when it names one, for the final render, the proxy, the captions and the result bundle's canvas;
+2. else the bundle's canvas, else the first asset's picture, as before.
+
+So the pack wins over a bundle canvas (choosing a style chooses its shape), and a Montage bundle that is already
+1080x1920 is unchanged. A proxy is the frame with its short side at 540: 960x540 for landscape (as before), 540x960 for
+vertical, so the Critic can read the captions on it.
+
+With a pack frame, every clip is cropped to the frame's shape and then scaled ("cover"), never padded. A pack without a
+frame still shrinks the picture to fit and pads it. A clip's crop is centred at `Clip.focusX`, the fraction of the
+picture's width (0 left, 1 right; absent means the middle), kept inside the picture.
+
+**Where the speaker is.** When the pack has a frame, the Archivist also looks at each asset wider than it (`src/focus.ts`):
+one ffmpeg decode to 64x36 grey pictures, four a second, and the weighted median column of the change between pictures
+is that second's point. A talking head is what moves against a still background. The bottom 22% is ignored (burned-in
+lower-thirds), and a second with almost no change gets no point. No model, no download, no network. The Cutter gives each
+clip the median of the seconds it touches, or the nearest point of the same scene when the speaker held still.
+Limits: two people in one shot, or a camera that shakes, pull the point toward the middle.
+
+**Fixing a bad crop.** `ugc-vertical` has a `speaker-in-frame` rubric line owned by the Cutter. The Critic sees the 9:16
+proxy, so it can raise it; the Cutter gets the ticket with the previous cut's `focusX` values and may set `focusX` on the
+clips in the ticket's span. A position the Cutter set is kept by later cuts. After three rounds it escalates like any other.
+
+The result bundle cannot carry a crop (a bundle item has no transform), so it names the uncropped footage and says in
+`unsupported` that the reframe lives in the render only.
+
 ## Unsupported
 
 Reported in the result's `unsupported`, never dropped silently:
@@ -150,6 +180,7 @@ Reported in the result's `unsupported`, never dropped silently:
 - the 12 ms fades the Montage puts on cut edges (the editor cuts audio hard)
 - emphasis colours and the font (burned into the render, not in the cues)
 - word-level caption timing (cues carry text and timing only)
+- the vertical crop (`Clip.focusX`): only the render is cropped; the bundle's clips are the uncropped footage
 
 ## Decisions
 
