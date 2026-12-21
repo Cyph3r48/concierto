@@ -72,7 +72,8 @@ export function importBundle(bundleDir: string, dir: string, brief: string, styl
   const cues = edit.captions.cues.map((c) => ({ start: usToSec(c.start), end: usToSec(c.end), text: c.text }));
   const mapped = cuesToSource(main.items.map(seconds), cues);
   const words = wordsOfCues(mapped, flagFillers);
-  for (const a of assets) a.words = words.get(a.id) ?? [];
+  // A bundle with no captions (imported footage) leaves words unset, so the Archivist runs ASR.
+  if (cues.length) for (const a of assets) a.words = words.get(a.id) ?? [];
   const lost = cues.reduce((n, c) => n + spreadWords(c.text, c.start, c.end).length, 0) - mapped.reduce((n, c) => n + spreadWords(c.text, c.srcStart, c.srcEnd).length, 0);
   if (lost > 0) unsupported.push(`captions: ${lost} word${lost === 1 ? '' : 's'} fall${lost === 1 ? 's' : ''} where no clip of the main video track plays and ${lost === 1 ? 'is' : 'are'} not carried`);
 

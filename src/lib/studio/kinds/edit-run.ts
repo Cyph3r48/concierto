@@ -16,7 +16,7 @@
  * when the job is made (the environment, else the saved Settings).
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { JOB_KIND_EDIT_RUN, MAESTRO_LIVE_ESTIMATE_USD, STYLE_PACKS, type EditRunResult, type EditTicket, type SceneEventWire, type StylePackId } from "../../../../apps/studio/src/lib/contract.ts";
 import { type Track, validateBundle, writeBundle } from "../../../../packages/bundle/src/index.ts";
@@ -24,7 +24,7 @@ import { checkAll, notReady } from "../../../../packages/editor/src/llm.ts";
 import { type Billing, billingForConfig, LLM_ENV_KEYS, type LLMConfig, parseLLMConfig } from "../../../../packages/editor/src/llm-config.ts";
 import { SCENE_KINDS } from "../../../../packages/editor/src/types.ts";
 import { PROJECT_ROOT } from "../../env.ts";
-import { assertInsideDir, probeMedia } from "../../studio-media.ts";
+import { assertInsideDir, probeMedia, resolveMediaBinary } from "../../studio-media.ts";
 import { readProject } from "../../studio-project.ts";
 import type { StudioEventBus } from "../events.ts";
 import { type JobContext, JobFailure, type JobKind } from "../jobs.ts";
@@ -250,10 +250,23 @@ export async function footageBundle(file: string, outDir: string, projectId: str
     assets: [{ id: "footage", source: file, kind: "video", duration: us, hasAudio: probe.has_audio }],
     tracks,
     captions: { cues: [], styles: {}, srtText: "" },
-    render: { source: file, duration: us },
+    render: { source: await mp4Render(file, outDir), duration: us },
     unsupported: ["imported footage: no cuts, captions or music yet"],
   });
+  rmSync(`${outDir}.render.mp4`, { force: true });
   if (!written.ok) throw new JobFailure(`The footage could not be wrapped as a bundle: ${written.errors.map((e) => e.message).join("; ")}`, false);
+}
+
+/** The bundle's reference render must be an MP4. A WebM or MOV import is rewrapped as-is, or re-encoded when its codecs cannot live in MP4. */
+async function mp4Render(file: string, outDir: string): Promise<string> {
+  if (file.endsWith(".mp4")) return file;
+  const out = `${outDir}.render.mp4`;
+  const ffmpeg = resolveMediaBinary("ffmpeg");
+  if (!ffmpeg) throw new JobFailure("ffmpeg is not installed, so this footage cannot be prepared.", false);
+  const run = (codec: string[]) => Bun.spawn([ffmpeg, "-y", "-v", "error", "-i", file, ...codec, "-movflags", "+faststart", out], { stdout: "ignore", stderr: "ignore" }).exited;
+  if ((await run(["-c", "copy"])) === 0) return out;
+  if ((await run(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-c:a", "aac"])) === 0) return out;
+  throw new JobFailure("That video could not be converted to MP4.", false);
 }
 
 // ---------------------------------------------------------------------------

@@ -56,7 +56,7 @@ export async function shortClip(dir: string, name: string, o: { seconds: number;
 // A Studio-shaped bundle made from real clips: two 3 s video assets trimmed to 0.2-2.8 s (a 5.2 s timeline), the clips'
 // own audio as the "voice" track, a music bed tiled over the timeline, and a render. `extra` adds the tracks the
 // editor cannot edit.
-export interface BundleOptions { extra?: 'overlay' | 'converted-voice' | 'sfx'; music?: boolean; render?: boolean }
+export interface BundleOptions { extra?: 'overlay' | 'converted-voice' | 'sfx'; music?: boolean; render?: boolean; captions?: boolean }
 export async function realBundle(dir: string, o: BundleOptions = {}): Promise<string> {
   const src = join(dir, 'bundle-src');
   mkdirSync(src, { recursive: true });
@@ -94,7 +94,7 @@ export async function realBundle(dir: string, o: BundleOptions = {}): Promise<st
     assets.push({ id: 'sfx', source: await wav('sfx.wav', 1500, 1), kind: 'audio', duration: 1_000_000 });
     tracks.push({ id: 'sfx', kind: 'audio', items: [{ id: 's-1', assetId: 'sfx', srcIn: 0, srcOut: 500_000, at: 2_000_000, gainDb: -3 }] });
   }
-  const cues = [
+  const cues = o.captions === false ? [] : [
     { start: 100_000, end: 1_000_000, text: 'one two three', style: 'main' },
     { start: 1_000_000, end: 2_400_000, text: 'four five', style: 'main' },
     { start: 2_700_000, end: 3_800_000, text: 'six seven eight', style: 'main' },

@@ -311,4 +311,14 @@ describe("footage", () => {
     expect(checked.bundle.tracks[0]!.items[0]!.srcOut).toBeGreaterThan(1_900_000);
     expect(checked.bundle.captions.cues).toEqual([]);
   });
+
+  needsFfmpeg("a WebM import still gets an MP4 render", async () => {
+    const clip = join(root, "talk.webm");
+    Bun.spawnSync(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x568:rate=30:duration=1", "-f", "lavfi", "-i", "sine=frequency=220:duration=1", "-c:v", "libvpx-vp9", "-c:a", "libopus", "-shortest", clip]);
+    const out = join(root, "webm-bundle");
+    await footageBundle(clip, out, "maestro-webm");
+    const checked = validateBundle(out);
+    expect(checked.ok).toBe(true);
+    if (checked.ok) expect(checked.bundle.render.path).toBe("render/render.mp4");
+  });
 });

@@ -49,6 +49,11 @@ test('a track the editor cannot edit is reported, never dropped silently', { tim
   assert.deepEqual([sfx.layers[1].items[0].at, sfx.layers[1].items[0].gainDb], [2, -3]);
 });
 
+test('captions become each asset\'s transcript; a bundle with none leaves ASR to the Archivist', { timeout: 120_000 }, async () => {
+  assert.ok((await open()).assets.every((a) => a.words!.length > 0));
+  assert.ok((await open({ captions: false })).assets.every((a) => a.words === undefined));
+});
+
 test('a bundle that fails the importer is refused with the reason', { timeout: 120_000 }, async () => {
   const dir = tmp();
   const good = await realBundle(dir);
