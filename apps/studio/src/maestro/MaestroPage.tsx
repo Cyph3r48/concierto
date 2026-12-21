@@ -1,11 +1,11 @@
 /** The Maestro tab: `/maestro` is the edit queue and the new-edit form, `/maestro/<jobId>` is one edit. */
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Empty, PageHead } from "../components/bits.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { api } from "../lib/api.ts";
 import { type Job } from "../lib/contract.ts";
 import { ago } from "../lib/format.ts";
-import { briefOf, editResult, editRenderUrl, sourceOf, useEditJobs, useScene } from "../lib/maestro.ts";
+import { briefOf, editResult, editRenderUrl, endingOf, sourceOf, useEditJobs, useScene } from "../lib/maestro.ts";
 import { hrefFor, linkClick, maestroHref } from "../lib/router.ts";
 import { isActive, jobsStore, upsertJob, useStore } from "../lib/store.ts";
 import { Fold } from "../components/bits.tsx";
@@ -30,7 +30,7 @@ function QueueRow({ job }: { job: Job }) {
         {result?.score != null ? <span className="job-price num">Score {result.score}</span> : null}
       </div>
       {isActive(job) ? <EditBar job={job} /> : null}
-      <p className="job-line">{job.error ?? job.progress_label ?? (job.state === "queued" ? "Waiting for the editor" : "")}</p>
+      <p className="job-line">{job.error ?? result?.finished_early ?? job.progress_label ?? (job.state === "queued" ? "Waiting for the editor" : "")}</p>
       <div className="job-foot">
         <span className="job-meta num">
           {sourceOf(job)} · {result?.simulated || job.input.simulate !== false ? "simulated" : "live"} · {ago(job.finished_at ?? job.started_at ?? job.created_at)}
@@ -103,6 +103,8 @@ function useJob(id: string): { job: Job | null; missing: boolean } {
 function EditJobPage({ id }: { id: string }) {
   const { job, missing } = useJob(id);
   const feed = useScene(id);
+  // The scene's own stream ends the job when it can. This covers the rest (a killed editor, a job that never ran), and what the job page shows on reopening.
+  const ending = useMemo(() => (job ? endingOf(job, feed.events) : null), [job, feed.events]);
   if (!job) {
     return missing ? (
       <Empty title={`No edit called “${id}”`}>
@@ -135,9 +137,15 @@ function EditJobPage({ id }: { id: string }) {
         <EditActions job={job} />
       </div>
 
+      {result?.finished_early ? (
+        <p className="cap-note maestro-early" role="status">
+          <b>Finished early.</b> {result.finished_early}
+        </p>
+      ) : null}
+
       <div className="maestro-stage">
         <Suspense fallback={<div className="crew-stage crew-loading skeleton" aria-hidden="true" />}>
-          <CrewStage events={feed.events} />
+          <CrewStage events={feed.events} ending={ending} />
         </Suspense>
       </div>
 
@@ -167,6 +175,12 @@ function EditJobPage({ id }: { id: string }) {
                   <dt>Tickets</dt>
                   <dd className="num">{result.tickets.length ? `${result.tickets.filter((t) => t.status === "fixed").length} fixed of ${result.tickets.length}` : "none raised"}</dd>
                 </div>
+                {result.finished_early ? (
+                  <div>
+                    <dt>Finished early</dt>
+                    <dd>{result.finished_early}</dd>
+                  </div>
+                ) : null}
                 <div>
                   <dt>Events</dt>
                   <dd className="num">{result.events}</dd>

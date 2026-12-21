@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { SceneEventWire, SceneFrame } from "./contract.ts";
-import { EMPTY_FEED, fromHistory, liveCost, withFrame } from "./maestro.ts";
+import type { Job, SceneEventWire, SceneFrame } from "./contract.ts";
+import { EMPTY_FEED, endingOf, fromHistory, liveCost, withFrame } from "./maestro.ts";
 import { maestroHref, parseRoute } from "./router.ts";
 
 const ev = (n: number): SceneEventWire => ({ t: `2026-01-01T00:00:0${n}Z`, kind: "note", msg: `m${n}` }) as SceneEventWire;
@@ -52,5 +52,24 @@ describe("what a live edit costs", () => {
     expect(mixed.note).toBe("Live models: you approve up to $2.00. ChatGPT subscription (plan limits), Claude (billed per use).");
     expect(mixed.approved_usd).toBe(2);
     expect(liveCost({ billing: "plan", label: "ChatGPT subscription (plan limits), Local model (free, on this computer)" }).approved_usd).toBeNull();
+  });
+});
+
+describe("the page ends a scene the editor could not", () => {
+  const job = (state: Job["state"], extra: Partial<Job> = {}) => ({ id: "j_1", state, error: null, finished_at: "2026-01-01T00:09:00.000Z", ...extra }) as Job;
+  const kind = (k: string, n = 0) => ({ t: `2026-01-01T00:00:0${n}Z`, kind: k, msg: k }) as SceneEventWire;
+
+  test("a failed or cancelled job whose stream never ended gets a job.stopped at the time the job ended", () => {
+    expect(endingOf(job("failed", { error: "Maestro stopped: boom" }), [kind("job.start"), kind("phase", 1)])).toMatchObject({ kind: "job.stopped", outcome: "failed", reason: "Maestro stopped: boom", t: "2026-01-01T00:09:00.000Z" });
+    expect(endingOf(job("canceled"), [kind("job.start")])).toMatchObject({ kind: "job.stopped", outcome: "cancelled" });
+    expect(endingOf(job("failed", { error: "A live edit cannot start." }), [])).toMatchObject({ kind: "job.stopped", reason: "A live edit cannot start." });
+  });
+
+  test("nothing is added while the job runs, once it succeeded, or when the stream already ends it", () => {
+    expect(endingOf(job("running"), [kind("job.start")])).toBeNull();
+    expect(endingOf(job("succeeded"), [kind("job.start"), kind("job.done", 1)])).toBeNull();
+    expect(endingOf(job("failed"), [kind("job.start"), kind("job.stopped", 1)])).toBeNull();
+    // A retry that has started and then failed has no ending of its own yet.
+    expect(endingOf(job("failed"), [kind("job.start"), kind("job.stopped", 1), kind("job.start", 2)])).not.toBeNull();
   });
 });

@@ -23,6 +23,8 @@ export interface FakeEditorOptions {
   /** How many of SCRIPT's events to write (default all). */
   events?: number;
   everyMs?: number;
+  /** Events to write instead of SCRIPT (its `events` limit still applies). */
+  script?: typeof SCRIPT;
   /** Written into the result as its revision. */
   revision?: number;
   calls?: EditorRun[];
@@ -34,7 +36,8 @@ export function fakeEditor(options: FakeEditorOptions = {}): EditorRunner {
     await options.before?.(run);
     const dir = join(run.jobDir, "project", "run");
     mkdirSync(dir, { recursive: true });
-    for (const e of SCRIPT.slice(0, options.events ?? SCRIPT.length)) {
+    const script = options.script ?? SCRIPT;
+    for (const e of script.slice(0, options.events ?? script.length)) {
       appendFileSync(join(dir, "events.ndjson"), `${JSON.stringify(e)}\n`);
       await new Promise((r) => setTimeout(r, options.everyMs ?? 25));
     }

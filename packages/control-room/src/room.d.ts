@@ -9,8 +9,12 @@ export interface SceneEvent {
 export interface RoomSnapshot {
   phase: string | null;
   done: boolean;
+  /** How the job ended when it did not finish: failed or cancelled. */
+  stopped: "failed" | "cancelled" | null;
   score: number | null;
   now: number;
+  /** The HUD clock, in job seconds: frozen once the job has ended. */
+  clock: number;
   intensity: number;
   bots: Record<string, "idle" | "thinking" | "working" | "blocked">;
 }

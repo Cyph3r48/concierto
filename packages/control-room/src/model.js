@@ -11,18 +11,19 @@ export const ACTORS = ['director', ...AGENTS];
 // The spec's phase weights give the arc its shape; live activity fills in the rest.
 const PHASE_WEIGHT = { ingest: 0.2, story: 0.35, cut: 0.6, captions: 0.6, critique: 0.75, rework: 0.85, final: 1, done: 0.1 };
 const REST = 0.07;           // intensity after the coda
-const TAPER_S = 8;           // job.done eases to REST over this long, whatever the job's length
+const TAPER_S = 8;           // the job's ending (done or stopped) eases to REST over this long, whatever the job's length
 
 export function createState() {
   return {
     t0: null, now: 0, lastEventTime: 0,
+    clock: 0,                   // what the HUD shows: follows `now` until the job ends, then stays at the moment it ended
     plan: [], duration: 300, phase: null,
     bots: Object.fromEntries(ACTORS.map((a) => [a, { state: 'idle', since: 0, run: 0, task: null, focus: [] }])),
     marks: {},                  // kind -> { agent, run, items: [{ src, label, t, focus }] }
     layout: null, prevLayout: null, layoutT: -1,
     handoffs: [], tickets: {}, lastFinished: null,
     render: { kind: null, progress: 0, start: -1, t: -1 }, finalT: null,
-    feed: [], doneAt: null, doneIntensity: 0, score: null,
+    feed: [], doneAt: null, stopped: null, endAt: null, endIntensity: 0, score: null, note: null,   // doneAt: finished; stopped: { outcome, reason }; endAt: either, in job seconds
     pending: 0, rate: 0, intensity: 0.04,
   };
 }
@@ -58,6 +59,7 @@ export function stripRange(s) {
 
 // ---- the reducer -----------------------------------------------------------------------
 export function reduce(s, ev) {
+  if ((ev.kind === 'job.done' || ev.kind === 'job.stopped') && s.endAt != null) return;      // a job ends once: the first ending wins
   if (ev.kind === 'job.start') { Object.assign(s, createState(), { t0: Date.parse(ev.t), plan: ev.plan, duration: ev.duration }); }
   if (s.t0 == null) s.t0 = Date.parse(ev.t);      // stream joined mid-job
   const time = (Date.parse(ev.t) - s.t0) / 1000;
@@ -131,7 +133,14 @@ export function reduce(s, ev) {
       if (ev.render === 'final' && s.finalT == null) s.finalT = time;
       break;
 
-    case 'job.done': s.doneAt = time; s.doneIntensity = s.intensity; s.score = ev.score; break;
+    case 'job.done': s.doneAt = s.endAt = time; s.endIntensity = s.intensity; s.score = ev.score; s.note = ev.note ?? null; break;
+
+    // Failed or cancelled: no result follows. The crew stands down where it is, with no finale.
+    case 'job.stopped':
+      s.stopped = { outcome: ev.outcome, reason: ev.reason };
+      s.endAt = time; s.endIntensity = s.intensity;
+      for (const b of Object.values(s.bots)) { b.state = 'idle'; b.since = time; }
+      break;
   }
 }
 
@@ -139,12 +148,14 @@ export function reduce(s, ev) {
 export function tick(s, dt) {
   // The clock runs on its own but never lags the events (a live stream's history arrives in a burst).
   s.now = Math.max(s.now + dt, s.lastEventTime);
+  // The job's clock stops when the job does. `now` keeps going: the ending's animation (the coda, the settling) still needs it.
+  s.clock = s.endAt != null ? s.endAt : s.now;
   if (dt <= 0) return;
   s.rate += (s.pending / dt - s.rate) * (1 - Math.exp(-dt / 2.5));   // events/s, 2.5 s moving average
   s.pending = 0;
-  if (s.doneAt != null) {
-    const u = Math.min(1, Math.max(0, (s.now - s.doneAt) / TAPER_S));
-    s.intensity = s.doneIntensity + (REST - s.doneIntensity) * u * u * (3 - 2 * u);
+  if (s.endAt != null) {
+    const u = Math.min(1, Math.max(0, (s.now - s.endAt) / TAPER_S));
+    s.intensity = s.endIntensity + (REST - s.endIntensity) * u * u * (3 - 2 * u);
     return;
   }
   const rendering = s.render.kind && s.render.progress < 1 ? 1 : 0;

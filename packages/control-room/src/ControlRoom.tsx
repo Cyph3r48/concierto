@@ -4,7 +4,9 @@
  *   <ControlRoom events={events} />
  *
  * `events` is the job's events in order and only ever grows; the component hands each new one to
- * the scene once. Mount a fresh component (a new `key`) for another job. The size of a bot is
+ * the scene once. `ending` is for a caller that knows the job is over when the events do not say so (the editor was killed): it
+ * is handed to the scene after the events, once, and ignored if the events end the job as well.
+ * Mount a fresh component (a new `key`) for another job. The size of a bot is
  * `botpx` CSS px (32 to 160, default 64), or `?botpx=` in the page's URL when the prop is left out,
  * as in the prototype. `?calm` and `?shells=` work the same way.
  */
@@ -14,6 +16,8 @@ import { mountRoom, type Room, type SceneEvent } from "./room.js";
 
 export interface ControlRoomProps {
   events: readonly SceneEvent[];
+  /** A `job.stopped` event the caller made because the job is over and `events` do not end it. */
+  ending?: SceneEvent | null;
   /** How tall a bot stands on screen, in CSS px. Default 64, clamped to 32..160. */
   botpx?: number;
   /** Reduced motion: no gait, a fixed camera. Default: the user's setting, or `?calm`. */
@@ -27,12 +31,15 @@ export interface ControlRoomProps {
 
 const param = (name: string) => new URLSearchParams(window.location.search).get(name);
 
-export function ControlRoom({ events, botpx, reduced, shells, className, onReady }: ControlRoomProps) {
+export function ControlRoom({ events, ending, botpx, reduced, shells, className, onReady }: ControlRoomProps) {
   const host = useRef<HTMLDivElement>(null);
   const room = useRef<Room | null>(null);
   const fed = useRef(0);
   const latest = useRef(events);
   latest.current = events;
+  const lastEnding = useRef(ending);
+  lastEnding.current = ending;
+  const sentEnding = useRef<SceneEvent | null>(null);
   const ready = useRef(onReady);
   ready.current = onReady;
 
@@ -49,6 +56,8 @@ export function ControlRoom({ events, botpx, reduced, shells, className, onReady
     // A scene that mounts late (or again, in strict mode) is caught up with everything so far.
     for (const e of latest.current) next.dispatch(e);
     fed.current = latest.current.length;
+    sentEnding.current = lastEnding.current ?? null;
+    if (sentEnding.current) next.dispatch(sentEnding.current);
     ready.current?.(next);
     return () => {
       next.dispose();
@@ -63,6 +72,13 @@ export function ControlRoom({ events, botpx, reduced, shells, className, onReady
     for (let i = fed.current; i < events.length; i++) r.dispatch(events[i]!);
     fed.current = events.length;
   }, [events]);
+
+  // After the events, so a job that ends by itself has already said so and this one is ignored.
+  useEffect(() => {
+    if (!ending || ending === sentEnding.current) return;
+    sentEnding.current = ending;
+    room.current?.dispatch(ending);
+  }, [ending]);
 
   return <div ref={host} className={className} role="img" aria-label="The Maestro crew at work on the edit" />;
 }

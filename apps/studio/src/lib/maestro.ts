@@ -135,6 +135,20 @@ export function useScene(jobId: string): SceneFeed {
   return useSyncExternalStore(entry.store.subscribe, entry.store.get, entry.store.get);
 }
 
+/**
+ * The ending the page itself can vouch for, or null. The editor ends its own stream (`job.done`, or `job.stopped` when it fails), and
+ * the server ends it when the editor was killed or cancelled. When neither did (a job that never started, an old job, a server that
+ * went down mid-run) and the job itself is over, the page says so, and the scene stops at the moment the job did.
+ */
+export function endingOf(job: Job, events: readonly SceneEventWire[]): SceneEventWire | null {
+  if (job.state !== "failed" && job.state !== "canceled") return null;
+  const last = [...events].reverse().find((e) => e.kind === "job.start" || e.kind === "job.done" || e.kind === "job.stopped");
+  if (last && last.kind !== "job.start") return null;
+  const cancelled = job.state === "canceled";
+  const reason = cancelled ? "Cancelled" : (job.error ?? "The job failed");
+  return { t: job.finished_at ?? new Date().toISOString(), kind: "job.stopped", outcome: cancelled ? "cancelled" : "failed", reason, msg: `The job stopped: ${reason}` };
+}
+
 // ---------------------------------------------------------------------------
 // Edit jobs
 // ---------------------------------------------------------------------------

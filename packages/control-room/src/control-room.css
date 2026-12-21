@@ -5,7 +5,10 @@
 .cr-root .cr-top { top: 14px; left: 18px; }
 .cr-root .cr-top h1 { margin: 0 0 4px; font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: #8a91a0; font-weight: 500; }
 .cr-root .cr-phase { font-size: 15px; color: #eef0f4; text-transform: capitalize; margin-right: 10px; }
+.cr-root .cr-phase { display: inline-block; max-width: min(460px, 60vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .cr-root .cr-clock { color: #7d8594; font-variant-numeric: tabular-nums; }
+.cr-root[data-ending] .cr-clock { color: #5d6472; }                       /* the clock has stopped */
+.cr-root[data-ending="stopped"] .cr-phase { color: #ffb86b; text-transform: none; }
 .cr-root .cr-bar { width: 140px; height: 2px; background: #1a1e27; margin-top: 8px; }
 .cr-root .cr-meter { height: 2px; background: linear-gradient(90deg, #6d7b99, #ffe2b8); width: 0; }
 .cr-root .cr-feed { bottom: 14px; left: 18px; right: 18px; max-width: 520px; color: #8d94a2; }

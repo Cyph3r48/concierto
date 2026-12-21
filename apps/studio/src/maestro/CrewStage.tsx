@@ -12,6 +12,6 @@ const expose = (room: Room) => {
   window.__crew = room;
 };
 
-export default function CrewStage({ events }: { events: readonly SceneEvent[] }) {
-  return <ControlRoom events={events} className="crew-stage" onReady={expose} />;
+export default function CrewStage({ events, ending }: { events: readonly SceneEvent[]; ending: SceneEvent | null }) {
+  return <ControlRoom events={events} ending={ending} className="crew-stage" onReady={expose} />;
 }

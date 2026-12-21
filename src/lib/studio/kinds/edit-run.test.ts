@@ -9,7 +9,7 @@ import { builtProject } from "../montage/built-project.fixture.ts";
 import { exportBundle } from "../montage/export-bundle.ts";
 import { createStudioRuntime, type StudioRuntime } from "../runtime.ts";
 import { LLM_ENV_KEYS } from "../../../../packages/editor/src/llm-config.ts";
-import { createEditRunKind, editorEnv, eventsFile, footageBundle, parseEvent, PROVIDER_ENV_KEYS, spawnEditor, summarize, tailLines } from "./edit-run.ts";
+import { closeStream, createEditRunKind, editorEnv, eventsFile, footageBundle, parseEvent, PROVIDER_ENV_KEYS, spawnEditor, summarize, tailLines } from "./edit-run.ts";
 import { fakeEditor, SCRIPT } from "./edit-run.fixture.ts";
 
 const root = mkdtempSync(join(tmpdir(), "edit-run-test-"));
@@ -235,6 +235,65 @@ describe("running an edit job", () => {
     expect(shared.map((s) => s.seq)).toEqual([2, 3, 4]);
     expect(readFileSync(eventsFile(rt2.editsDir, job.id), "utf8").trim().split("\n")).toHaveLength(5);
     rt2.close();
+  });
+
+  test("a job that failed after drafts were reviewed finishes early, and the result and the page say so", async () => {
+    const note = "Captioner failed: glm-5.3-flash did not call the submit tool. Finished with draft 1, score 76.";
+    const script = SCRIPT.map((e) => (e.kind === "job.done" ? { ...e, score: 76, note, msg: "The job finished early." } : e)) as typeof SCRIPT;
+    const rt5 = createStudioRuntime({ projectsDir, editsDir: join(root, "early-edits"), editor: fakeEditor({ script }) });
+    const job = await rt5.runner.wait((await rt5.runner.enqueue({ kind: "edit-run", project_key: key, input: { brief: "x", bundle: BUNDLE } })).id);
+    expect(job.state).toBe("succeeded");
+    expect(job.result as EditRunResult).toMatchObject({ score: 76, finished_early: note });
+    rt5.close();
+    // An ordinary finish carries none.
+    expect(((await rt.runner.wait((await queue()).id)).result as EditRunResult).finished_early).toBeNull();
+  });
+
+  test("an editor that dies without ending its stream gets job.stopped from the server, and the live stream hears it", async () => {
+    const seen: SceneFrame[] = [];
+    // Writes three events, then the process is killed (it throws, the way spawnEditor does for a non-zero exit).
+    const editor = fakeEditor({ events: 3 });
+    const dying = createStudioRuntime({ projectsDir, editsDir: join(root, "die-edits"), editor: async (run) => { await editor(run); throw new JobFailure("Maestro stopped: the editor was killed", true); } });
+    dying.bus.subscribe((e) => e.type === "scene" && seen.push(e.data));
+    const job = await dying.runner.wait((await dying.runner.enqueue({ kind: "edit-run", project_key: key, input: { brief: "x", bundle: BUNDLE } })).id);
+    expect(job.state).toBe("failed");
+    const lines = readFileSync(eventsFile(dying.editsDir, job.id), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(lines.map((l) => l.kind)).toEqual([...SCRIPT.slice(0, 3).map((e) => e.kind), "job.stopped"]);
+    expect(lines.at(-1)).toMatchObject({ outcome: "failed", reason: "the editor was killed" });
+    expect(seen.at(-1)!.event).toMatchObject({ kind: "job.stopped", outcome: "failed" });
+    expect(seen.at(-1)!.seq).toBe(3);
+    dying.close();
+  });
+
+  test("a cancelled job ends its stream with job.stopped, cancelled", async () => {
+    let started!: () => void;
+    const running = new Promise<void>((r) => (started = r));
+    const editor = fakeEditor({ events: 2, before: (run) => new Promise<void>((_, reject) => { started(); run.signal.addEventListener("abort", () => reject(new Error("aborted"))); }) });
+    // The editor writes events only after `before`, so seed the file the way a running editor would have.
+    const rt7 = createStudioRuntime({ projectsDir, editsDir: join(root, "cancel2-edits"), editor });
+    const job = await rt7.runner.enqueue({ kind: "edit-run", project_key: key, input: { brief: "x", bundle: BUNDLE } });
+    await running;
+    mkdirSync(join(rt7.editsDir, job.id, "project", "run"), { recursive: true });
+    writeFileSync(eventsFile(rt7.editsDir, job.id), `${JSON.stringify(SCRIPT[0])}\n${JSON.stringify(SCRIPT[1])}\n`);
+    rt7.runner.cancel(job.id);
+    await rt7.runner.idle();
+    const lines = readFileSync(eventsFile(rt7.editsDir, job.id), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(lines.at(-1)).toMatchObject({ kind: "job.stopped", outcome: "cancelled", reason: "Cancelled" });
+    rt7.close();
+  });
+
+  test("a stream the editor already ended is not ended twice, and a file with no events is left alone", () => {
+    const file = join(root, "closed-events.ndjson");
+    writeFileSync(file, `${JSON.stringify(SCRIPT[0])}\n${JSON.stringify({ t: SCRIPT[0]!.t, kind: "job.stopped", msg: "m", outcome: "failed", reason: "r" })}\n`);
+    closeStream(file, "failed", "again");
+    expect(readFileSync(file, "utf8").trim().split("\n")).toHaveLength(2);
+    const none = join(root, "no-events.ndjson");
+    closeStream(none, "failed", "x");
+    expect(existsSync(none)).toBe(false);
+    // A retry's file: an old ending, then a new start with nothing after it, is open again and gets closed.
+    writeFileSync(file, `${readFileSync(file, "utf8")}${JSON.stringify(SCRIPT[0])}\n`);
+    closeStream(file, "cancelled", "Cancelled");
+    expect(readFileSync(file, "utf8").trim().split("\n")).toHaveLength(4);
   });
 
   test("a live edit starts only when every provider its agents use is ready, and a refusal names the ones that are not", async () => {

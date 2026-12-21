@@ -16,7 +16,7 @@
  * when the job is made (the environment, else the saved Settings).
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { JOB_KIND_EDIT_RUN, MAESTRO_LIVE_ESTIMATE_USD, STYLE_PACKS, type EditRunResult, type EditTicket, type SceneEventWire, type StylePackId } from "../../../../apps/studio/src/lib/contract.ts";
 import { type Track, validateBundle, writeBundle } from "../../../../packages/bundle/src/index.ts";
@@ -214,18 +214,33 @@ export function parseEvent(line: string): SceneEventWire | null {
   }
 }
 
-/** The Critic's last score and the tickets as they stand, from the whole event file. */
-export function summarize(events: readonly SceneEventWire[]): { score: number | null; tickets: EditTicket[] } {
+/**
+ * Ends the event file of a job the editor could not end itself (it was killed, cancelled or crashed): its last event is `job.stopped`.
+ * A file with no events, or one whose last job event already ends the job, is left alone. The editor has exited by now, so this
+ * is the one writer; the tail picks the line up and relays it like any other.
+ */
+export function closeStream(file: string, outcome: "failed" | "cancelled", reason: string, now = new Date()): void {
+  const { events, lines } = readEvents(file);
+  if (!lines) return;
+  const last = events.findLast((e) => e.kind === "job.start" || e.kind === "job.done" || e.kind === "job.stopped");
+  if (last && last.kind !== "job.start") return;
+  appendFileSync(file, `${JSON.stringify({ t: now.toISOString(), kind: "job.stopped", outcome, reason, msg: `The job stopped: ${reason}` })}\n`);
+}
+
+/** The Critic's last score and the tickets as they stand, from the whole event file; `finishedEarly` is the note a job that ended early carries. */
+export function summarize(events: readonly SceneEventWire[]): { score: number | null; tickets: EditTicket[]; finishedEarly: string | null } {
   let score: number | null = null;
+  let finishedEarly: string | null = null;
   const tickets = new Map<string, EditTicket>();
   for (const e of events) {
     if (e.kind === "job.done" && typeof e.score === "number") score = e.score;
+    if (e.kind === "job.done") finishedEarly = typeof e.note === "string" && e.note ? e.note : null;
     if (e.kind === "ticket" && e.ticket && typeof e.ticket === "object") {
       const t = e.ticket as Record<string, unknown>;
       if (typeof t.id === "string") tickets.set(t.id, { id: t.id, agent: String(t.agent), rubricRef: String(t.rubricRef), note: String(t.note), status: t.status as EditTicket["status"] });
     }
   }
-  return { score, tickets: [...tickets.values()] };
+  return { score, tickets: [...tickets.values()], finishedEarly };
 }
 
 // ---------------------------------------------------------------------------
@@ -395,6 +410,10 @@ export function createEditRunKind(services: EditServices): JobKind<EditRunInput>
         );
         try {
           await editor({ jobDir, bundleDir, brief: input.brief, pack: input.pack, simulate: input.simulate, signal });
+        } catch (err) {
+          // Whatever stopped the editor, the scene hears that the job is over: the clock must not run on for a dead job.
+          closeStream(file, signal.aborted ? "cancelled" : "failed", signal.aborted ? "Cancelled" : (err instanceof Error ? err.message : String(err)).replace(/^Maestro stopped: /, ""));
+          throw err;
         } finally {
           await tail.stop();
         }
@@ -404,7 +423,7 @@ export function createEditRunKind(services: EditServices): JobKind<EditRunInput>
         const out = validateBundle(result.dir);
         if (!out.ok) throw new JobFailure(`The result bundle is not valid: ${out.errors.slice(0, 3).map((e) => `${e.at}: ${e.message}`).join("; ")}`, false);
         const { events } = readEvents(file);
-        const { score, tickets } = summarize(events);
+        const { score, tickets, finishedEarly } = summarize(events);
         const render = join(result.dir.slice(jobDir.length + 1), out.bundle.render.path);
         const body: EditRunResult = {
           render,
@@ -412,6 +431,7 @@ export function createEditRunKind(services: EditServices): JobKind<EditRunInput>
           score,
           tickets,
           escalated: tickets.filter((t) => t.status === "escalated"),
+          finished_early: finishedEarly,
           revision: out.bundle.revision,
           warnings: out.warnings.length,
           unsupported: out.bundle.unsupported,

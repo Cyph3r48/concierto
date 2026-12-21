@@ -48,12 +48,14 @@ export function mountRoom(host, { reduced = false, shells = 10, botpx, capture =
   }));
 
   function hud() {
-    $('cr-phase').textContent = state.doneAt != null ? `done · score ${state.score}` : (state.phase ?? 'waiting');
-    const t = Math.max(0, state.now); $('cr-clock').textContent = `${String(Math.floor(t / 60)).padStart(2, '0')}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+    const ending = state.stopped ? `stopped · ${state.stopped.outcome === 'cancelled' ? 'cancelled' : state.stopped.reason}` : state.doneAt != null ? `done · score ${state.score}${state.note ? ' · finished early' : ''}` : null;
+    const phase = $('cr-phase'); phase.textContent = ending ?? state.phase ?? 'waiting'; phase.title = state.stopped?.reason ?? state.note ?? '';
+    host.dataset.ending = state.stopped ? 'stopped' : state.doneAt != null ? 'done' : '';
+    const t = Math.max(0, state.clock); $('cr-clock').textContent = `${String(Math.floor(t / 60)).padStart(2, '0')}:${(t % 60).toFixed(1).padStart(4, '0')}`;
     $('cr-meter').style.width = `${(state.intensity * 100).toFixed(0)}%`;
     $('cr-feed').innerHTML = state.feed.map((f) => `<div>${esc(f.msg)}</div>`).join('');
     const r = state.render, pct = Math.round(r.progress * 100), panel = $('cr-panel');
-    panel.textContent = state.doneAt != null ? `Final · score ${state.score}` : !r.kind ? 'Preview'
+    panel.textContent = state.stopped ? 'Stopped' : state.doneAt != null ? `Final · score ${state.score}` : !r.kind ? 'Preview'
       : r.progress >= 1 ? (r.kind === 'final' ? 'Final render complete' : 'Proxy ready') : `${r.kind === 'final' ? 'Final' : 'Proxy'} render · ${pct}%`;
     const items = [{ name: 'panel', el: panel, ...view.panelAnchor() }];
     for (const tg of view.tags()) {
@@ -79,7 +81,7 @@ export function mountRoom(host, { reduced = false, shells = 10, botpx, capture =
     /** One SceneEvent, as events.ndjson has it. */
     dispatch: (event) => reduce(state, event),
     /** What the crew is doing right now, for a test or a caption: phase, clock and each bot's mode. */
-    snapshot: () => ({ phase: state.phase, done: state.doneAt != null, score: state.score, now: state.now, intensity: state.intensity, bots: Object.fromEntries(ACTORS.map((n) => [n, state.bots[n].state])) }),
+    snapshot: () => ({ phase: state.phase, done: state.doneAt != null, stopped: state.stopped?.outcome ?? null, score: state.score, now: state.now, clock: state.clock, intensity: state.intensity, bots: Object.fromEntries(ACTORS.map((n) => [n, state.bots[n].state])) }),
     /** The renderer's counters for the last frame, and where each bot stands on the canvas (CSS px): dev checks. */
     info: () => view.info(),
     measure: () => view.measure(),

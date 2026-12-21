@@ -792,6 +792,8 @@ export interface EditRunResult {
   tickets: EditTicket[];
   /** The tickets still waiting for the user. */
   escalated: EditTicket[];
+  /** Set when an agent failed and the edit was finished with the best draft so far: what failed, and which draft the video is. */
+  finished_early: string | null;
   revision: number;
   warnings: number;
   unsupported: string[];

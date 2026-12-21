@@ -15,6 +15,9 @@
 .maestro-status { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
 .maestro-status-bar { flex: 1; min-width: 0; display: grid; gap: 6px; }
 
+/* An edit that ended early: an agent failed and the best draft so far was finished. */
+.maestro-early { margin-bottom: 16px; padding: 8px 12px; border-left: 3px solid var(--aiops-amber); color: var(--aiops-text); }
+
 /* The crew's stage: 16:9, as the prototype's layout is drawn for. The bots stay about 64 px tall at any size of it. */
 .maestro-stage { width: 100%; }
 .crew-stage { width: 100%; aspect-ratio: 16 / 9; min-height: 360px; max-height: 78vh; border: 1px solid var(--aiops-border); }
