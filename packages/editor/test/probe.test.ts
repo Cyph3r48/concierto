@@ -1,0 +1,88 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { parseLLMConfig } from '../src/llm.ts';
+import { PROBE_SECONDS, PROBE_SEED, probeAgents, probeConfig, probeProblem } from '../src/probe.ts';
+import { scriptedLLM, syntheticSource } from '../src/simulate.ts';
+import type { LLM, LLMRole } from '../src/types.ts';
+import { fake, toolCall } from './fake-llm.ts';
+import { testPack } from './helpers.ts';
+
+const ROLES: LLMRole[] = ['storyEditor', 'cutter', 'captioner', 'critic'];
+const src = syntheticSource(PROBE_SEED, PROBE_SECONDS);
+// A model that answers every agent validly.
+const good = (): LLM => scriptedLLM({ read: () => src, seed: 1, escalate: false, keepAll: true, wait: async () => {} });
+const leftovers = () => readdirSync(tmpdir()).filter((n) => n.startsWith('concierto-probe-')).length;
+const byRole = (rs: { role: LLMRole; ok: boolean; detail: string }[]) => Object.fromEntries(rs.map((r) => [r.role, r]));
+
+test('a model that answers every agent validly passes all four, and the probe leaves no folder behind', async () => {
+  const before = leftovers();
+  const rs = await probeAgents(good(), testPack);
+  assert.deepEqual(rs.map((r) => [r.role, r.ok]), ROLES.map((r) => [r, true]));
+  assert.equal(leftovers(), before);
+});
+
+test('an agent whose model answers with the wrong shape fails with a reason; the others still pass', async () => {
+  const ok = good();
+  const llm: LLM = async (req) => ((req.schema as { title: string }).title === 'captions' ? { cues: 'some text' } : ok(req));
+  const rs = byRole(await probeAgents(llm, testPack));
+  assert.equal(rs.captioner.ok, false);
+  assert.ok(rs.captioner.detail.length > 0 && rs.captioner.detail.length <= 300);
+  assert.deepEqual(ROLES.filter((r) => r !== 'captioner').map((r) => rs[r].ok), [true, true, true]);
+});
+
+test('the real live path rejects a bad shape from a provider', async () => {
+  const f = await fake();
+  const before = leftovers();
+  try {
+    // The valid answers, recorded from the scripted model; the fake Ollama serves them by the schema the agent really sent,
+    // except the Captioner's, which is caption text instead of word indices.
+    const answers = new Map<LLMRole, unknown>();
+    const ok = good();
+    await probeAgents(async (req) => { const a = await ok(req); answers.set(req.role, a); return a; }, testPack);
+    const roleOf: Record<string, LLMRole> = { paper_edit: 'storyEditor', edl: 'cutter', captions: 'captioner', critique: 'critic' };
+    f.reply = (s) => {
+      const role = roleOf[s.body.tools[0].function.parameters.title];
+      return { json: toolCall(role === 'captioner' ? { cues: 'some text' } : answers.get(role)) };
+    };
+    const rs = byRole(await probeConfig(parseLLMConfig({ MAESTRO_LLM: 'ollama', OLLAMA_HOST: f.url }), testPack));
+    assert.equal(rs.captioner.ok, false);
+    assert.match(rs.captioner.detail, /cues/);
+    for (const r of ['storyEditor', 'cutter', 'critic'] as const) assert.equal(rs[r].ok, true, rs[r].detail);
+    assert.equal(leftovers(), before);
+  } finally { await f.close(); }
+});
+
+test('probeConfig skips a role that passed and probes a failure again', async () => {
+  const config = parseLLMConfig({ MAESTRO_LLM: 'ollama-local', MAESTRO_MODEL: 'probe-cache-test' });
+  const ok = good();
+  const calls: LLMRole[] = [];
+  let breakCaptioner = true;
+  const llm: LLM = async (req) => {
+    calls.push(req.role);
+    return req.role === 'captioner' && breakCaptioner ? { cues: 'x' } : ok(req);
+  };
+  const first = await probeConfig(config, testPack, llm);
+  assert.deepEqual(first.map((r) => r.ok), [true, true, false, true]);
+  assert.equal(first[0].model, 'probe-cache-test');
+  assert.equal(first[0].provider, 'ollama-local');
+  calls.length = 0;
+  breakCaptioner = false;
+  const second = await probeConfig(config, testPack, llm);
+  assert.deepEqual(calls, ['captioner']);
+  assert.deepEqual(second.map((r) => r.ok), [true, true, true, true]);
+  assert.equal(second[0].detail, 'checked earlier');
+  // A different model is a different key.
+  calls.length = 0;
+  await probeConfig(parseLLMConfig({ MAESTRO_LLM: 'ollama-local', MAESTRO_MODEL: 'probe-cache-other' }), testPack, llm);
+  assert.equal(calls.length, 4);
+});
+
+test('probeProblem names every failed agent with its provider, model and reason, and is null when all pass', () => {
+  const r = (role: LLMRole, ok: boolean, detail: string) => ({ role, provider: 'ollama' as const, model: 'gpt-oss:120b', ok, ms: 1, detail });
+  assert.equal(probeProblem([r('cutter', true, 'ok')]), null);
+  const line = probeProblem([r('captioner', false, 'answer does not fit.'), r('cutter', true, 'ok')])!;
+  assert.match(line, /Captioner \(Ollama Cloud, gpt-oss:120b\) failed the model check: answer does not fit\.$/);
+  assert.doesNotMatch(line, /Cutter/);
+});
