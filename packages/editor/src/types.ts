@@ -93,24 +93,30 @@ export type SceneEvent = { t: string; msg: string } & (
   | { kind: 'ticket'; ticket: Ticket }
   | { kind: 'render'; render: 'proxy' | 'final'; progress: number }                          // 0..1
   | { kind: 'note'; agent: Actor | 'render' }
-  | { kind: 'job.done'; score: number }
+  | { kind: 'job.done'; score: number; note?: string }     // note: the job finished early, and why
+  | { kind: 'job.stopped'; outcome: 'failed' | 'cancelled'; reason: string }   // the other ways a job ends: no result follows
 );
 export type SceneKind = SceneEvent['kind'];
 // Runtime list of every kind, keyed so that adding a union member without listing it here fails type-checking.
 export const SCENE_KINDS: Record<SceneKind, true> = {
   'job.start': true, phase: true, 'agent.state': true, 'agent.focus': true, handoff: true, mark: true,
-  edl: true, ticket: true, render: true, note: true, 'job.done': true,
+  edl: true, ticket: true, render: true, note: true, 'job.done': true, 'job.stopped': true,
 };
 export type SceneEventBody = SceneEvent extends infer E ? (E extends unknown ? Omit<E, 't'> : never) : never;
+
+// The best draft the Critic has reviewed: what the final render needs to be that draft again. The cut itself is `edls`
+// (append-only), so a draft is named by its EDL version; captions and the paper edit are replaced by every rework.
+export interface Draft { review: number; score: number; edlVersion: number; paperEdit?: PaperEdit; captions?: CaptionCue[]; tickets: Ticket[] }
 
 export interface ProjectState {
   dir: string; assets: Asset[]; brief: string; stylePack: StylePack;
   layers: AudioLayer[]; output?: Output; origin?: Origin;
   media?: MediaIndex; paperEdit?: PaperEdit; edls: EDL[]; captions?: CaptionCue[];
   renders: Render[]; reviews: Review[]; tickets: Ticket[];
+  best?: Draft;   // the highest-scoring reviewed draft; a later one that scores lower never replaces it
 }
 
-export type Patch = Partial<Omit<ProjectState, 'dir' | 'assets' | 'brief' | 'stylePack' | 'layers' | 'output' | 'origin'>>;
+export type Patch = Partial<Omit<ProjectState, 'dir' | 'assets' | 'brief' | 'stylePack' | 'layers' | 'output' | 'origin' | 'best'>>;
 
 // The one LLM seam. Live = the provider chosen in llm-config.ts, with a forced call to one tool; tests = scripted fake.
 // An agent names its role; the provider's config decides the model (llm-config.ts).

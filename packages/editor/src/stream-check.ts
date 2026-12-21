@@ -8,8 +8,11 @@ export function streamProblems(events: SceneEvent[]): string[] {
   const bad: string[] = [];
   if (!events.length) return ['the stream is empty'];
   if (events[0].kind !== 'job.start') bad.push(`the stream starts with ${events[0].kind}, not job.start`);
-  if (events.at(-1)!.kind !== 'job.done') bad.push(`the stream ends with ${events.at(-1)!.kind}, not job.done`);
-  if (events.filter((e) => e.kind === 'job.done').length !== 1) bad.push('job.done must appear exactly once');
+  // A job ends once: job.done, or job.stopped when it failed or was cancelled (and then no result follows).
+  const last = events.at(-1)!.kind;
+  const stopped = last === 'job.stopped';
+  if (last !== 'job.done' && !stopped) bad.push(`the stream ends with ${last}, not job.done or job.stopped`);
+  if (events.filter((e) => e.kind === 'job.done' || e.kind === 'job.stopped').length !== 1) bad.push('the job must end exactly once, with job.done or job.stopped');
 
   let length: number | undefined;            // length of the latest edl event, in seconds
   const handed = new Set<string>();
@@ -51,6 +54,6 @@ export function streamProblems(events: SceneEvent[]): string[] {
       }
     }
   });
-  if (renders.some((r) => r.last !== 1)) bad.push('a render never reached 1');
+  if (!stopped && renders.some((r) => r.last !== 1)) bad.push('a render never reached 1');
   return bad;
 }

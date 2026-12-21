@@ -27,7 +27,8 @@ test('simulate plays a whole job quickly and writes parseable SceneEvents of eve
     assert.ok(typeof e.msg === 'string' && e.msg && !Number.isNaN(Date.parse(e.t)));
     counts.set(e.kind, (counts.get(e.kind) ?? 0) + 1);
   }
-  for (const kind of Object.keys(SCENE_KINDS)) assert.ok((counts.get(kind) ?? 0) > 0, `no ${kind} events`);
+  // A job ends once: this one ended with job.done, so job.stopped (the other ending) is not in it.
+  for (const kind of Object.keys(SCENE_KINDS).filter((k) => k !== 'job.stopped')) assert.ok((counts.get(kind) ?? 0) > 0, `no ${kind} events`);
   assert.equal(events.at(-1)!.kind, 'job.done');
 });
 

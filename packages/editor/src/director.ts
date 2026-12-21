@@ -8,11 +8,12 @@ import { liveRender } from './render.ts';
 import type { RenderTools } from './render.ts';
 import { checkShape } from './schema.ts';
 import type { Schema } from './schema.ts';
-import { patchEvents } from './scene.ts';
+import { reelClips } from './reel.ts';
+import { label, patchEvents } from './scene.ts';
 import { applyPatch, emit, handOff, log, MAX_PASSES, saveState } from './state.ts';
 import { storyEditor } from './storyEditor.ts';
 import { fmt } from './timeline.ts';
-import type { Agent, AgentName, LLM, Phase, Patch, ProjectState, Render, ReworkAgent, Ticket } from './types.ts';
+import type { Agent, AgentName, Draft, LLM, Phase, Patch, ProjectState, Render, ReworkAgent, Ticket } from './types.ts';
 
 export type Registry = Record<AgentName, Agent>;
 // `finish` runs after the final render and before job.done, so a job is only done once what it must hand back exists.
@@ -59,7 +60,7 @@ async function runAgent(s: ProjectState, deps: Deps, name: AgentName, target: Pr
   let patch: Patch;
   try { patch = await deps.agents[name].run(target, llm, tickets); } catch (e) {
     emit(s, { kind: 'agent.state', agent: name, state: 'idle', msg: `${name} stopped with an error.` });
-    throw e;
+    throw Object.assign(e instanceof Error ? e : new Error(String(e)), { agent: name });
   }
   const events = patchEvents(name, target, patch);
   applyPatch(target, patch);
@@ -92,6 +93,51 @@ async function renderProxy(s: ProjectState, deps: Deps) {
   log(s, 'render', `Rendered proxy ${r.id} from EDL v${r.edlVersion}.`);
 }
 
+// The first line of an error, which is what a person can read in one glance.
+const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e)).split('\n')[0];
+const whoFailed = (e: unknown) => (typeof e === 'object' && e && 'agent' in e ? `${label(e.agent as AgentName)} failed` : 'The job failed');
+
+// Remembers the draft that was just reviewed when it is at least as good as every one before it.
+// A rework that scores lower is still reviewed and logged, but it never replaces the draft that ships.
+function keepBest(s: ProjectState, proxy: Render): void {
+  const review = s.reviews.length - 1;
+  const { score } = s.reviews[review];
+  if (s.best && score < s.best.score) return;
+  s.best = structuredClone({ review, score, edlVersion: proxy.edlVersion, paperEdit: s.paperEdit, captions: s.captions, tickets: s.tickets });
+}
+
+// Makes `s` the best reviewed draft again, so the final render and the result bundle are built from it.
+// The EDL history stays append-only: an older cut comes back as a new version. Running it twice changes nothing more.
+function restore(s: ProjectState, best: Draft): void {
+  const edl = s.edls.find((e) => e.version === best.edlVersion)!;
+  if (JSON.stringify(s.edls.at(-1)!.clips) !== JSON.stringify(edl.clips)) {
+    const again = { ...structuredClone(edl), version: s.edls.length + 1, reason: `Draft ${best.review + 1} again (score ${best.score}): the drafts after it scored lower. ${edl.reason}` };
+    s.edls = [...s.edls, again];
+    emit(s, { kind: 'edl', version: again.version, clips: reelClips(s.media!.reel, again.clips), msg: `Cut v${again.version} is draft ${best.review + 1}'s cut again.` });
+  }
+  s.captions = structuredClone(best.captions);
+  s.paperEdit = structuredClone(best.paperEdit);
+  for (const t of best.tickets.filter((t) => s.tickets.find((x) => x.id === t.id)?.status !== t.status)) {
+    emit(s, { kind: 'ticket', ticket: t, msg: `Ticket ${t.id} (${t.rubricRef}) for the ${label(t.agent)} is ${t.status} again: draft ${best.review + 1} is the one that ships.` });
+  }
+  s.tickets = structuredClone(best.tickets);
+}
+
+// Decides which draft the final render uses, says so in the feed, and returns the draft's score.
+// `early` is why the job stopped before its rework rounds were over, if it did.
+function chooseDraft(s: ProjectState, early?: string): { score: number; note?: string } {
+  const best = s.best;
+  if (!best) return { score: s.reviews.at(-1)?.score ?? 0, note: early };
+  const n = best.review + 1;
+  const reviewed = s.reviews.length === s.renders.filter((r) => r.kind === 'proxy').length;
+  if (!(reviewed && best.review === s.reviews.length - 1)) {
+    if (!s.renders.some((r) => r.kind === 'final')) restore(s, best);
+    const later = s.reviews.slice(n).map((r) => r.score);
+    log(s, 'director', `Draft ${n} ships, not the latest: it scored ${best.score}, and ${later.length ? `the later draft${later.length === 1 ? '' : 's'} scored ${later.join(', ')}` : 'the draft after it was never reviewed'}.`);
+  } else if (s.reviews.length > 1) log(s, 'director', `Draft ${n} ships: it scored ${best.score}, the highest of ${s.reviews.map((r) => r.score).join(', ')}.`);
+  return { score: best.score, note: early && `${early}. Finished with draft ${n}, score ${best.score}.` };
+}
+
 export async function direct(s: ProjectState, deps: Deps): Promise<ProjectState> {
   let phase: Phase | undefined;
   const enter = (p: Phase) => {
@@ -103,65 +149,82 @@ export async function direct(s: ProjectState, deps: Deps): Promise<ProjectState>
   emit(s, { kind: 'job.start', plan: PLAN, duration: s.media?.duration ?? s.assets.reduce((n, a) => n + a.duration, 0), msg: 'The job starts.' });
   emit(s, { kind: 'agent.state', agent: 'director', state: 'working', msg: 'Director is running the job.' });
 
-  const PHASE_OF = { archivist: 'ingest', storyEditor: 'story', cutter: 'cut', captioner: 'captions' } as const;
-  for (const name of ['archivist', ...PIPELINE] as const) {
-    if (hasOutput[name](s)) continue;
-    enter(PHASE_OF[name]);
-    await runAgent(s, deps, name, s, []);
-    saveState(s);
-  }
-
-  for (;;) {
-    const proxies = s.renders.filter((r) => r.kind === 'proxy');
-    if (!proxies.length) { enter('critique'); await renderProxy(s, deps); saveState(s); continue; }
-
-    if (s.reviews.length < proxies.length) {
-      enter('critique');
-      const before = s.tickets;
-      await runAgent(s, deps, 'critic', s, [], `Review proxy ${proxies.at(-1)!.id} against the rubric.`);
-      const review = s.reviews.at(-1)!;
-      log(s, 'director', `Critique ${s.reviews.length}: score ${review.score}.`);
-      for (const t of s.tickets) {
-        const prev = before.find((b) => b.id === t.id);
-        if (prev?.status === 'open' && t.status === 'fixed') log(s, 'director', `Ticket ${t.id} (${t.rubricRef}) is fixed.`);
-        if (prev?.status === 'open' && t.status === 'escalated') log(s, 'director', `Ticket ${t.id} (${t.rubricRef}) is still raised after ${t.round} rounds. Escalating to you at ${fmt(t.tl[0])}-${fmt(t.tl[1])}: ${t.note}`);
-      }
+  async function rounds() {
+    const PHASE_OF = { archivist: 'ingest', storyEditor: 'story', cutter: 'cut', captioner: 'captions' } as const;
+    for (const name of ['archivist', ...PIPELINE] as const) {
+      if (hasOutput[name](s)) continue;
+      enter(PHASE_OF[name]);
+      await runAgent(s, deps, name, s, []);
       saveState(s);
-      continue;
     }
 
-    const open = s.tickets.filter((t) => t.status === 'open');
-    if (!open.length || s.reviews.length >= MAX_PASSES) {
-      if (open.length) log(s, 'director', `Stopping after ${s.reviews.length} critiques with ${open.length} ticket(s) still open.`);
-      break;
-    }
+    for (;;) {
+      const proxies = s.renders.filter((r) => r.kind === 'proxy');
+      if (!proxies.length) { enter('critique'); await renderProxy(s, deps); saveState(s); continue; }
 
-    // One rework round, built on a copy and committed whole so a crash never leaves a stale cut behind.
-    enter('rework');
-    const first = PIPELINE.findIndex((a) => open.some((t) => t.agent === a));
-    log(s, 'director', `Rework round: ${[...new Set(open.map((t) => t.agent))].join(', ')} take ${open.length} ticket(s); ${PIPELINE.slice(first).join(' -> ')} will re-run.`);
-    const draft = structuredClone(s);
-    for (const agent of PIPELINE.slice(first)) {
-      const mine = draft.tickets.filter((t) => t.status === 'open' && t.agent === agent);
-      draft.tickets = handOff(draft.tickets, agent);
-      await runAgent(s, deps, agent, draft, mine, mine.length ? `Rework ${mine.length} ticket(s): ${mine.map((t) => t.rubricRef).join(', ')}.` : `Redo your step on the new upstream work.`);
+      if (s.reviews.length < proxies.length) {
+        enter('critique');
+        const before = s.tickets;
+        await runAgent(s, deps, 'critic', s, [], `Review proxy ${proxies.at(-1)!.id} against the rubric.`);
+        const review = s.reviews.at(-1)!;
+        log(s, 'director', `Critique ${s.reviews.length}: score ${review.score}.`);
+        keepBest(s, proxies.at(-1)!);
+        for (const t of s.tickets) {
+          const prev = before.find((b) => b.id === t.id);
+          if (prev?.status === 'open' && t.status === 'fixed') log(s, 'director', `Ticket ${t.id} (${t.rubricRef}) is fixed.`);
+          if (prev?.status === 'open' && t.status === 'escalated') log(s, 'director', `Ticket ${t.id} (${t.rubricRef}) is still raised after ${t.round} rounds. Escalating to you at ${fmt(t.tl[0])}-${fmt(t.tl[1])}: ${t.note}`);
+        }
+        saveState(s);
+        continue;
+      }
+
+      const open = s.tickets.filter((t) => t.status === 'open');
+      if (!open.length || s.reviews.length >= MAX_PASSES) {
+        if (open.length) log(s, 'director', `Stopping after ${s.reviews.length} critiques with ${open.length} ticket(s) still open.`);
+        break;
+      }
+
+      // One rework round, built on a copy and committed whole so a crash never leaves a stale cut behind.
+      enter('rework');
+      const first = PIPELINE.findIndex((a) => open.some((t) => t.agent === a));
+      log(s, 'director', `Rework round: ${[...new Set(open.map((t) => t.agent))].join(', ')} take ${open.length} ticket(s); ${PIPELINE.slice(first).join(' -> ')} will re-run.`);
+      const draft = structuredClone(s);
+      for (const agent of PIPELINE.slice(first)) {
+        const mine = draft.tickets.filter((t) => t.status === 'open' && t.agent === agent);
+        draft.tickets = handOff(draft.tickets, agent);
+        await runAgent(s, deps, agent, draft, mine, mine.length ? `Rework ${mine.length} ticket(s): ${mine.map((t) => t.rubricRef).join(', ')}.` : `Redo your step on the new upstream work.`);
+      }
+      await renderProxy(draft, deps);
+      Object.assign(s, draft);
+      saveState(s);
     }
-    await renderProxy(draft, deps);
-    Object.assign(s, draft);
-    saveState(s);
   }
 
-  if (!s.renders.some((r) => r.kind === 'final')) {
-    enter('final');
-    const r = await renderWithEvents(s, deps, 'final');
-    s.renders.push(r);
-    log(s, 'render', `Final render ${r.id} written to ${r.path}.`);
+  try {
+    // A failure after a draft was reviewed does not lose the job: the best draft is rendered and handed back with a note.
+    let early: string | undefined;
+    try { await rounds(); } catch (e) {
+      if (!s.best) throw e;
+      early = `${whoFailed(e)}: ${reasonOf(e)}`;
+      log(s, 'director', `${early}. Finishing with the best draft so far.`);
+    }
+    const { score, note } = chooseDraft(s, early);
     saveState(s);
+
+    if (!s.renders.some((r) => r.kind === 'final')) {
+      enter('final');
+      const r = await renderWithEvents(s, deps, 'final');
+      s.renders.push(r);
+      log(s, 'render', `Final render ${r.id} written to ${r.path}.`);
+      saveState(s);
+    }
+    await deps.finish?.(s);
+    enter('done');
+    emit(s, { kind: 'agent.state', agent: 'director', state: 'idle', msg: 'Director is finished.' });
+    emit(s, { kind: 'job.done', score, ...(note ? { note } : {}), msg: note ? `The job finished early with a score of ${score}/100. ${note}` : `The job is done with a final score of ${score}/100.` });
+    return s;
+  } catch (e) {
+    emit(s, { kind: 'job.stopped', outcome: 'failed', reason: reasonOf(e), msg: `The job stopped: ${reasonOf(e)}` });
+    throw e;
   }
-  await deps.finish?.(s);
-  enter('done');
-  emit(s, { kind: 'agent.state', agent: 'director', state: 'idle', msg: 'Director is finished.' });
-  const score = s.reviews.at(-1)?.score ?? 0;
-  emit(s, { kind: 'job.done', score, msg: `The job is done with a final score of ${score}/100.` });
-  return s;
 }

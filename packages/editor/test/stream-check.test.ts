@@ -25,3 +25,11 @@ test('a good stream has no problems, and each broken rule is named', () => {
   assert.match(bad((x) => [...x.slice(0, 1), { ...x[1], msg: '' } as SceneEvent, ...x.slice(2)]), /no message/);
   assert.match(bad((x) => [...x.slice(0, 1), { ...x[1], kind: 'nonsense' } as unknown as SceneEvent, ...x.slice(2)]), /unknown kind/);
 });
+
+test('a stream may end with job.stopped instead of job.done, once, and a render cut off by it is not a problem', () => {
+  const stopped = e({ kind: 'job.stopped', outcome: 'failed', reason: 'ffmpeg died' });
+  const cut = [...good().slice(0, -3), e({ kind: 'render', render: 'proxy', progress: 0 }), stopped];
+  assert.deepEqual(streamProblems(cut), []);
+  assert.match(streamProblems([...good(), stopped]).join('; '), /end exactly once/);
+  assert.match(streamProblems([...cut, e({ kind: 'job.done', score: 1 })]).join('; '), /end exactly once/);
+});
