@@ -1,8 +1,8 @@
 /* Settings: the AI models: connections, then agents. */
 
-.llm-choices, .llm-connections { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin: 0 0 12px; padding: 0; border: 0; min-width: 0; }
-.llm-choices .field-label, .llm-connections .field-label, .llm-connections .llm-note { grid-column: 1 / -1; padding: 0; margin-bottom: 4px; }
-.llm-choices:disabled, .llm-connections:disabled { opacity: 0.6; }
+.llm-connections { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin: 0 0 12px; padding: 0; border: 0; min-width: 0; }
+.llm-connections .field-label, .llm-connections .llm-note { grid-column: 1 / -1; padding: 0; margin-bottom: 4px; }
+.llm-connections:disabled { opacity: 0.6; }
 .llm-choice { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border: 1px solid var(--aiops-border); border-radius: var(--aiops-radius); background: var(--aiops-surface); cursor: pointer; transition: border-color 150ms ease, background-color 150ms ease; }
 .llm-choice:hover { border-color: var(--aiops-border-strong); }
 .llm-choice.is-on { border-color: var(--aiops-accent); background: var(--aiops-accent-tint); }
@@ -28,7 +28,6 @@
 .llm-check small { display: block; font-weight: 400; font-size: 13px; line-height: 18px; }
 
 .llm-local { display: grid; gap: 14px; }
-.llm-login { display: grid; gap: 10px; justify-items: start; }
 .llm-local h4 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 700; }
 .llm-local-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .llm-installed, .llm-recommend { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
@@ -37,9 +36,6 @@
 .llm-recommend .btn-plain { justify-self: start; }
 .llm-recommend-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .llm-pull { display: grid; gap: 6px; }
-.llm-vision { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 10px 14px; border: 1px solid var(--aiops-border); border-radius: 10px; font-size: 14px; line-height: 20px; color: var(--aiops-text-muted); }
-.llm-vision strong { color: var(--aiops-text); }
-.llm-vision .i { flex: none; width: 18px; height: 18px; margin-top: 1px; }
 
 .llm-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start; margin: 12px 0 0; padding: 0; list-style: none; }
 .llm-card { display: grid; gap: 10px; padding: 16px 18px; min-width: 0; }

@@ -532,4 +532,4 @@ The page lets the owner connect providers (the three API keys, how Ollama Cloud 
    `Test connections` call with a real model was exercised only against a fake server, except for the one
    live check noted below.
 
-The live provider paths were not exercised here (no keys, no network).
+The live provider paths were not exercised here (no keys, no network), with one exception: on 2026-12-20 one mixed run asked the ChatGPT subscription (through Pi) and Ollama Cloud (through the local Ollama app) for one tiny answer each and both answered. Claude, OpenAI and Ollama Cloud direct were not called.
