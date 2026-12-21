@@ -12,7 +12,7 @@ import { getProjectsRoot } from "../studio-project.ts";
 import { MEMORY_DB, openStudioDb } from "./db.ts";
 import { createEventBus, type StudioEventBus } from "./events.ts";
 import { type AnyJobKind, createJobRunner, type JobLane, type JobRunner } from "./jobs.ts";
-import type { EditorRunner } from "./kinds/edit-run.ts";
+import type { EditorRunner, EditServices } from "./kinds/edit-run.ts";
 import type { FinishServices } from "./kinds/finish.ts";
 import type { GenerateServices } from "./kinds/generation.ts";
 import { DEFAULT_OLLAMA_HOST } from "../../../packages/editor/src/llm-config.ts";
@@ -43,6 +43,8 @@ export interface StudioRuntimeOptions {
   editor?: EditorRunner;
   /** Checks for and downloads speech recognition. Tests pass a stand-in; the default runs uv. */
   speech?: SpeechTools;
+  /** Checks each agent's model before a live edit. Tests pass a stand-in; the default calls the models. */
+  models?: EditServices["models"];
   /** The environment live model settings are read from at the start of each job: `process.env` with the saved Settings filled in. Default `process.env`. */
   llmEnv?: () => NodeJS.ProcessEnv;
   /** Replaces the whole kind list (tests). Default: every built-in kind. */
@@ -130,7 +132,7 @@ export function createStudioRuntime(options: StudioRuntimeOptions = {}): StudioR
   };
   const llmEnv = options.llmEnv ?? (() => process.env);
   const speech = options.speech ?? liveSpeech;
-  const kinds = options.kinds ?? [...STUDIO_JOB_KINDS, ...researchJobKinds(services), ...generateJobKinds(generate), ...finishJobKinds(finish), ...editJobKinds({ bus, projectsDir, editsDir, editor: options.editor, env: llmEnv, speech }), ...settingsJobKinds({ host: () => llmEnv().OLLAMA_HOST?.trim() || DEFAULT_OLLAMA_HOST, speech, env: llmEnv }), ...(options.extraKinds ?? [])];
+  const kinds = options.kinds ?? [...STUDIO_JOB_KINDS, ...researchJobKinds(services), ...generateJobKinds(generate), ...finishJobKinds(finish), ...editJobKinds({ bus, projectsDir, editsDir, editor: options.editor, env: llmEnv, speech, models: options.models }), ...settingsJobKinds({ host: () => llmEnv().OLLAMA_HOST?.trim() || DEFAULT_OLLAMA_HOST, speech, env: llmEnv }), ...(options.extraKinds ?? [])];
   runner = createJobRunner({ db, bus, ledger, kinds, lanes: options.lanes });
 
   return {

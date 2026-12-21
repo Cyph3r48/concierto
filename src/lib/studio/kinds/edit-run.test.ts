@@ -298,7 +298,7 @@ describe("running an edit job", () => {
 
   test("a live edit starts only when every provider its agents use is ready, and a refusal names the ones that are not", async () => {
     const calls2: unknown[] = [];
-    const live = (env: Record<string, string>) => createStudioRuntime({ projectsDir, editsDir: join(root, "live-edits"), editor: fakeEditor({ calls: calls2 as never }), llmEnv: () => env });
+    const live = (env: Record<string, string>) => createStudioRuntime({ projectsDir, editsDir: join(root, "live-edits"), editor: fakeEditor({ calls: calls2 as never }), llmEnv: () => env, models: async () => null });
     const input = { brief: "x", bundle: BUNDLE, simulate: false, approved_usd: MAESTRO_LIVE_ESTIMATE_USD };
     // Claude has a key, OpenAI (the Critic) has none: the run is refused, naming OpenAI and not Claude, and the editor never starts.
     const half = live({ MAESTRO_LLM: "anthropic", ANTHROPIC_API_KEY: "sk-ant-0123456789", MAESTRO_MODEL_CRITIC: "openai/gpt-5" });
@@ -326,6 +326,31 @@ describe("running an edit job", () => {
     sim.close();
   });
 
+  test("a live edit stops, retryably and before the editor starts, when a model fails its check; a clean check lets it run", async () => {
+    const ran: unknown[] = [];
+    const asked: { agents: string[]; pack: string }[] = [];
+    const answer = { problem: "The Captioner (Claude, claude-haiku-5-5) failed the model check: its answer did not fit." };
+    const rt = createStudioRuntime({
+      projectsDir, editsDir: join(root, "models-edits"), editor: fakeEditor({ calls: ran as never }),
+      llmEnv: () => ({ MAESTRO_LLM: "anthropic", ANTHROPIC_API_KEY: "sk-ant-0123456789" }),
+      models: async (config, pack) => (asked.push({ agents: Object.keys(config.roles), pack: pack.name }), answer.problem || null),
+    });
+    const input = { brief: "x", bundle: BUNDLE, simulate: false, approved_usd: MAESTRO_LIVE_ESTIMATE_USD };
+    const job = await rt.runner.wait((await rt.runner.enqueue({ kind: "edit-run", project_key: key, input })).id);
+    expect(job).toMatchObject({ state: "failed", retryable: true, error: `A live edit cannot start. ${answer.problem} Choose another model for that agent in Settings.` });
+    expect(ran).toHaveLength(0);
+    expect(asked).toEqual([{ agents: ["storyEditor", "cutter", "captioner", "critic"], pack: "UGC Vertical" }]);
+    answer.problem = "";
+    rt.runner.retry(job.id);
+    expect((await rt.runner.wait(job.id)).state).toBe("succeeded");
+    expect(ran).toHaveLength(1);
+    // A simulated edit never asks.
+    asked.length = 0;
+    await rt.runner.wait((await rt.runner.enqueue({ kind: "edit-run", project_key: key, input: { brief: "x", bundle: BUNDLE } })).id);
+    expect(asked).toHaveLength(0);
+    rt.close();
+  });
+
   describe("speech recognition is checked before a live edit that has to transcribe", () => {
     const needsFfmpeg = hasFfmpeg ? test : test.skip;
     const NOT_READY = 'Speech recognition is not downloaded yet (it needs faster-whisper and the Whisper "tiny" model). Open Settings and press "Download speech recognition".';
@@ -336,7 +361,7 @@ describe("running an edit job", () => {
       const ran: unknown[] = [];
       const state = { cached: false };
       const speech = { problem: async (e: NodeJS.ProcessEnv) => (asked.push(e), state.cached ? null : NOT_READY), download: async () => undefined };
-      const rt = createStudioRuntime({ projectsDir, editsDir: join(root, name), editor: fakeEditor({ calls: ran as never }), llmEnv: () => env, speech });
+      const rt = createStudioRuntime({ projectsDir, editsDir: join(root, name), editor: fakeEditor({ calls: ran as never }), llmEnv: () => env, speech, models: async () => null });
       return { rt, asked, ran, state };
     }
 

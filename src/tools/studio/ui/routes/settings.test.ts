@@ -65,7 +65,7 @@ beforeAll(() => {
   });
   writeFileSync(join(pi.bin, "models.txt"), PI_MODELS);
   process.env.PATH = `${pi.bin}:${piPath}`;
-  server = createStudioServer({ port: 0, projectsDir: join(root, "projects"), watch: false, dbPath: ":memory:", libraryDir: join(root, "library"), editsDir: join(root, "edits"), settingsFile: join(root, "data", "settings.json") });
+  server = createStudioServer({ port: 0, projectsDir: join(root, "projects"), watch: false, dbPath: ":memory:", libraryDir: join(root, "library"), editsDir: join(root, "edits"), settingsFile: join(root, "data", "settings.json"), services: { models: async () => null } });
   // Readiness asks Ollama at the saved address, so aim it at the fake before any test asks.
   return fetch(`${server.url}/api/settings/llm`, { method: "PUT", headers: { "content-type": "application/json", origin: server.url }, body: JSON.stringify({ ollama_host: `127.0.0.1:${ollama.port}`, ollama_connection: "direct" }) });
 });

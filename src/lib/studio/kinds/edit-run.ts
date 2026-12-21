@@ -22,9 +22,10 @@ import { JOB_KIND_EDIT_RUN, MAESTRO_LIVE_ESTIMATE_USD, STYLE_PACKS, type EditRun
 import { type Track, validateBundle, writeBundle } from "../../../../packages/bundle/src/index.ts";
 import { checkAll, notReady } from "../../../../packages/editor/src/llm.ts";
 import { type Billing, billingForConfig, LLM_ENV_KEYS, type LLMConfig, parseLLMConfig } from "../../../../packages/editor/src/llm-config.ts";
+import { probeConfig, probeProblem } from "../../../../packages/editor/src/probe.ts";
 import { liveSpeech } from "../../../../packages/editor/setup/speech-fetch.ts";
 import type { SpeechTools } from "../../../../packages/editor/src/speech.ts";
-import { SCENE_KINDS } from "../../../../packages/editor/src/types.ts";
+import { SCENE_KINDS, type StylePack } from "../../../../packages/editor/src/types.ts";
 import { PROJECT_ROOT } from "../../env.ts";
 import { assertInsideDir, probeMedia, resolveMediaBinary } from "../../studio-media.ts";
 import { readProject } from "../../studio-project.ts";
@@ -89,6 +90,8 @@ export interface EditServices {
   env?: () => NodeJS.ProcessEnv;
   /** Whether speech recognition is downloaded (asked before a live edit that has to transcribe). Default: the real check, which reads the caches. */
   speech?: SpeechTools;
+  /** Asks each agent's model to answer once on a tiny project before a live edit starts. Returns the problem to show, or null. Default: the real probe, which calls the models. */
+  models?: (config: LLMConfig, pack: StylePack) => Promise<string | null>;
 }
 
 export interface EditorRun {
@@ -306,6 +309,7 @@ export function createEditRunKind(services: EditServices): JobKind<EditRunInput>
   const editor = services.editor ?? spawnEditor(services.env);
   const env = () => services.env?.() ?? process.env;
   const speech = services.speech ?? liveSpeech;
+  const models = services.models ?? (async (config: LLMConfig, pack: StylePack) => probeProblem(await probeConfig(config, pack)));
   // A setting the editor cannot read is charged as the strictest kind; the run then stops on the same error.
   const billing = (): Billing => {
     try {
@@ -401,6 +405,13 @@ export function createEditRunKind(services: EditServices): JobKind<EditRunInput>
         if (!input.simulate && checked.bundle.captions.cues.length === 0 && checked.bundle.assets.some((a) => a.hasAudio)) {
           const problem = await speech.problem(editorEnv(false, env()));
           if (problem) throw new JobFailure(`A live edit cannot start. ${problem}`, true);
+        }
+
+        // The models are checked last of the start-up checks: it calls them. Retryable: Settings are read again on each run.
+        if (!input.simulate) {
+          progress(0.03, "Checking the models");
+          const problem = await models(parseLLMConfig(env()), JSON.parse(readFileSync(packFile(input.pack), "utf8")) as StylePack);
+          if (problem) throw new JobFailure(`A live edit cannot start. ${problem} Choose another model for that agent in Settings.`, true);
         }
 
         // Lines already in the file belong to an earlier attempt that this one resumes.
