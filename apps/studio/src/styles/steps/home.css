@@ -136,3 +136,10 @@
 .pcard-dir .i { width: 16px; height: 16px; flex: none; }
 .pcard-dir .mono { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .pcard-foot .num { flex: none; white-space: nowrap; }
+
+.pcard { padding: 8px; }
+.pcard-thumb { border-radius: var(--studio-tile); max-height: 420px; }
+.pcard-thumb:not(:has(img,video)) { background: var(--studio-banner); }
+.pcard-thumb > .i { width: 52px; height: 52px; color: var(--studio-caption); }
+.pcard .pcard-body { padding: 12px 10px 8px; }
+@media (max-width: 380px) { .pcards { grid-template-columns: minmax(0,1fr); } }

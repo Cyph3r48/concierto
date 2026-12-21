@@ -58,7 +58,9 @@ export function Topbar({ route, onOpenSwitcher, onToggleJobs, jobsOpen }: { rout
       <div className="topbar-inner">
         <a className="wordmark" href="/" onClick={linkClick("/")} aria-label="Concierto, all projects">
           <span className="tile is-brand" aria-hidden="true">
-            <Icon name="clapper" />
+            <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round">
+              <path d="M22 8a10 10 0 1 0 0 12M10 13v2m4-6v10m4-7v4m4-3v2"/>
+            </svg>
           </span>
           <span>Concierto</span>
         </a>

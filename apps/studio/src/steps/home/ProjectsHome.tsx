@@ -1,10 +1,11 @@
 /** Projects home: one card per project, its cut as the poster and its six steps as pills. */
 import { useState, type FormEvent } from "react";
 import { useStudio } from "../../app/studio.tsx";
-import { Command, Empty, PageHead } from "../../components/bits.tsx";
+import { PageHead } from "../../components/bits.tsx";
+import { CrewArt } from "../../components/CrewArt.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { api, describeError } from "../../lib/api.ts";
-import { navigate } from "../../lib/router.ts";
+import { navigate, linkClick } from "../../lib/router.ts";
 import "../../styles/steps/home.css";
 import { ProjectCard } from "./ProjectCard.tsx";
 
@@ -47,7 +48,7 @@ export default function ProjectsHome() {
             {list.length} {list.length === 1 ? "project" : "projects"}
           </span>
         ) : null}
-        <button type="button" className="btn is-primary" onClick={() => setCreating((v) => !v)}>
+        <button type="button" className="btn-plain is-primary" onClick={() => setCreating((v) => !v)}>
           {creating ? "Cancel" : "+ New project"}
         </button>
       </PageHead>
@@ -55,17 +56,7 @@ export default function ProjectsHome() {
       {creating ? (
         <form
           onSubmit={onCreate}
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 10,
-            alignItems: "center",
-            padding: 16,
-            marginBottom: 20,
-            border: "1px solid var(--border)",
-            borderRadius: 12,
-            background: "var(--surface)",
-          }}
+          className="box create-project"
         >
           <input
             type="text"
@@ -74,29 +65,28 @@ export default function ProjectsHome() {
             placeholder="Project name (e.g. matcha-launch)"
             autoFocus
             disabled={busy}
-            style={{
-              flex: "1 1 240px",
-              height: 36,
-              padding: "0 12px",
-              borderRadius: 8,
-              border: "1px solid var(--border-strong)",
-              background: "var(--canvas)",
-              color: "var(--text)",
-              font: "inherit",
-            }}
+            aria-label="Project name"
+            className="input"
           />
-          <button type="submit" className="btn is-primary" disabled={busy}>
+          <button type="submit" className="btn-plain is-primary" disabled={busy}>
             {busy ? "Creating…" : "Create 9:16 UGC project"}
           </button>
-          {err ? <span style={{ color: "var(--accent)", fontSize: 13, width: "100%" }}>{err}</span> : null}
+          {err ? <span style={{ color: "var(--aiops-accent-ink)", fontSize: 13, width: "100%" }}>{err}</span> : null}
         </form>
       ) : null}
 
       {list.length === 0 ? (
-        <Empty icon="film" title="No projects yet">
-          <p>Click <b>+ New project</b> above, or scaffold one from the terminal:</p>
-          <Command cmd="bun run new matcha-launch --format ugc-ads" />
-        </Empty>
+        <section className="ensemble" aria-labelledby="welcome">
+          <div>
+            <span className="eyebrow">Maestro · Editing crew</span>
+            <h2 id="welcome">Meet your editing crew</h2>
+            <p>Start a project to build a video from scratch, or bring your own footage straight to Maestro.</p>
+            <a className="btn-plain" href="/maestro" onClick={linkClick("/maestro")}>
+              <Icon name="baton" /> Open Maestro
+            </a>
+          </div>
+          <CrewArt />
+        </section>
       ) : (
         <div className="pcards">
           {list.map((p) => (
