@@ -1,7 +1,7 @@
 /* Concierto visual system • docs/design/DESIGN.md */
 @font-face {
   font-family: "Adwaita Sans";
-  src: url("./fonts/AdwaitaSans-Regular.ttf") format("truetype");
+  src: url("./fonts/AdwaitaSans-Regular.woff2") format("woff2");
   font-weight: 100 900;
   font-display: swap;
 }
