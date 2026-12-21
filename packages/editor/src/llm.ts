@@ -73,7 +73,7 @@ function anthropic(): Adapter<'anthropic'> {
       throw new Error('ANTHROPIC_API_KEY is not set. Export it to run the LLM agents (the Archivist step needs no key).');
     }
     // Loaded here, not at the top, so a run that never calls a live model never loads the provider SDK.
-    client ??= new (await import('@anthropic-ai/sdk')).default({ apiKey: t.apiKey, timeout: timeoutMs });
+    client ??= new (await import('@anthropic-ai/sdk')).default({ apiKey: t.apiKey, timeout: timeoutMs, baseURL: 'https://api.anthropic.com' });   // pinned: the SDK otherwise follows ANTHROPIC_BASE_URL with the key
     const content: Anthropic.ContentBlockParam[] = (req.images ?? []).map((img) => ({
       type: 'image',
       source: { type: 'base64', media_type: 'image/jpeg', data: readFileSync(img.path).toString('base64') },

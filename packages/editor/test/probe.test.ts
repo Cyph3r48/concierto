@@ -79,6 +79,13 @@ test('probeConfig skips a role that passed and probes a failure again', async ()
   assert.equal(calls.length, 4);
 });
 
+test('a failed check never carries a key in its reason', async () => {
+  const key = 'probe-redact-key-0123456789';
+  const config = parseLLMConfig({ MAESTRO_LLM: 'ollama', OLLAMA_API_KEY: key, MAESTRO_MODEL: 'probe-redact-test' });
+  const rs = await probeConfig(config, testPack, async () => { throw new Error(`401 for Bearer ${key}`); });
+  assert.ok(rs.every((r) => !r.ok && !r.detail.includes(key) && r.detail.includes('[key]')));
+});
+
 test('probeProblem names every failed agent with its provider, model and reason, and is null when all pass', () => {
   const r = (role: LLMRole, ok: boolean, detail: string) => ({ role, provider: 'ollama' as const, model: 'gpt-oss:120b', ok, ms: 1, detail });
   assert.equal(probeProblem([r('cutter', true, 'ok')]), null);

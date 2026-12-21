@@ -83,7 +83,7 @@ const fakeSpeech: SpeechTools = {
   },
 };
 
-const server = createStudioServer({ port: 0, projectsDir: join(work, "projects"), watch: false, dbPath: ":memory:", libraryDir: join(work, "library"), editsDir: join(work, "edits"), settingsFile: join(work, "settings.json"), services: { editor, speech: fakeSpeech } });
+const server = createStudioServer({ port: 0, projectsDir: join(work, "projects"), watch: false, dbPath: ":memory:", libraryDir: join(work, "library"), editsDir: join(work, "edits"), settingsFile: join(work, "settings.json"), services: { editor, speech: fakeSpeech, models: async () => null } });
 const api = (path: string, init: RequestInit = {}) => fetch(`${server.url}${path}`, { ...init, headers: { "content-type": "application/json", origin: server.url, ...init.headers } });
 const queue = async (brief: string, extra: Record<string, unknown> = {}) => ((await (await api("/api/jobs", { method: "POST", body: JSON.stringify({ kind: "edit-run", input: { brief, footage: "f_0123456789ab", ...extra } }) })).json()) as { job: Job }).job;
 

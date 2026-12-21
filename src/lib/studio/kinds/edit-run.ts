@@ -409,8 +409,10 @@ export function createEditRunKind(services: EditServices): JobKind<EditRunInput>
 
         // The models are checked last of the start-up checks: it calls them. Retryable: Settings are read again on each run.
         if (!input.simulate) {
-          progress(0.03, "Checking the models");
-          const problem = await models(parseLLMConfig(env()), JSON.parse(readFileSync(packFile(input.pack), "utf8")) as StylePack);
+          progress(0.02, "Checking the models");
+          // Cancel must not wait for the calls: the job ends now and their answers are dropped.
+          const cancelled = new Promise<never>((_, fail) => (signal.aborted ? fail(new Error("aborted")) : signal.addEventListener("abort", () => fail(new Error("aborted")), { once: true })));
+          const problem = await Promise.race([models(parseLLMConfig(env()), JSON.parse(readFileSync(packFile(input.pack), "utf8")) as StylePack), cancelled]);
           if (problem) throw new JobFailure(`A live edit cannot start. ${problem} Choose another model for that agent in Settings.`, true);
         }
 

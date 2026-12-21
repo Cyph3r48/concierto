@@ -351,6 +351,24 @@ describe("running an edit job", () => {
     rt.close();
   });
 
+  test("cancelling during the model check ends the job at once, without waiting for the calls", async () => {
+    let asked!: () => void;
+    const checking = new Promise<void>((r) => (asked = r));
+    const ran: unknown[] = [];
+    const rt = createStudioRuntime({
+      projectsDir, editsDir: join(root, "models-cancel-edits"), editor: fakeEditor({ calls: ran as never }),
+      llmEnv: () => ({ MAESTRO_LLM: "anthropic", ANTHROPIC_API_KEY: "sk-ant-0123456789" }),
+      models: () => (asked(), new Promise<never>(() => {})),   // a check that never answers
+    });
+    const job = await rt.runner.enqueue({ kind: "edit-run", project_key: key, input: { brief: "x", bundle: BUNDLE, simulate: false, approved_usd: MAESTRO_LIVE_ESTIMATE_USD } });
+    await checking;
+    rt.runner.cancel(job.id);
+    await rt.runner.idle();
+    expect(rt.runner.get(job.id)?.state).toBe("canceled");
+    expect(ran).toHaveLength(0);
+    rt.close();
+  });
+
   describe("speech recognition is checked before a live edit that has to transcribe", () => {
     const needsFfmpeg = hasFfmpeg ? test : test.skip;
     const NOT_READY = 'Speech recognition is not downloaded yet (it needs faster-whisper and the Whisper "tiny" model). Open Settings and press "Download speech recognition".';

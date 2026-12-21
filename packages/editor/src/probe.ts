@@ -18,7 +18,6 @@ export interface ProbeResult { role: LLMRole; provider: Provider; model: string 
 
 export const PROBE_SEED = 7;
 export const PROBE_SECONDS = 20;
-const MAX_TIMEOUT_MS = 120_000;
 const DETAIL_MAX = 300;
 
 const AGENTS: Record<LLMRole, Agent> = {
@@ -70,7 +69,7 @@ const passed = new Set<string>();
 
 /** probeAgents through liveLLM(config), skipping a role whose provider, model and pack already passed in this process. Only passes are cached. `llm` is a test seam. */
 export async function probeConfig(config: LLMConfig, pack: StylePack, llm?: LLM): Promise<ProbeResult[]> {
-  const live = llm ?? liveLLM({ ...config, timeoutMs: Math.min(config.timeoutMs, MAX_TIMEOUT_MS) });
+  const live = llm ?? liveLLM(config);
   const targets = LLM_ROLES.map((role) => {
     try {
       const t = resolveRole(config, role);
@@ -88,8 +87,14 @@ export async function probeConfig(config: LLMConfig, pack: StylePack, llm?: LLM)
     const r = ran.get(t.role);
     if (!r) return { role: t.role, provider: t.provider, model: t.model, ok: true, ms: 0, detail: 'checked earlier' };
     if (r.ok) passed.add(t.key);
-    return { role: t.role, provider: t.provider, model: t.model, ok: r.ok, ms: r.ms, detail: r.detail };
+    return { role: t.role, provider: t.provider, model: t.model, ok: r.ok, ms: r.ms, detail: r.ok ? r.detail : redact(r.detail, config) };
   });
+}
+
+// A provider's error text can quote the request; the detail becomes a job error, so it must never carry a key.
+function redact(text: string, config: LLMConfig): string {
+  const c = config.connections;
+  return [c.anthropicKey, c.openaiKey, c.ollamaKey].filter((k): k is string => !!k).reduce((t, k) => t.split(k).join('[key]'), text);
 }
 
 const AGENT_LABEL: Record<LLMRole, string> = { storyEditor: 'The Story Editor', cutter: 'The Cutter', captioner: 'The Captioner', critic: 'The Critic' };
