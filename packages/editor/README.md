@@ -162,9 +162,9 @@ Where the task was ambiguous the safer or smaller reading was taken.
    passes at every commit; the rest of the import commit is a verbatim copy.
 2. **The ASR test** runs the real Whisper when `uv` and a cached model exist and skips (`t.skip`)
    otherwise, as before. ASR needs a model cached beforehand: workers run with `HF_HUB_OFFLINE`,
-   `TRANSFORMERS_OFFLINE` and `UV_OFFLINE` set. Cache it once with `bun run setup:speech` (the CLI's
-   `speech` command; `speech --check` only reports), or from Studio's Settings. `src/speech.ts` holds the
-   check (offline, under a second) and the download (the one child that may go online).
+   `TRANSFORMERS_OFFLINE` and `UV_OFFLINE` set. Cache it once with `bun run setup:speech` (`-- --check` only
+   reports), or from Studio's Settings. `src/speech.ts` holds the check (offline, under a second). The
+   download is `setup/speech-fetch.ts`, outside `src/` on purpose: the editor's source downloads nothing.
 3. **The reel design** (above) rather than changing every agent's prompt to name assets.
 4. **Cues become the transcript, not seeded captions.** An imported bundle's cues feed the
    Archivist as words (so no ASR runs); the Captioner still writes the captions for the new cut.

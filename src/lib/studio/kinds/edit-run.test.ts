@@ -335,7 +335,7 @@ describe("running an edit job", () => {
       const asked: NodeJS.ProcessEnv[] = [];
       const ran: unknown[] = [];
       const state = { cached: false };
-      const speech = { problem: async (e: NodeJS.ProcessEnv) => (asked.push(e), state.cached ? null : NOT_READY), fetch: async () => undefined };
+      const speech = { problem: async (e: NodeJS.ProcessEnv) => (asked.push(e), state.cached ? null : NOT_READY), download: async () => undefined };
       const rt = createStudioRuntime({ projectsDir, editsDir: join(root, name), editor: fakeEditor({ calls: ran as never }), llmEnv: () => env, speech });
       return { rt, asked, ran, state };
     }

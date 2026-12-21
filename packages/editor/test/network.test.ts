@@ -24,3 +24,9 @@ test('the environment is read only by proc.ts and llm.ts, and bundle code never 
   assert.deepEqual(readers, ['llm.ts', 'proc.ts']);
   for (const f of ['import.ts', 'export.ts', 'captions-in.ts']) assert.doesNotMatch(sources.find(([n]) => n === f)![1], /API_KEY|apiKey|secret|process\.env/i, f);
 });
+
+// The one sanctioned download lives outside src/, so the rules above still hold for everything an edit runs. Edits never import it.
+test('only setup/ may download, and no editor source imports it', () => {
+  assert.deepEqual(readdirSync(new URL('../setup/', import.meta.url)).sort(), ['speech-cli.ts', 'speech-fetch.ts', 'speech.py']);
+  for (const [f, text] of sources) assert.doesNotMatch(text, /from '[^']*setup\/speech-(fetch|cli)/, `${f} imports the download`);
+});

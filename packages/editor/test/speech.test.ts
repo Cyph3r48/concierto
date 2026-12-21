@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
-import { fetchSpeech, speechProblem } from '../src/speech.ts';
+import { speechProblem } from '../src/speech.ts';
+import { fetchSpeech } from '../setup/speech-fetch.ts';
 import { run } from '../src/proc.ts';
 import { tmp } from './helpers.ts';
 

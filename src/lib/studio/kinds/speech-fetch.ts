@@ -27,7 +27,7 @@ export function createSpeechFetchKind({ speech, env }: SpeechServices): JobKind<
       let fraction = 0.05;
       progress(fraction, "Setting up speech recognition");
       try {
-        await speech.fetch(env(), (line) => {
+        await speech.download(env(), (line) => {
           // A download prints "model.bin:  45%|####". Each file counts from 0, so the bar only moves forward.
           const percent = /(\d{1,3})%/.exec(line)?.[1];
           if (percent) fraction = Math.max(fraction, 0.1 + 0.85 * Math.min(100, Number(percent)) / 100);

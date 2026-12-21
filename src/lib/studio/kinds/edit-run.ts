@@ -22,7 +22,8 @@ import { JOB_KIND_EDIT_RUN, MAESTRO_LIVE_ESTIMATE_USD, STYLE_PACKS, type EditRun
 import { type Track, validateBundle, writeBundle } from "../../../../packages/bundle/src/index.ts";
 import { checkAll, notReady } from "../../../../packages/editor/src/llm.ts";
 import { type Billing, billingForConfig, LLM_ENV_KEYS, type LLMConfig, parseLLMConfig } from "../../../../packages/editor/src/llm-config.ts";
-import { liveSpeech, type SpeechTools } from "../../../../packages/editor/src/speech.ts";
+import { liveSpeech } from "../../../../packages/editor/setup/speech-fetch.ts";
+import type { SpeechTools } from "../../../../packages/editor/src/speech.ts";
 import { SCENE_KINDS } from "../../../../packages/editor/src/types.ts";
 import { PROJECT_ROOT } from "../../env.ts";
 import { assertInsideDir, probeMedia, resolveMediaBinary } from "../../studio-media.ts";

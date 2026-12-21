@@ -13,7 +13,7 @@ let server: StudioServerHandle;
 const fake = { cached: false, failWith: null as string | null, lines: ["model.bin:  20%|##", "model.bin:  60%|######", "model.bin: 100%|##########"], envs: [] as NodeJS.ProcessEnv[] };
 const speech: SpeechTools = {
   problem: async () => (fake.cached ? null : 'Speech recognition is not downloaded yet (it needs faster-whisper and the Whisper "small" model). Open Settings.'),
-  fetch: async (env, onLine) => {
+  download: async (env, onLine) => {
     fake.envs.push(env);
     for (const l of fake.lines) onLine(l);
     if (fake.failWith) throw new Error(fake.failWith);
@@ -65,10 +65,10 @@ describe("speech recognition", () => {
 
   test("a download that claims success but did not fill the cache is a failure, not a silent pass", async () => {
     fake.cached = false;
-    const original = speech.fetch;
-    speech.fetch = async () => undefined;
+    const original = speech.download;
+    speech.download = async () => undefined;
     const done = await server.app.runner.wait(((await (await post("/api/jobs", { kind: "speech.fetch", input: {} })).json()) as { job: Job }).job.id);
-    speech.fetch = original;
+    speech.download = original;
     expect(done.state).toBe("failed");
     expect(done.error).toContain("not downloaded yet");
   });

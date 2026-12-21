@@ -8,7 +8,7 @@
   "scripts": {
     "setup": "bun install --frozen-lockfile --ignore-scripts && cd apps/studio && bun install --frozen-lockfile --ignore-scripts && bun run build",
     "build": "cd apps/studio && bun run build",
-    "setup:speech": "bun packages/editor/src/cli.ts speech",
+    "setup:speech": "bun packages/editor/setup/speech-cli.ts",
     "start": "bun run src/cli.ts start",
     "dev": "bun run src/cli.ts start --open",
     "new": "bun run src/cli.ts new",
