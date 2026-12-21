@@ -1,0 +1,48 @@
+# Backlog
+
+Known gaps and next work, by lane (see [`AGENTS.md`](../AGENTS.md)). When you finish an item, delete it in the same commit. When you find a new gap, add it here.
+
+## Engine
+
+### Maestro quality
+
+- **Check a model before an edit uses it.** Each agent must answer in a fixed JSON shape, and some models ignore it. On Ollama Cloud, `gpt-oss:120b` and `gpt-oss:20b` sent captions as text and the Captioner failed. Ollama Cloud does not enforce the format, with tools or with `response_format`. Settings' "Test connection" should send each agent's real schema and flag models that fail, before an edit starts.
+- **A failure before the first review loses the run.** Finishing early needs at least one reviewed draft. A Captioner failure in round one stops the job. Options: retry that one step on a fallback model, or render an unreviewed draft.
+- **Burned-in lower-thirds.** In 9:16, a source's name banner gets cropped to a strip with partial text, and captions overlap it. Detect it (the Archivist's bottom-band motion is a start) and either move the captions or keep it out of the crop.
+- **The Critic is strict about tight crops.** On a close-up, `speaker-in-frame` tickets ears at the edge and adds rework rounds. Tune the rubric line in `stylepacks/ugc-vertical.json`, then re-run the Critic with the final wording (not yet done).
+- **The reframe is render-only.** `ugc-bundle/1` items have no crop or transform field, so a result bundle cannot carry the crop. Add an optional transform if the Studio ever re-renders from tracks.
+- **No panning inside a clip.** The crop has one horizontal position per clip and no vertical position. Two people in one shot, or a shaking camera, pull it toward the middle.
+- **Rework can make a cut worse.** The best draft now ships, but the loop still spends rounds on lower scores. Consider stopping when a round scores lower than the best.
+- **A simulated edit of caption-less footage still runs real speech recognition.** Simulate is meant to need nothing. Either skip it in simulate or accept that it needs `setup:speech`.
+
+### Providers
+
+- **Unchecked model names.** The OpenAI model IDs in `PROVIDER_TABLE` (`llm-config.ts`) are guesses. Check them against the live model list when someone has a key.
+- **Never run live:** Claude and OpenAI with an API key. Only stand-ins have tested them.
+- **Ollama Cloud free-tier limits** are unknown. A long edit makes about 15-25 calls.
+
+### Studio and security
+
+- **VidLab generation has never run live.** It needs paid credit. Before going live, add the VidLab storage host and the media CDN hosts to the downloader allowlist, and finish the open items in `SECURITY.md`.
+
+## Integration
+
+- **The job page log shows server file paths.** Strip or shorten them before display.
+- **"Remove saved key" in Settings discards unsaved edits** elsewhere on the page.
+- **Control Room strip after a restore.** When an older draft ships, caption and cut marks from the dropped drafts stay on the strip. Only the EDL is re-announced.
+
+## Design
+
+The design brief is [`design/BRIEF.md`](design/BRIEF.md). Unchecked so far:
+
+- The light theme, on every screen.
+- Narrow and mobile layouts.
+- Fonts: `tokens.css` names Space Grotesk, but no font file ships.
+
+## Tests
+
+- Some tests leave small folders in `/tmp` (`vidlab-test-*`, cue dirs). The editor tests clean up after themselves (`packages/editor/test/helpers.ts`), and the others should too.
+
+## Requests between lanes
+
+Add a line here when your task needs a change in another lane: what you need, why, and which screen or file it is for.
