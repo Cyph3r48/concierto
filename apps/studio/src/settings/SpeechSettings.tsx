@@ -45,7 +45,9 @@ export function SpeechSettings() {
       </div>
       <p className="llm-note">Maestro writes a transcript of footage you import by listening to it on this computer. Edits never go online, so the speech model is downloaded here, once (a few hundred megabytes).</p>
       <div className={`llm-speech ${status?.ready ? "is-ok" : ""}`} role="status">
-        {status?.ready ? (
+        {busy ? (
+          <p className="llm-note-inline">Downloading. This is the one time speech recognition goes online.</p>
+        ) : status?.ready ? (
           <p className="llm-note-inline is-ok">
             <Icon name="check" /> Ready. Footage can be transcribed offline.
           </p>

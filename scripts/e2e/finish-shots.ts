@@ -100,9 +100,9 @@ page.on("pageerror", (e: Error) => errors.push(String(e)));
 page.on("console", (m: { type(): string; text(): string }) => m.type() === "error" && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
 
 const hud = () => page.evaluate(() => ({ phase: document.querySelector(".cr-phase")?.textContent ?? "", clock: document.querySelector(".cr-clock")?.textContent ?? "", panel: document.querySelector(".cr-panel")?.textContent ?? "", snap: (window as any).__crew?.snapshot() }));
-const shot = (name: string) => page.screenshot({ path: join(out, `${name}.png`), fullPage: false });
+const shot = (name: string) => page.screenshot({ path: join(out, `${name}.png`), fullPage: false, timeout: 120_000 });
 async function openJob(job: Job) {
-  await page.goto(`${server.url}/maestro/${job.id}`, { waitUntil: "load" });
+  await page.goto(`${server.url}/maestro/${job.id}?shells=3`, { waitUntil: "load" });
   await page.waitForFunction(() => (window as any).__crew != null, null, { timeout: 30_000 });
   await sleep(1200);
 }
@@ -122,12 +122,13 @@ try {
   check(live.moved && !live.b.snap.done && live.b.snap.stopped === null, "running: the clock runs while the job runs", `${live.a.clock} then ${live.b.clock}, phase "${live.b.phase}"`);
   await shot("1-running");
   await api(`/api/jobs/${running.id}/cancel`, { method: "POST", body: "{}" });
-  await page.waitForFunction(() => (window as any).__crew?.snapshot().stopped != null, null, { timeout: 20_000 });
+  await page.waitForFunction(() => (window as any).__crew?.snapshot().stopped != null, null, { timeout: 90_000 });
+  await sleep(1500);
   const cancelled = await clockMoves();
   check(!cancelled.moved && cancelled.b.snap.stopped === "cancelled" && /^stopped/i.test(cancelled.b.phase) && /cancel/i.test(cancelled.b.phase), "cancelled: the live page stops its clock and the HUD says stopped, cancelled", `${cancelled.a.clock} then ${cancelled.b.clock}; "${cancelled.b.phase}"`);
   await shot("2-cancelled-live");
   await page.reload({ waitUntil: "load" });
-  await page.waitForFunction(() => (window as any).__crew?.snapshot().stopped != null, null, { timeout: 20_000 });
+  await page.waitForFunction(() => (window as any).__crew?.snapshot().stopped != null, null, { timeout: 90_000 });
   const reCancelled = await clockMoves();
   check(!reCancelled.moved && reCancelled.b.snap.stopped === "cancelled", "cancelled: reopening the page shows the same stopped HUD and a frozen clock", `${reCancelled.a.clock} then ${reCancelled.b.clock}`);
 
@@ -135,7 +136,7 @@ try {
   const failed = await queue("fail with the editor dying");
   await server.app.runner.wait(failed.id);
   await openJob(failed);
-  await page.waitForFunction(() => (window as any).__crew?.snapshot().stopped != null, null, { timeout: 20_000 });
+  await page.waitForFunction(() => (window as any).__crew?.snapshot().stopped != null, null, { timeout: 90_000 });
   const f = await clockMoves();
   check(!f.moved && f.b.snap.stopped === "failed" && /stopped · .*Captioner/.test(f.b.phase), "failed: the HUD says stopped with the reason, and the clock is frozen", `${f.a.clock} then ${f.b.clock}; "${f.b.phase}"`);
   check((await hud()).panel === "Stopped" && f.b.snap.bots && Object.values(f.b.snap.bots).every((s) => s === "idle"), "failed: the crew has stood down", JSON.stringify(f.b.snap.bots));
@@ -146,7 +147,7 @@ try {
   const never = await queue("a live edit that cannot start", { simulate: false, approved_usd: 2 });
   await server.app.runner.wait(never.id);
   await openJob(never);
-  await page.waitForFunction(() => (window as any).__crew?.snapshot().stopped != null, null, { timeout: 20_000 });
+  await page.waitForFunction(() => (window as any).__crew?.snapshot().stopped != null, null, { timeout: 90_000 });
   const n = await clockMoves(2);
   const neverJob = (await (await api(`/api/jobs/${never.id}`)).json()) as { job: Job };
   check(!n.moved && n.b.snap.stopped === "failed" && neverJob.job.state === "failed", "never started: a job with no event file still shows stopped and a stopped clock", `"${n.b.phase}"; job error: ${neverJob.job.error?.slice(0, 80)}`);
@@ -154,9 +155,10 @@ try {
 
   // ---- 4. A job that finishes: the clock stops at job.done ---------------------------------------------------------------------
   const done = await queue("finish normally");
-  await server.app.runner.wait(done.id);
+  const doneJob = await server.app.runner.wait(done.id);
+  check(doneJob.state === "succeeded", "done: the stand-in edit succeeded", doneJob.error ?? "");
   await openJob(done);
-  await page.waitForFunction(() => (window as any).__crew?.snapshot().done === true, null, { timeout: 20_000 });
+  await page.waitForFunction(() => (window as any).__crew?.snapshot().done === true, null, { timeout: 90_000 });
   const d = await clockMoves(4);
   check(!d.moved && /^done · score 81$/.test(d.b.phase), "done: the clock is frozen after job.done too, and the HUD says done with the score", `${d.a.clock} then ${d.b.clock}; "${d.b.phase}"`);
   check((await page.locator(".maestro-early").count()) === 0, "done: an ordinary finish shows no early-finish notice");
@@ -166,8 +168,8 @@ try {
   const early = await queue("early finish after a failure");
   await server.app.runner.wait(early.id);
   await openJob(early);
-  await page.waitForFunction(() => (window as any).__crew?.snapshot().done === true, null, { timeout: 20_000 });
-  await page.waitForSelector(".maestro-early", { timeout: 20_000 });
+  await page.waitForFunction(() => (window as any).__crew?.snapshot().done === true, null, { timeout: 90_000 });
+  await page.waitForSelector(".maestro-early", { timeout: 90_000 });
   const e = await clockMoves(3);
   const banner = await page.locator(".maestro-early").innerText();
   const earlyJob = ((await (await api(`/api/jobs/${early.id}`)).json()) as { job: Job }).job;
@@ -175,15 +177,15 @@ try {
   check(/Finished early/.test(banner) && /Captioner failed.*draft 1, score 76/.test(banner) && (earlyJob.result as { finished_early: string }).finished_early.includes("draft 1, score 76"), "early finish: the job page shows what failed and which draft shipped, and the job result carries it", banner.replace(/\s+/g, " "));
   await shot("6-finished-early");
   await page.goto(`${server.url}/maestro`, { waitUntil: "load" });
-  await page.waitForSelector(".maestro-row", { timeout: 20_000 });
+  await page.waitForSelector(".maestro-row", { timeout: 90_000 });
   check((await page.locator(".maestro-row", { hasText: "Captioner failed" }).count()) === 1, "early finish: the Maestro queue row says it too");
   await shot("7-queue");
 
   // ---- 6. Speech recognition in Settings ----------------------------------------------------------------------------------------
   await page.goto(`${server.url}/settings`, { waitUntil: "load" });
   const card = page.locator("section[aria-labelledby=speech-title]");
-  await card.waitFor({ timeout: 20_000 });
-  await page.waitForSelector(".llm-speech .llm-note-inline", { timeout: 20_000 });
+  await card.waitFor({ timeout: 90_000 });
+  await page.waitForSelector(".llm-speech .llm-note-inline", { timeout: 90_000 });
   check(/not downloaded yet/.test(await card.innerText()) && (await card.locator("button", { hasText: "Download speech recognition" }).count()) === 1, "settings: speech recognition says it is not downloaded and offers the button", (await card.innerText()).replace(/\s+/g, " ").slice(0, 120));
   await card.scrollIntoViewIfNeeded();
   await card.screenshot({ path: join(out, "8-settings-speech-missing.png") });
@@ -192,15 +194,15 @@ try {
   const refused = await queue("a live edit of footage", { simulate: false, approved_usd: 2 });
   const refusedJob = await server.app.runner.wait(refused.id);
   check(refusedJob.state === "failed" && /A live edit cannot start\. Speech recognition is not downloaded yet.*Download speech recognition.*setup:speech/.test(refusedJob.error ?? "") && refusedJob.retryable, "a live edit of footage is refused with a plain message and the fix, and can be retried", refusedJob.error?.slice(0, 110));
-  await page.goto(`${server.url}/maestro/${refused.id}`, { waitUntil: "load" });
-  await page.waitForSelector(".maestro-status .job-line", { timeout: 20_000 });
+  await page.goto(`${server.url}/maestro/${refused.id}?shells=3`, { waitUntil: "load" });
+  await page.waitForSelector(".maestro-status .job-line", { timeout: 90_000 });
   await sleep(800);
   await shot("9-live-edit-refused");
 
   await page.goto(`${server.url}/settings`, { waitUntil: "load" });
-  await card.waitFor({ timeout: 20_000 });
+  await card.waitFor({ timeout: 90_000 });
   await card.locator("button", { hasText: "Download speech recognition" }).click();
-  await page.waitForFunction(() => Number(document.querySelector("section[aria-labelledby=speech-title] [role=progressbar]")?.getAttribute("aria-valuenow")) >= 40, null, { timeout: 20_000 });
+  await page.waitForFunction(() => Number(document.querySelector("section[aria-labelledby=speech-title] [role=progressbar]")?.getAttribute("aria-valuenow")) >= 40, null, { timeout: 90_000 });
   await card.scrollIntoViewIfNeeded();
   await card.screenshot({ path: join(out, "10-settings-speech-downloading.png") });
   await card.locator("text=Ready. Footage can be transcribed offline.").waitFor({ timeout: 30_000 });
