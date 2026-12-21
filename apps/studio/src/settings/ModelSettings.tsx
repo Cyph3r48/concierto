@@ -1,9 +1,9 @@
-/** The AI model section: provider, a key or an Ollama address, a model per agent, a test, and local downloads. */
+/** The AI models: which companies are connected (keys, an Ollama address, a login), and which provider and model each agent uses. */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icon } from "../components/Icon.tsx";
 import { api, describeError } from "../lib/api.ts";
-import { LLM_ROLE_IDS, type LLMModelList, type LLMProviderInfo, type LLMRoleId, type LLMSettings, type LLMTestResult, JOB_KIND_OLLAMA_PULL } from "../lib/contract.ts";
-import { connectionOf, type Draft, defaultsOf, draftFor, gigabytes, patchFromDraft, pullFor, ROLE_INFO, sightOf } from "../lib/settings.ts";
+import { LLM_ROLE_IDS, type LLMModelList, type LLMProviderInfo, type LLMReadiness, type LLMRoleId, type LLMSettings, type LLMTestReport, type LLMTestResult, JOB_KIND_OLLAMA_PULL } from "../lib/contract.ts";
+import { allOnProvider, type AgentDraft, blockedReason, choiceValue, connectionOf, type Draft, draftFor, gigabytes, parseChoice, patchFromDraft, pickerGroups, pullFor, ROLE_INFO, sharedProvider, sightOf } from "../lib/settings.ts";
 import { isActive, jobsStore, upsertJob, useStore } from "../lib/store.ts";
 
 type KeyKind = "anthropic" | "openai" | "ollama";
@@ -11,6 +11,7 @@ const KEY_ENV = { anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", olla
 const KEY_LABEL = { anthropic: "Anthropic API key", openai: "OpenAI API key", ollama: "Ollama API key" } as const;
 const KEY_FIELD = { anthropic: "anthropicKey", openai: "openaiKey", ollama: "ollamaKey" } as const;
 const KEY_SENT_TO: Record<KeyKind, string> = { anthropic: "the provider", openai: "the provider", ollama: "https://ollama.com" };
+const BILLING_TAG = { "per-call": "Billed per use", plan: "Uses your plan", free: "Free, on this computer" } as const;
 
 export function ModelSettings() {
   const [settings, setSettings] = useState<LLMSettings | null>(null);
@@ -19,47 +20,44 @@ export function ModelSettings() {
   const [refresh, setRefresh] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [testing, setTesting] = useState(false);
   const [callToo, setCallToo] = useState(false);
-  const [test, setTest] = useState<LLMTestResult | null>(null);
+  const [test, setTest] = useState<LLMTestReport | null>(null);
   const jobs = useStore(jobsStore);
 
   useEffect(() => {
     api.llmSettings().then(
       (s) => {
         setSettings(s);
-        setDraft(draftFor(s, s.provider.id));
+        setDraft(draftFor(s));
       },
       (err) => setLoadError(describeError(err)),
     );
   }, []);
 
-  const provider = draft?.provider ?? null;
-  const connection = settings?.ollama_connection.value ?? null;
   const finishedPulls = useMemo(() => jobs.filter((j) => j.kind === JOB_KIND_OLLAMA_PULL && j.state === "succeeded").length, [jobs]);
+  // Every provider's models at once: one picker offers them all. Asked again when something that changes them did.
   useEffect(() => {
-    if (!provider) return;
     let live = true;
-    api.llmModels(provider).then(
-      (l) => live && setLists((all) => ({ ...all, [provider]: l })),
-      (err) => live && setLists((all) => ({ ...all, [provider]: { provider, source: "live", error: describeError(err), models: [], other_count: 0 } })),
+    api.llmModels().then(
+      (r) => live && setLists(r.lists),
+      () => undefined,
     );
     return () => {
       live = false;
     };
-  }, [provider, connection, refresh, finishedPulls]);
+  }, [refresh, finishedPulls]);
 
   if (loadError) return <p className="cap-note" role="alert">{loadError}</p>;
   if (!settings || !draft) return <div className="page-skel" aria-hidden="true"><span className="skeleton" /></div>;
 
-  const info = settings.providers.find((p) => p.id === draft.provider)!;
-  const list = lists[draft.provider] ?? null;
   const patch = patchFromDraft(settings, draft);
   const dirty = Object.keys(patch).length > 0;
-  const envProvider = settings.provider.source === "env";
   const set = (over: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...over } : d));
-  const setModel = (role: LLMRoleId, model: string) => set({ models: { ...draft.models, [role]: model } });
+  const setAgent = (role: LLMRoleId, choice: AgentDraft) => setDraft((d) => (d ? { ...d, agents: { ...d.agents, [role]: choice } } : d));
+  const shared = sharedProvider(draft);
 
   async function save(body: Record<string, unknown>, done: string) {
     setSaving(true);
@@ -67,13 +65,27 @@ export function ModelSettings() {
     try {
       const next = await api.saveLLMSettings(body);
       setSettings(next);
-      setDraft((d) => draftFor(next, d && body.provider === undefined ? d.provider : next.provider.id));
+      setDraft((d) => draftFor(next, d ?? undefined));
       setTest(null);
+      setRefresh((n) => n + 1);
       setNote({ ok: true, text: done });
     } catch (err) {
       setNote({ ok: false, text: describeError(err) });
     } finally {
       setSaving(false);
+    }
+  }
+
+  /** Ask every provider again (a login finished, Ollama started), without touching what the user is editing. */
+  async function recheck() {
+    setChecking(true);
+    try {
+      setSettings(await api.llmSettings());
+      setRefresh((n) => n + 1);
+    } catch (err) {
+      setNote({ ok: false, text: describeError(err) });
+    } finally {
+      setChecking(false);
     }
   }
 
@@ -83,58 +95,45 @@ export function ModelSettings() {
     try {
       setTest(await api.testLLM(callToo));
     } catch (err) {
-      setTest({ provider: draft!.provider, ok: false, detail: describeError(err) });
+      setTest({ ok: false, detail: describeError(err), results: [] });
     } finally {
       setTesting(false);
     }
   }
 
-  const choose = (id: string) => setDraft(draftFor(settings, id, draft));
-  const conn = connectionOf(info, settings);
-  const keyKind: KeyKind | null = conn ? conn.key : info.key;
-  const defaults = defaultsOf(info, settings);
-
   return (
     <section aria-labelledby="llm-title">
       <div className="sec-head">
         <div className="sec-title">
-          <h2 id="llm-title">AI model</h2>
+          <h2 id="llm-title">AI models</h2>
           <span className="sec-meta">{settings.file ? `Saved in ${settings.file}, readable only by you` : "Kept in memory only"}</span>
         </div>
       </div>
       {settings.config_error ? <p className="cap-note" role="alert">{settings.config_error}</p> : null}
 
-      <fieldset className="llm-choices" disabled={envProvider}>
-        <legend className="field-label">Which AI should edit?</legend>
+      <h3 className="llm-sub llm-sub-first">Connections</h3>
+      <p className="llm-note">Connect the companies whose models you want to use. Every connected one is offered to every agent below, so one edit can use several.</p>
+      <ul className="llm-cards" aria-label="Providers">
         {settings.providers.map((p) => (
-          <label key={p.id} className={`llm-choice${draft.provider === p.id ? " is-on" : ""}`}>
-            <input type="radio" name="llm-provider" value={p.id} checked={draft.provider === p.id} onChange={() => choose(p.id)} />
-            <span className="llm-choice-body">
-              <strong>{p.label}</strong>
-              <span>{p.blurb}</span>
-              <Readiness p={p} settings={settings} />
-            </span>
-          </label>
+          <ProviderCard key={p.id} info={p} settings={settings} draft={draft} set={set} lists={lists} busy={saving} checking={checking} onRecheck={recheck} onSave={save} onRefresh={() => setRefresh((n) => n + 1)} onUseEverywhere={(model) => setDraft((d) => (d ? { ...d, agents: Object.fromEntries(LLM_ROLE_IDS.map((r) => [r, { provider: p.id, model }])) as Draft["agents"] } : d))} />
         ))}
-      </fieldset>
-      {envProvider ? <p className="llm-note">The provider is set by <code>MAESTRO_LLM</code> in your environment, so it wins over this page. Unset it to choose here.</p> : null}
+      </ul>
 
-      <div className="box llm-panel" aria-label={`${info.label} settings`}>
-        {info.connections ? <ConnectionChoice info={info} settings={settings} busy={saving} onChoose={(id) => save({ ollama_connection: id }, "Saved. The next edit uses it.")} /> : null}
-        {keyKind ? <KeyField kind={keyKind} state={settings.keys[keyKind]} value={draft[KEY_FIELD[keyKind]]} onChange={(v) => set({ [KEY_FIELD[keyKind]]: v })} onRemove={() => save({ [`${keyKind}_key`]: null }, "Key removed.")} busy={saving} /> : null}
-        {conn?.address ? <FixedAddress address={conn.address} /> : null}
-        {info.ollama && !conn?.address ? <HostField settings={settings} draft={draft} set={set} local={info.ollama === "local"} /> : null}
-        {conn && !conn.address ? <p className="llm-note">Ollama has to be running and signed in to your Ollama account (<code>ollama signin</code>). Hosted models are the ones whose names end in <code>-cloud</code> or <code>:cloud</code>.</p> : null}
-        {conn?.address ? <p className="llm-note">Hosted models are listed from ollama.com. Their names carry no <code>-cloud</code> or <code>:cloud</code> ending here; one pasted with it still works.</p> : null}
-        {info.ollama === "local" ? <LocalModels info={info} settings={settings} list={list} draft={draft} set={set} onRefresh={() => setRefresh((n) => n + 1)} /> : null}
-        {info.pi ? <PiLogin key={info.id} info={info} /> : null}
-        {info.id === "pi" ? <p className="llm-note">Pi uses the models you are logged in to in Pi (<code>pi auth login</code>). Leave an agent on "Pi's own model" to use Pi's default, or pick one.</p> : null}
+      <h3 className="llm-sub">Agents</h3>
+      <p className="llm-note">Each agent has its own model, from any provider that is ready.</p>
+      <div className="field llm-all">
+        <label className="field-label" htmlFor="llm-all">Use one provider for every agent</label>
+        <select id="llm-all" className="select" value={shared ?? ""} onChange={(e) => e.target.value && setDraft(allOnProvider(settings, draft, e.target.value))}>
+          <option value="">{shared ? "Choose another provider" : "Mixed: each agent has its own"}</option>
+          {settings.providers.map((p) => (
+            <option key={p.id} value={p.id} disabled={blockedReason(settings, p.id) !== null}>{p.label}{blockedReason(settings, p.id) !== null ? " (not ready)" : ""}</option>
+          ))}
+        </select>
+        <span className="llm-note">Puts all four agents on that provider's default models. Change any one below afterward.</span>
       </div>
-
-      <h3 className="llm-sub">Which model does each agent use?</h3>
-      <ul className="llm-roles" aria-label="Models per agent">
+      <ul className="llm-roles" aria-label="Provider and model per agent">
         {LLM_ROLE_IDS.map((r) => (
-          <RoleRow key={r} role={r} fallback={defaults[r]} settings={settings} draft={draft} list={list} onChange={(m) => setModel(r, m)} />
+          <RoleRow key={r} role={r} settings={settings} draft={draft} lists={lists} onChange={(c) => setAgent(r, c)} />
         ))}
       </ul>
 
@@ -143,7 +142,7 @@ export function ModelSettings() {
           <Icon name="check" />
           {saving ? "Saving" : "Save changes"}
         </button>
-        <button type="button" className="btn-ghost" disabled={!dirty || saving} onClick={() => setDraft(draftFor(settings, settings.provider.id))}>
+        <button type="button" className="btn-ghost" disabled={!dirty || saving} onClick={() => setDraft(draftFor(settings))}>
           Discard
         </button>
         {note ? <span className={`llm-note-inline ${note.ok ? "is-ok" : "is-bad"}`} role={note.ok ? "status" : "alert"}>{note.text}</span> : null}
@@ -154,67 +153,89 @@ export function ModelSettings() {
         <div className="llm-test-row">
           <button type="button" className="btn-plain" disabled={testing || dirty} onClick={runTest}>
             <Icon name="zap" />
-            {testing ? "Testing" : "Test connection"}
+            {testing ? "Testing" : "Test connections"}
           </button>
           <label className="llm-check">
             <input type="checkbox" checked={callToo} onChange={(e) => setCallToo(e.target.checked)} />
             <span>
-              Also send one tiny message to the model
+              Also send one tiny message to each provider in use
               <small className="muted">Proves the model answers. On Claude and OpenAI it costs a fraction of a cent. On ChatGPT subscription and Ollama Cloud it uses a little of your plan's allowance. On Ollama Cloud direct it also sends your key to ollama.com, to prove the key works.</small>
             </span>
           </label>
         </div>
         {dirty ? <p className="llm-note">Save your changes first. The test uses what is saved.</p> : null}
-        {test ? <TestResult r={test} /> : null}
+        {test ? <TestReport report={test} settings={settings} /> : null}
       </div>
     </section>
   );
 }
 
-/** A Pi-backed provider limited to one login (ChatGPT): says at once whether Pi is signed in, and how to sign in if not. */
-function PiLogin({ info }: { info: LLMProviderInfo }) {
-  const [status, setStatus] = useState<LLMTestResult | null>(null);
-  const [again, setAgain] = useState(0);
-  useEffect(() => {
-    let live = true;
-    setStatus(null);
-    api.testLLM(false, info.id).then(
-      (s) => live && setStatus(s),
-      (err) => live && setStatus({ provider: info.id, ok: false, detail: describeError(err) }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [info.id, again]);
+/** One provider: what it is, whether it is ready, and what connecting it takes (a key, an address, a login, downloads). */
+function ProviderCard({ info, settings, draft, set, lists, busy, checking, onRecheck, onSave, onRefresh, onUseEverywhere }: {
+  info: LLMProviderInfo;
+  settings: LLMSettings;
+  draft: Draft;
+  set: (o: Partial<Draft>) => void;
+  lists: Record<string, LLMModelList>;
+  busy: boolean;
+  checking: boolean;
+  onRecheck: () => void;
+  onSave: (body: Record<string, unknown>, done: string) => void;
+  onRefresh: () => void;
+  onUseEverywhere: (model: string) => void;
+}) {
+  const conn = connectionOf(info, settings);
+  const keyKind: KeyKind | null = conn ? conn.key : info.key;
+  const users = LLM_ROLE_IDS.filter((r) => draft.agents[r].provider === info.id).map((r) => ROLE_INFO[r].label);
   return (
-    <div className="llm-login">
-      <p className="llm-note">This runs on your ChatGPT plan through the Pi coding agent, so there is no key to paste and no per-call charge. Every edit counts against your plan's usage limits.</p>
-      {!status ? <p className="llm-note">Checking your Pi sign-in.</p> : status.ok ? <span className="llm-tag is-ok">Signed in to ChatGPT</span> : <p className="cap-note" role="alert">{status.detail}</p>}
-      {status ? (
-        <button type="button" className="btn-ghost" onClick={() => setAgain((n) => n + 1)}>
+    <li className="box llm-card" aria-label={info.label}>
+      <div className="llm-card-head">
+        <strong>{info.label}</strong>
+        <span className="llm-tag">{BILLING_TAG[info.billing]}</span>
+        {users.length ? <span className="llm-tag is-ok">Runs {users.join(", ")}</span> : null}
+      </div>
+      <p className="llm-note">{info.blurb}</p>
+      <Readiness r={settings.readiness[info.id]} busy={checking} onRecheck={onRecheck} />
+      <div className="llm-panel">
+        {info.connections ? <ConnectionChoice info={info} settings={settings} busy={busy} onChoose={(id) => onSave({ ollama_connection: id }, "Saved. The next edit uses it.")} /> : null}
+        {keyKind ? <KeyField kind={keyKind} state={settings.connections.keys[keyKind]} value={draft[KEY_FIELD[keyKind]]} onChange={(v) => set({ [KEY_FIELD[keyKind]]: v })} onRemove={() => onSave({ [`${keyKind}_key`]: null }, "Key removed.")} busy={busy} /> : null}
+        {conn?.address ? <FixedAddress address={conn.address} /> : null}
+        {info.ollama && !conn?.address ? <HostField id={info.id} settings={settings} draft={draft} set={set} local={info.ollama === "local"} /> : null}
+        {conn && !conn.address ? <p className="llm-note">Ollama has to be running and signed in to your Ollama account (<code>ollama signin</code>). Hosted models are the ones whose names end in <code>-cloud</code> or <code>:cloud</code>.</p> : null}
+        {conn?.address ? <p className="llm-note">Hosted models are listed from ollama.com. Their names carry no <code>-cloud</code> or <code>:cloud</code> ending here; one pasted with it still works.</p> : null}
+        {info.ollama === "local" ? <LocalModels info={info} settings={settings} list={lists[info.id] ?? null} draft={draft} onRefresh={onRefresh} onUseEverywhere={onUseEverywhere} /> : null}
+        {info.pi ? <p className="llm-note">This runs on your ChatGPT plan through the Pi coding agent, so there is no key to paste and no per-call charge. Every edit counts against your plan's usage limits.</p> : null}
+        {info.id === "pi" ? <p className="llm-note">Pi uses the models you are logged in to in Pi (<code>pi auth login</code>). Leave an agent on "Pi's own model" to use Pi's default, or pick one.</p> : null}
+      </div>
+    </li>
+  );
+}
+
+/** Whether the provider can be used now, in a word, with the reason and a way to ask again. */
+function Readiness({ r, busy, onRecheck }: { r: LLMReadiness | undefined; busy: boolean; onRecheck: () => void }) {
+  if (!r) return null;
+  return (
+    <div className="llm-ready">
+      <span className={`llm-tag ${r.ok ? "is-ok" : "is-wait"}`}>{r.ok ? "Ready" : "Not ready"}</span>
+      <span className="llm-note">{r.detail}</span>
+      {!r.ok ? (
+        <button type="button" className="btn-ghost" disabled={busy} onClick={onRecheck}>
           <Icon name="restart" />
-          Check again
+          {busy ? "Checking" : "Check again"}
         </button>
       ) : null}
     </div>
   );
 }
 
-function Readiness({ p, settings }: { p: LLMProviderInfo; settings: LLMSettings }) {
-  const kind = p.connections ? connectionOf(p, settings)?.key : p.key;
-  if (!kind) return null;
-  const has = settings.keys[kind];
-  return <span className={`llm-tag ${has ? "is-ok" : "is-wait"}`}>{has ? (has === "env" ? "Key set in the environment" : "Key saved") : "Needs a key"}</span>;
-}
-
 function ConnectionChoice({ info, settings, busy, onChoose }: { info: LLMProviderInfo; settings: LLMSettings; busy: boolean; onChoose: (id: string) => void }) {
-  const env = settings.ollama_connection.source === "env";
+  const env = settings.connections.ollama_connection.source === "env";
   return (
     <fieldset className="llm-connections" disabled={env || busy}>
       <legend className="field-label">How should Concierto reach Ollama Cloud?</legend>
       {info.connections!.map((c) => (
-        <label key={c.id} className={`llm-choice${settings.ollama_connection.value === c.id ? " is-on" : ""}`}>
-          <input type="radio" name="llm-connection" value={c.id} checked={settings.ollama_connection.value === c.id} onChange={() => onChoose(c.id)} />
+        <label key={c.id} className={`llm-choice${settings.connections.ollama_connection.value === c.id ? " is-on" : ""}`}>
+          <input type="radio" name="llm-connection" value={c.id} checked={settings.connections.ollama_connection.value === c.id} onChange={() => onChoose(c.id)} />
           <span className="llm-choice-body">
             <strong>{c.label}</strong>
           </span>
@@ -259,15 +280,15 @@ function KeyField({ kind, state, value, onChange, onRemove, busy }: { kind: KeyK
   );
 }
 
-function HostField({ settings, draft, set, local }: { settings: LLMSettings; draft: Draft; set: (o: Partial<Draft>) => void; local: boolean }) {
-  const env = settings.ollama_host.source === "env";
-  const changed = draft.host.trim() !== settings.ollama_host.value;
+function HostField({ id, settings, draft, set, local }: { id: string; settings: LLMSettings; draft: Draft; set: (o: Partial<Draft>) => void; local: boolean }) {
+  const env = settings.connections.ollama_host.source === "env";
+  const changed = draft.host.trim() !== settings.connections.ollama_host.value;
   return (
     <div className="field">
-      <label className="field-label" htmlFor="llm-host">Ollama address</label>
-      <input id="llm-host" className="input" type="text" spellCheck={false} disabled={env} value={draft.host} onChange={(e) => set({ host: e.target.value })} />
+      <label className="field-label" htmlFor={`llm-host-${id}`}>Ollama address</label>
+      <input id={`llm-host-${id}`} className="input" type="text" spellCheck={false} disabled={env} value={draft.host} onChange={(e) => set({ host: e.target.value })} />
       <span className="llm-note">
-        {env ? <>Set by <code>OLLAMA_HOST</code> in your environment.</> : local ? "Must be this computer, such as http://127.0.0.1:11434 (with or without /v1)." : "Usually http://127.0.0.1:11434, the Ollama on this computer. With or without /v1."}
+        {env ? <>Set by <code>OLLAMA_HOST</code> in your environment.</> : local ? "Must be this computer, such as http://127.0.0.1:11434 (with or without /v1)." : "Usually http://127.0.0.1:11434, the Ollama on this computer. With or without /v1."} The local model and Ollama Cloud through the app share this address.
       </span>
       {changed && !local && !env ? (
         <label className="llm-check">
@@ -279,15 +300,13 @@ function HostField({ settings, draft, set, local }: { settings: LLMSettings; dra
   );
 }
 
-function LocalModels({ info, settings, list, draft, set, onRefresh }: { info: LLMProviderInfo; settings: LLMSettings; list: LLMModelList | null; draft: Draft; set: (o: Partial<Draft>) => void; onRefresh: () => void }) {
+function LocalModels({ info, settings, list, draft, onRefresh, onUseEverywhere }: { info: LLMProviderInfo; settings: LLMSettings; list: LLMModelList | null; draft: Draft; onRefresh: () => void; onUseEverywhere: (model: string) => void }) {
   const jobs = useStore(jobsStore);
   const [error, setError] = useState<string | null>(null);
   const installed = list?.models ?? [];
   const m = settings.machine;
-  const critic = draft.models.critic || info.defaults.critic;
   // Downloads and the list talk to the saved address, not one still being typed.
-  const hostDirty = draft.host.trim() !== settings.ollama_host.value;
-  const sight = sightOf(list, critic);
+  const hostDirty = draft.host.trim() !== settings.connections.ollama_host.value;
 
   const download = useCallback(async (model: string) => {
     setError(null);
@@ -321,7 +340,7 @@ function LocalModels({ info, settings, list, draft, set, onRefresh }: { info: LL
             <span className="mono">{o.id}</span>
             <span className="llm-tag">{o.size ? gigabytes(o.size) : "size unknown"}</span>
             <span className={`llm-tag ${o.vision ? "is-ok" : ""}`}>{o.vision === true ? "Sees images" : o.vision === false ? "Text only" : "Images unknown"}</span>
-            <button type="button" className="btn-ghost" onClick={() => set({ models: { storyEditor: o.id, cutter: o.id, captioner: o.id, critic: o.id } })}>
+            <button type="button" className="btn-ghost" onClick={() => onUseEverywhere(o.id)}>
               Use for every agent
             </button>
           </li>
@@ -365,23 +384,17 @@ function LocalModels({ info, settings, list, draft, set, onRefresh }: { info: LL
       {hostDirty ? <p className="llm-note">Save the new Ollama address to download or list models there.</p> : null}
       {error ? <p className="cap-note" role="alert">{error}</p> : null}
 
-      <p className="llm-vision">
-        <Icon name={sight.sees === true ? "eye" : "close"} />
-        <span>
-          <strong>The Critic needs a model that can see images.</strong>{" "}
-          {sight.sees === true ? `${critic} can, so the Critic works.` : sight.sees === false ? `${critic} cannot, so the Critic cannot judge the frames. Pick a model marked "Sees images".` : sight.why}
-        </span>
-      </p>
     </div>
   );
 }
 
-function RoleRow({ role, fallback, settings, draft, list, onChange }: { role: LLMRoleId; fallback: string | null; settings: LLMSettings; draft: Draft; list: LLMModelList | null; onChange: (m: string) => void }) {
-  const locked = draft.provider === settings.provider.id && settings.models[role].source === "env";
-  const value = draft.models[role];
-  const options = list?.models ?? [];
-  const listed = value === "" || options.some((o) => o.id === value);
-  const sight = role === "critic" ? sightOf(list, value || fallback) : null;
+function RoleRow({ role, settings, draft, lists, onChange }: { role: LLMRoleId; settings: LLMSettings; draft: Draft; lists: Record<string, LLMModelList>; onChange: (c: AgentDraft) => void }) {
+  const agent = settings.agents[role];
+  const locked = agent.source === "env";
+  const current = draft.agents[role];
+  const groups = pickerGroups(settings, lists, current);
+  const down = blockedReason(settings, current.provider);
+  const sight = role === "critic" ? sightOf(lists[current.provider] ?? null, current.model) : null;
   const id = `llm-role-${role}`;
   return (
     <li className="llm-role">
@@ -390,16 +403,18 @@ function RoleRow({ role, fallback, settings, draft, list, onChange }: { role: LL
         <p className="llm-note">{ROLE_INFO[role].does}</p>
       </div>
       <div className="llm-role-pick">
-        <select id={id} className="select" value={value} disabled={locked} onChange={(e) => onChange(e.target.value)}>
-          <option value="">{fallback ? `Default: ${fallback}` : "Pi's own model"}</option>
-          {options.map((o) => (
-            <option key={o.id} value={o.id}>
-              {o.id}{o.vision ? " · sees images" : ""}
-            </option>
+        <select id={id} className="select" value={choiceValue(current)} disabled={locked} onChange={(e) => onChange(parseChoice(e.target.value))}>
+          {groups.map((g) => (
+            <optgroup key={g.provider} label={g.blocked ? `${g.label} (not ready)` : g.label} disabled={g.blocked !== null}>
+              {g.options.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+              {g.options.length === 0 ? <option disabled value={`${g.provider}:none`}>{g.blocked ? "Not ready" : "No models listed"}</option> : null}
+            </optgroup>
           ))}
-          {!listed ? <option value={value}>{value} (not in the list)</option> : null}
         </select>
-        {locked ? <span className="llm-note">Set in your environment (<code>MAESTRO_MODEL</code>), which wins.</span> : null}
+        {locked ? <span className="llm-note">Set in your environment (<code>{agent.env_var}</code>), which wins.</span> : null}
+        {down ? <span className="llm-note" role="alert">{PROVIDER_LABEL(settings, current.provider)} is not ready: {down}</span> : null}
         {sight ? (
           <span className={`llm-tag ${sight.sees === true ? "is-ok" : sight.sees === false ? "is-bad" : ""}`}>
             {sight.sees === true ? "Can see images" : sight.sees === false ? "Cannot see images" : "Images: unknown"}
@@ -411,12 +426,30 @@ function RoleRow({ role, fallback, settings, draft, list, onChange }: { role: LL
   );
 }
 
-function TestResult({ r }: { r: LLMTestResult }) {
+const PROVIDER_LABEL = (s: LLMSettings, id: string): string => s.providers.find((p) => p.id === id)?.label ?? id;
+
+function TestReport({ report, settings }: { report: LLMTestReport; settings: LLMSettings }) {
   return (
     <div className="llm-result" role="status">
+      {report.results.length === 0 ? (
+        <p className="llm-line is-bad">
+          <Icon name="close" />
+          <span><strong>Not ready.</strong> {report.detail}</span>
+        </p>
+      ) : null}
+      {report.results.map((r) => (
+        <TestResultLine key={r.provider} r={r} label={PROVIDER_LABEL(settings, r.provider)} />
+      ))}
+    </div>
+  );
+}
+
+function TestResultLine({ r, label }: { r: LLMTestResult; label: string }) {
+  return (
+    <>
       <p className={`llm-line ${r.ok ? "is-ok" : "is-bad"}`}>
         <Icon name={r.ok ? "checkCircle" : "close"} />
-        <span><strong>{r.ok ? "Ready." : "Not ready."}</strong> {r.detail}</span>
+        <span><strong>{label}: {r.ok ? "Ready." : "Not ready."}</strong> {r.detail}</span>
       </p>
       {r.call ? (
         <p className={`llm-line ${r.call.ok ? "is-ok" : "is-bad"}`}>
@@ -424,6 +457,6 @@ function TestResult({ r }: { r: LLMTestResult }) {
           <span><strong>{r.call.ok ? `${r.call.model} answered in ${(r.call.ms / 1000).toFixed(1)} s.` : `${r.call.model} did not answer well.`}</strong> {r.call.ok ? "" : r.call.detail}</span>
         </p>
       ) : null}
-    </div>
+    </>
   );
 }

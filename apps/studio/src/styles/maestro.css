@@ -43,3 +43,7 @@
 .maestro-provider.is-ok .i { color: var(--aiops-ok); }
 .maestro-provider.is-wait .i { color: var(--aiops-text-muted); }
 .maestro-provider strong { color: var(--aiops-text); }
+.maestro-provider p { margin: 0; }
+.maestro-agents { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; }
+.maestro-agents li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.maestro-agents li > span:first-child { min-width: 108px; color: var(--aiops-text); font-weight: 600; }

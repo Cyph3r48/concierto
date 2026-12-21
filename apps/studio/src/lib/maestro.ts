@@ -13,22 +13,29 @@ import { JOB_KIND_EDIT_RUN, type EditRunResult, type Job, type LLMBilling, MAEST
 import { usd } from "./format.ts";
 import { createStore, jobsStore, useStore, type Store } from "./store.ts";
 
-/**
- * What a live edit costs the user, by how the provider in force is billed. Only a per-call provider (Claude, OpenAI) asks the user
- * to approve a dollar ceiling; a plan or a local model has no per-call charge. The server makes the same decision when the job is made.
- */
-export function liveCost(billing: LLMBilling): { note: string; start: string; approved_usd: number | null } {
-  if (billing === "plan") return { note: "No per-call charge (uses your plan's limits).", start: "Start edit", approved_usd: null };
-  if (billing === "free") return { note: "Free, runs on this computer.", start: "Start edit", approved_usd: null };
-  return { note: `Live model: you approve up to ${usd(MAESTRO_LIVE_ESTIMATE_USD)}.`, start: `Start edit · up to ${usd(MAESTRO_LIVE_ESTIMATE_USD)}`, approved_usd: MAESTRO_LIVE_ESTIMATE_USD };
+/** How a live edit is charged, by its strictest provider, and the providers in use. */
+export interface LiveBilling {
+  billing: LLMBilling;
+  label: string;
 }
 
-/** How the provider in force is billed, asked once. Until it is known (or if it cannot be asked) it is `per-call`, the strict answer. */
-export function useLiveBilling(): LLMBilling {
-  const [billing, setBilling] = useState<LLMBilling>("per-call");
+/**
+ * What a live edit costs the user. Each agent has its own provider, and one that bills per use (Claude, OpenAI) is enough for the user to
+ * approve a dollar ceiling; plans and a local model have no per-call charge. `label` names the providers in use. The server makes the same decision when the job is made.
+ */
+export function liveCost({ billing, label }: LiveBilling): { note: string; start: string; approved_usd: number | null } {
+  const named = label ? ` ${label}.` : "";
+  if (billing === "plan") return { note: `No per-call charge (uses your plan's limits).${named}`, start: "Start edit", approved_usd: null };
+  if (billing === "free") return { note: `Free, runs on this computer.${named}`, start: "Start edit", approved_usd: null };
+  return { note: `Live models: you approve up to ${usd(MAESTRO_LIVE_ESTIMATE_USD)}.${named}`, start: `Start edit · up to ${usd(MAESTRO_LIVE_ESTIMATE_USD)}`, approved_usd: MAESTRO_LIVE_ESTIMATE_USD };
+}
+
+/** How the live edit would be charged, asked once. Until it is known (or if it cannot be asked) it is `per-call`, the strict answer. */
+export function useLiveBilling(): LiveBilling {
+  const [billing, setBilling] = useState<LiveBilling>({ billing: "per-call", label: "" });
   useEffect(() => {
     let live = true;
-    api.maestroLLM().then((s) => live && setBilling(s.billing), () => undefined);
+    api.maestroLLM().then((s) => live && setBilling({ billing: s.billing, label: s.billing_label }), () => undefined);
     return () => {
       live = false;
     };

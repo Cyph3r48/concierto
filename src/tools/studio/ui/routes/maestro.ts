@@ -10,7 +10,7 @@ import { extname, join } from "node:path";
 import { type EditJobBody, type EditRunResult, JOB_KIND_EDIT_RUN, type MaestroLLMStatus, type SceneHistory, STYLE_PACKS, type StylePackId } from "../../../../../apps/studio/src/lib/contract.ts";
 import { detectMedia, HEAD_BYTES } from "../../../../../packages/bundle/src/media.ts";
 import { checkAll, notReady } from "../../../../../packages/editor/src/llm.ts";
-import { billingForConfig, LLM_ROLES, parseLLMConfig } from "../../../../../packages/editor/src/llm-config.ts";
+import { billingForConfig, LLM_ROLES, parseLLMConfig, PROVIDER_TABLE } from "../../../../../packages/editor/src/llm-config.ts";
 import { eventsFile, jobFolder, readEvents } from "../../../../lib/studio/kinds/edit-run.ts";
 import { JobError } from "../../../../lib/studio/jobs.ts";
 import { ExportRefusal, exportBundle } from "../../../../lib/studio/montage/export-bundle.ts";
@@ -128,14 +128,14 @@ export async function llmStatusRoute({ app }: RouteContext): Promise<Response> {
   }
   const { billing, label } = billingForConfig(config);
   const { byProvider, roles } = await checkAll(config);
-  const providers = Object.values(byProvider).map(({ provider, ok, detail }) => ({ provider, ok, detail }));
+  const providers = Object.values(byProvider).map(({ provider, ok, detail }) => ({ provider, label: PROVIDER_TABLE[provider].label, ok, detail }));
   const problem = notReady(providers);
   return json({
     ok: problem === null,
     detail: problem ?? "Every agent's model is ready",
     billing,
     billing_label: label,
-    agents: LLM_ROLES.map((r) => ({ role: r, provider: roles[r].provider, model: roles[r].model, ok: roles[r].ok, detail: roles[r].detail })),
+    agents: LLM_ROLES.map((r) => ({ role: r, provider: roles[r].provider, label: PROVIDER_TABLE[roles[r].provider].label, model: roles[r].model, ok: roles[r].ok, detail: roles[r].detail })),
     providers,
   } satisfies MaestroLLMStatus);
 }

@@ -812,8 +812,8 @@ export interface MaestroLLMStatus {
   billing: LLMBilling;
   /** The providers in use and how each is charged, for the page to name. Empty when the settings cannot run. */
   billing_label: string;
-  agents: Array<{ role: LLMRoleId; provider: string; model: string | null; ok: boolean; detail: string }>;
-  providers: Array<{ provider: string; ok: boolean; detail: string }>;
+  agents: Array<{ role: LLMRoleId; provider: string; label: string; model: string | null; ok: boolean; detail: string }>;
+  providers: Array<{ provider: string; label: string; ok: boolean; detail: string }>;
 }
 
 // ---------------------------------------------------------------------------

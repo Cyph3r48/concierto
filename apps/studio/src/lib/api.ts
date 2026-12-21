@@ -27,9 +27,9 @@ import type {
   ReferencePatch,
   ReferenceSaveBody,
   MaestroLLMStatus,
-  LLMModelList,
+  LLMModelLists,
   LLMSettings,
-  LLMTestResult,
+  LLMTestReport,
   SceneHistory,
   SequencePatch,
   TakePatch,
@@ -152,15 +152,16 @@ export const api = {
   sendToMaestro: (key: string, body: EditJobBody) => send<{ job: Job; revision: number; bundle: string }>("POST", `/api/projects/${seg(key)}/maestro`, body),
   /** Hand a video to Maestro for a standalone edit; the bytes go to this server only. Returns the id an edit-run names. */
   importFootage: (file: File) => request<{ footage: string; bytes: number }>("/api/maestro/footage", { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file }),
-  /** Which provider a live edit would use and whether it is ready. */
+  /** Which provider and model each agent of a live edit would use, whether each is ready, and how the edit is charged. */
   maestroLLM: () => request<MaestroLLMStatus>("/api/maestro/llm"),
 
   llmSettings: () => request<LLMSettings>("/api/settings/llm"),
   /** Keys are write-only: pass one to save it, `null` to remove it. The answer never carries a key. */
   saveLLMSettings: (body: Record<string, unknown>) => send<LLMSettings>("PUT", "/api/settings/llm", body),
-  llmModels: (provider: string) => request<LLMModelList>(`/api/settings/llm/models${query({ provider })}`),
-  /** `provider` asks about a provider other than the saved one (readiness only, no call), so the page can show it before saving. */
-  testLLM: (call: boolean, provider?: string) => send<LLMTestResult>("POST", "/api/settings/llm/test", provider ? { provider } : { call }),
+  /** Every provider's models at once, so one picker can offer them all. */
+  llmModels: () => request<LLMModelLists>("/api/settings/llm/models"),
+  /** Every provider the agents use, checked once; with `call` also one tiny message to each. */
+  testLLM: (call: boolean) => send<LLMTestReport>("POST", "/api/settings/llm/test", { call }),
   /** Every scene event of an edit job so far, for a page opened mid-run. */
   scene: (jobId: string) => request<SceneHistory>(`/api/maestro/jobs/${seg(jobId)}/scene`),
   setCaps: (caps: Partial<Caps>) => send<{ caps: Caps }>("PUT", "/api/costs/caps", caps),

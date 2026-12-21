@@ -44,9 +44,13 @@ describe("following a job's scene events", () => {
 });
 
 describe("what a live edit costs", () => {
-  test("Claude and OpenAI ask for a dollar approval; a plan or a local model does not and says so", () => {
-    expect(liveCost("per-call")).toEqual({ note: "Live model: you approve up to $2.00.", start: "Start edit · up to $2.00", approved_usd: 2 });
-    expect(liveCost("plan")).toEqual({ note: "No per-call charge (uses your plan's limits).", start: "Start edit", approved_usd: null });
-    expect(liveCost("free")).toEqual({ note: "Free, runs on this computer.", start: "Start edit", approved_usd: null });
+  test("a per-call agent asks for a dollar approval; plans and a local model do not and say so; the providers in use are named", () => {
+    expect(liveCost({ billing: "per-call", label: "" })).toEqual({ note: "Live models: you approve up to $2.00.", start: "Start edit · up to $2.00", approved_usd: 2 });
+    expect(liveCost({ billing: "plan", label: "" })).toEqual({ note: "No per-call charge (uses your plan's limits).", start: "Start edit", approved_usd: null });
+    expect(liveCost({ billing: "free", label: "" })).toEqual({ note: "Free, runs on this computer.", start: "Start edit", approved_usd: null });
+    const mixed = liveCost({ billing: "per-call", label: "ChatGPT subscription (plan limits), Claude (billed per use)" });
+    expect(mixed.note).toBe("Live models: you approve up to $2.00. ChatGPT subscription (plan limits), Claude (billed per use).");
+    expect(mixed.approved_usd).toBe(2);
+    expect(liveCost({ billing: "plan", label: "ChatGPT subscription (plan limits), Local model (free, on this computer)" }).approved_usd).toBeNull();
   });
 });

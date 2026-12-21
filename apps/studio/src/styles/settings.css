@@ -1,4 +1,4 @@
-/* Settings: the AI model section. */
+/* Settings: the AI models: connections, then agents. */
 
 .llm-choices, .llm-connections { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin: 0 0 12px; padding: 0; border: 0; min-width: 0; }
 .llm-choices .field-label, .llm-connections .field-label, .llm-connections .llm-note { grid-column: 1 / -1; padding: 0; margin-bottom: 4px; }
@@ -41,7 +41,15 @@
 .llm-vision strong { color: var(--aiops-text); }
 .llm-vision .i { flex: none; width: 18px; height: 18px; margin-top: 1px; }
 
+.llm-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start; margin: 12px 0 0; padding: 0; list-style: none; }
+.llm-card { display: grid; gap: 10px; padding: 16px 18px; min-width: 0; }
+.llm-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.llm-card-head strong { font-size: 16px; line-height: 22px; margin-right: 4px; }
+.llm-ready { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.llm-card .llm-panel { margin-top: 4px; }
+.llm-all { display: grid; gap: 6px; max-width: 440px; margin: 12px 0 16px; }
 .llm-sub { margin: 32px 0 12px; font-size: 18px; line-height: 26px; font-weight: 700; }
+.llm-sub.llm-sub-first { margin-top: 20px; }
 .llm-roles { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; border: 1px solid var(--aiops-border); border-radius: var(--aiops-radius); background: var(--aiops-surface); }
 .llm-role { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 16px 24px; padding: 16px 20px; border-bottom: 1px solid var(--aiops-border); }
 .llm-role:last-child { border-bottom: 0; }
