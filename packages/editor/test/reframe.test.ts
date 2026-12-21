@@ -120,7 +120,7 @@ test('a framing ticket lets the Cutter move the crop; a bad value is ignored; a 
   const prompt = seen.at(-1)!.prompt;
   assert.match(prompt, /speaker-in-frame.*His face is cut off at the right edge/);
   assert.match(prompt, /"focusX":0\.6[,}]/, 'the previous cut, with its crop positions, is in front of the model');
-  assert.match(prompt, /about 32% of the footage's width/);
+  assert.match(prompt, /about 32% of the footage's width, so moving it by a quarter of the frame's width changes focusX by about 0\.08/);
 
   s.edls.push(moved.edls!.at(-1)!);
   const later = await cutter.run(s, answer([{ srcIn: 0, srcOut: 3 }, { srcIn: 12, srcOut: 14 }]), []);

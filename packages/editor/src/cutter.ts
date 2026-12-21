@@ -75,7 +75,8 @@ export const cutter: Agent = {
     const last = s.edls.at(-1);
     const previous = reelClips(media.reel, last?.clips ?? []).map((c, i) => (last!.clips[i].focusX === undefined ? c : { ...c, focusX: last!.clips[i].focusX }));
     const rework = tickets.length ? `\n\nRework tickets you must address:\n${describeTickets(last, s.stylePack.rubric, tickets, media.reel)}\n\nPrevious EDL:\n${JSON.stringify(previous)}` : '';
-    const crop = frame ? `\nThe picture is cropped to ${frame.width}x${frame.height} around the speaker, and the crop shows about ${Math.round(((media.height * frame.width) / frame.height / media.width) * 100)}% of the footage's width. Each clip's crop is already placed. Set focusX on a clip only to fix a ticket that says the speaker is cut off or out of position in the frame: give the corrected value for every clip in that ticket's time span, moving the crop toward the side the speaker is cut off on.` : '';
+    const shown = (media.height * (frame?.width ?? 1)) / (frame?.height ?? 1) / media.width;   // the share of the footage's width the crop shows
+    const crop = frame ? `\nThe picture is cropped to ${frame.width}x${frame.height} around the speaker, and the crop shows about ${Math.round(shown * 100)}% of the footage's width, so moving it by a quarter of the frame's width changes focusX by about ${(shown / 4).toFixed(2)}. Each clip's crop is already placed. Set focusX on a clip only to fix a ticket that says the speaker is cut off or out of position in the frame: give the corrected value for every clip in that ticket's time span, moving the crop toward the side the speaker is cut off on.` : '';
     const raw = await llm({
       role: 'cutter',
       system: 'You are the Cutter of a video studio. You turn a paper edit into a clip list in source time, played in order. Tighten pacing, drop dead air and filler words, and keep every clip edge on a word boundary.',
