@@ -12,7 +12,7 @@ Imported from the atelier repo at commit `217155c`, then changed in small commit
 ## Run it
 
 ```
-bun test packages/editor                  # 79 tests, offline; real ffmpeg, no model, no network
+bun test packages/editor                  # 120 tests, offline; real ffmpeg, no model, no network
 bun run typecheck                         # covers this package
 bun run e2e:offline                       # whole chain in a no-network namespace (see below)
 
