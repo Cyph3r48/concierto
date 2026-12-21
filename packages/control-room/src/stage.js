@@ -1,3 +1,4 @@
+import { buildStudio } from './studio.js';
 // The stage: floor, the score (the filmstrip), the well (source clips) and the stage front (preview).
 // It reads the model and draws the environment only; bots and their lights live in scene.js.
 import * as THREE from 'three';
@@ -22,7 +23,7 @@ const floorFrag = /* glsl */`
     vec3 light = vec3(0.0);
     for (int i = 0; i < ${LIGHTS}; i++) { vec3 d = vW - uPos[i]; light += uCol[i] * exp(-dot(d.xz, d.xz) / (0.5 + uPos[i].y * 0.9)); }
     float far = exp(-length(vW.xz) * 0.035);
-    vec3 col = vec3(0.010, 0.013, 0.020) * far + light * (0.035 + line * 0.32);
+    vec3 col = vec3(0.023, 0.025, 0.061) * far + vec3(0.024, 0.02, 0.05) * line + light * (0.095 + line * 0.4);
     gl_FragColor = vec4(col, 1.0);
   }`;
 const floorVert = /* glsl */`varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
@@ -36,7 +37,7 @@ const panelFrag = /* glsl */`
     float fin = step(vUv.x, uFinal), prox = step(vUv.x, uProxy) * 0.16;
     vec3 col = img * 3.2 * vig * max(fin * (0.75 + 0.35 * uDone), prox);
     col += vec3(1.0, 0.85, 0.65) * exp(-abs(vUv.x - uFinal) * 120.0) * uRendering * 0.7;
-    col += vec3(0.012, 0.012, 0.016);
+    col += vec3(0.021, 0.022, 0.05);
     gl_FragColor = vec4(col, 1.0);
   }`;
 
@@ -58,8 +59,8 @@ export class Stage {
     floor.rotation.x = -Math.PI / 2; this.group.add(floor);
 
     // The director's riser: a low dark podium behind the crew, with a faint lit edge.
-    this.riser = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: '#07090f', roughness: 0.75, metalness: 0, envMapIntensity: 0.3 }));
-    this.riser.add(new THREE.LineSegments(new THREE.EdgesGeometry(this.riser.geometry), new THREE.LineBasicMaterial({ color: 0x6a5c48, transparent: true, opacity: 0.55 })));
+    this.riser = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: '#252342', roughness: 0.75, metalness: 0, envMapIntensity: 0.3 }));
+    this.riser.add(new THREE.LineSegments(new THREE.EdgesGeometry(this.riser.geometry), new THREE.LineBasicMaterial({ color: 0xb79bff, transparent: true, opacity: 0.55 })));
     this.group.add(this.riser);
     this.setLayout(LAYOUT);
 
@@ -95,6 +96,7 @@ export class Stage {
     this.frameMat = new THREE.LineBasicMaterial({ color: 0x000000, blending: THREE.AdditiveBlending, transparent: true, toneMapped: false });
     this.panel.add(new THREE.LineSegments(new THREE.EdgesGeometry(pg), this.frameMat));
     this.group.add(this.panel);
+    this.meters = buildStudio(this.group, this.panel);
     this.panel.updateMatrixWorld();
     this.texVersion = null; this.dropVersion = null;
   }
@@ -128,6 +130,7 @@ export class Stage {
   // fx: { sparks, now, gain, reduced }. Emits the dropped-footage and the finale's frame stream.
   update(s, fx) {
     const { now, gain } = fx;
+    this.meters(gain, fx.reduced || s.doneAt != null || s.stopped ? 0 : now * 2);
     if (this.dur !== s.duration) { this.dur = s.duration; this.layoutCache.clear(); for (let i = 0; i < SLICES; i++) footage((i + 0.5) * s.duration / SLICES, this.sliceColor[i]); }
     const cur = this.cache(s.layout, s.duration), prev = this.cache(s.prevLayout, s.duration);
     const m = s.layout ? Math.min(1, Math.max(0, (now - s.layoutT) / 1.6)) : 1;

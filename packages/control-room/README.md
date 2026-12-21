@@ -12,7 +12,7 @@ import { ControlRoom } from "@concierto/control-room";
 | Prop | Default | |
 |---|---|---|
 | `events` | required | The job's `SceneEvent`s in order. Each new one is handed to the scene once. Use a new `key` for another job. |
-| `botpx` | 64 | How tall a bot stands on screen in CSS px, clamped to 32..160. Without the prop, `?botpx=` in the page URL. |
+| `botpx` | adaptive | How tall a bot stands on screen in CSS px, clamped to 32..160. Without the prop, `?botpx=` in the page URL. |
 | `reduced` | the user's setting | No gait, fixed camera. Without the prop, `?calm`. |
 | `shells` | 10 | Fur layers per furry bot, 1..48 (`?shells=`). |
 | `onReady` | none | Called with `{ dispatch, snapshot, info, measure, dispose }` once the scene is up. The app puts it on `window.__crew` for tests and screenshots. |
@@ -37,7 +37,7 @@ this and passes the array to `<ControlRoom>`. The component itself knows nothing
 
 ## Bot size
 
-The prototype's rule is kept: a bot is about 64 px tall at any canvas size; `layoutK` and
+The default height is one eighth of the canvas, bounded to 32–94 px before camera framing. `layoutK` and
 `botScale` in `world.js` resize the room around that, and `clampBotPx` keeps it in 32..160.
 `test/botpx.test.js` checks that the layout still holds at 32, 64, 96 and 160 px.
 

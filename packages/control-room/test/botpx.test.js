@@ -92,3 +92,16 @@ test('across the whole job no bot has its face hidden behind another for long, a
   }
   assert.deepEqual(bad, [], 'faces hidden');
 });
+
+test('the studio cast grows with the canvas while keeping the curtain call on screen', async () => {
+  const { studioBotPx } = await import('../src/world.js');
+  assert.deepEqual([260, 480, 720, 1080].map(studioBotPx), [33,60,90,94]);
+  for (const h of [260,480,720,1080]) {
+    const px = studioBotPx(h), { c } = camera(h, px);
+    const stage = layoutFor(layoutK(px,h));
+    for (const slot of Object.values(stage.slots)) {
+      const foot = new THREE.Vector3(...slot.coda).project(c);
+      assert.ok(Math.abs(foot.x) < 1 && Math.abs(foot.y) < 1);
+    }
+  }
+});

@@ -11,7 +11,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { castInfo, castProp, buildCastBot, fitCast, poseCastBot, anchorOf } from './cast.js';
 import { Ribbon, Sparks, BarSet } from './fx.js';
 import { Stage } from './stage.js';
-import { STRIP, WELL, PANEL, CAM, camZ, LAYOUT, layoutFor, layoutK, BOTPX, clampBotPx } from './world.js';
+import { STRIP, WELL, PANEL, CAM, camZ, LAYOUT, layoutFor, layoutK, studioBotPx, clampBotPx } from './world.js';
 import { ACTORS } from './model.js';
 import { choreograph, xOf as xOfSrc, ticketAt, ticketFlight, TICKET } from './choreo.js';
 
@@ -27,14 +27,14 @@ const rnd = (i, k) => { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.545
 const bezier = (a, c, b, u, out) => { const w0 = (1 - u) ** 2, w1 = 2 * u * (1 - u), w2 = u * u; return out.set(w0 * a.x + w1 * c.x + w2 * b.x, w0 * a.y + w1 * c.y + w2 * b.y, w0 * a.z + w1 * c.z + w2 * b.z); };
 const GRAVITY = -9, OFFCUT_LIFE = 1.6;
 
-export function createScene(canvas, { reduced, capture, shells = 10, botpx = BOTPX.def }) {
-  botpx = clampBotPx(botpx);
+export function createScene(canvas, { reduced, capture, shells = 10, botpx }) {
+
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: capture });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.95;
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#04060a');
-  scene.fog = new THREE.Fog('#04060a', 30, 60);
+  scene.background = new THREE.Color('#111127');
+  scene.fog = new THREE.Fog('#111127', 30, 60);
   const camera = new THREE.PerspectiveCamera(CAM.fov, 16 / 9, 0.1, 200);
   camera.position.set(0, CAM.y + Math.sin(CAM.el) * CAM.dist, CAM.z + CAM.dist * Math.cos(CAM.el));
   camera.lookAt(0, CAM.y, CAM.z);
@@ -45,8 +45,8 @@ export function createScene(canvas, { reduced, capture, shells = 10, botpx = BOT
   scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.32;
   const hemi = new THREE.HemisphereLight(0xaab6ff, 0x241c34, 0.3);
   const key = new THREE.DirectionalLight(0xffe2c4, 1.5); key.position.set(-6, 10, 10);
-  const fill = new THREE.DirectionalLight(0x9bb4ff, 0.45); fill.position.set(10, 4, 8);
-  const back = new THREE.DirectionalLight(0xcfd8ff, 1.1); back.position.set(2, 6, -9);
+  const fill = new THREE.DirectionalLight(0xb2c4ff, 0.74); fill.position.set(10, 4, 8);
+  const back = new THREE.DirectionalLight(0xbfa8ff, 1.65); back.position.set(2, 6, -9);
   scene.add(hemi, key, fill, back);
 
   const bloom = new UnrealBloomPass(new THREE.Vector2(800, 450), 0.38, 0.6, 0.95);
@@ -82,6 +82,11 @@ export function createScene(canvas, { reduced, capture, shells = 10, botpx = BOT
   const offcuts = Array.from({ length: 18 }, () => { const m = castProp('chip', 'cutter'); m.visible = false; scene.add(m); return m; });
   const planes = Array.from({ length: 6 }, () => { const m = castProp('plane', 'critic'); m.visible = false; scene.add(m); return m; });
   const dests = { archivist: new THREE.Vector3(), captioner: new THREE.Vector3(), storyEditor: null };   // where a bot's thrown props fly to; null is "the character's own"
+  // Reuse a clip token for each thread. Peer transfers carry the clip, Maestro cues the receiver.
+  const transfers = new THREE.InstancedMesh(new THREE.BoxGeometry(.54,.34,.085), new THREE.MeshBasicMaterial(), 10);
+  transfers.frustumCulled = false;
+  const token = new THREE.Object3D();
+  scene.add(transfers);
   const threads = Array.from({ length: 10 }, () => { const r = new Ribbon(40, '#ffffff'); scene.add(r.mesh); return r; });
   const arcs = new Map();       // ticket id -> Ribbon
   const emitted = new WeakSet(); // marks whose reveal spark has fired
@@ -256,6 +261,7 @@ export function createScene(canvas, { reduced, capture, shells = 10, botpx = BOT
     // Handoffs: a bead of light runs down a thread from the director, and the agent that just
     // finished passes its work along a second thread in its own hue.
     let ti = 0;
+    transfers.count = 0;
     for (const h of s.handoffs) {
       const age = now - h.t; if (age < 0 || age > 3.6) continue;
       for (const [from, delay] of [[h.from, 0], [h.peer, 0.2]]) {
@@ -266,11 +272,23 @@ export function createScene(canvas, { reduced, capture, shells = 10, botpx = BOT
         b.copy(bots[h.to].head); b.y += 0.3 * L.k; c.lerpVectors(a, b, 0.5); c.y += (0.8 + 0.06 * a.distanceTo(b)) * L.k;
         for (let i = 0; i < 40; i++) { const u = i / 39, w0 = (1 - u) ** 2, w1 = 2 * u * (1 - u), w2 = u * u; pts[i].set(w0 * a.x + w1 * c.x + w2 * b.x, w0 * a.y + w1 * c.y + w2 * b.y, w0 * a.z + w1 * c.z + w2 * b.z); }
         const bead = ag / 1.1, fade = reduced ? Math.exp(-ag * 2.5) : 1 - smooth((ag - 1.2) / 2.4);
-        const k = delay ? 0.55 : 1;
+        if (delay && !reduced && bead < 1) {
+          bezier(a, c, b, bead, token.position);
+          token.rotation.set(.1, 0, .32 * Math.cos(bead * Math.PI));
+          token.scale.setScalar(L.k * Math.sin(Math.PI * bead));
+          token.updateMatrix();
+          transfers.setMatrixAt(transfers.count, token.matrix);
+          transfers.setColorAt(transfers.count++, r.color);
+        }
+        const k = delay ? 0.75 : 1;
         r.update(pts, 40, camera.position,
           (i, u) => 0.035 + (reduced ? 0 : 0.09 * Math.exp(-((u - bead) ** 2) / 0.003)),
           (i, u) => k * fade * (0.3 + 0.25 * gain + (reduced ? 0.6 : 1.8 * Math.exp(-((u - bead) ** 2) / 0.004)) * (bead < 1.05 || reduced ? 1 : 0)));
       }
+    }
+    if (transfers.count) {
+      transfers.instanceMatrix.needsUpdate = true;
+      transfers.instanceColor.needsUpdate = true;
     }
     for (; ti < threads.length; ti++) threads[ti].update(pts, 0, camera.position);
 
@@ -326,12 +344,26 @@ export function createScene(canvas, { reduced, capture, shells = 10, botpx = BOT
     if (name === 'captioner') return dests.captioner.set(bots.captioner.pos.x, STRIP.y - STRIP.h / 2 - 0.13, 0.1);
     return dests[name] ?? null;
   }
+  const halos = ACTORS.map(name => {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(.74,.79,40), new THREE.MeshBasicMaterial({
+      color: bots[name].view.hue, transparent: true, depthWrite: false,
+    }));
+    ring.rotation.x = -Math.PI/2;
+    scene.add(ring);
+    return ring;
+  });
   function updateLook(s, dt) {
     const now = s.now, gain = s.intensity;
     const lastH = s.handoffs[s.handoffs.length - 1];
     lights.length = 0;
-    ACTORS.forEach((name) => {
+    ACTORS.forEach((name,index) => {
       const bot = bots[name], dim = bot.dim;
+      const halo = halos[index];
+      const receiving = lastH?.to === name && now - lastH.t < 1.5;
+      halo.position.copy(bot.pos);
+      halo.position.y += .025;
+      halo.scale.setScalar(L.k);
+      halo.material.opacity = receiving || follow === name ? .98 : bot.mode === 'idle' ? .19 : .76;
       const stride = reduced ? 0 : 1;      // reduced motion: no gait, so the bot glides without bounce
       poseCastBot(bot.view, { state: bot.mode, intensity: gain, time: now, lookAt: watch(bot), action: bot.cue, vx: bot.vel.x * stride, vz: bot.vel.z * stride, dim, camera, cycle: bot.cycle, dest: destOf(name), still: reduced });
       // Footpath: the ground it just walked, fading over 2-4 s (0.8 s in reduced motion). Newest point first.
@@ -393,9 +425,12 @@ export function createScene(canvas, { reduced, capture, shells = 10, botpx = BOT
     composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType, samples: 4 }));
     composer.setSize(w, h);
     composer.addPass(new RenderPass(scene, camera)); composer.addPass(bloom); composer.addPass(new OutputPass());
-    camera.aspect = w / h; camera.updateProjectionMatrix();
-    L = layoutFor(layoutK(botpx, h));
-    fitCast(ACTORS.map((n) => bots[n].view), botpx, h);
+    camera.aspect = w / h;
+    camera.zoom = Math.min(1, camera.aspect / 1.78);
+    camera.updateProjectionMatrix();
+    const px = botpx == null ? studioBotPx(h) : clampBotPx(botpx);
+    L = layoutFor(layoutK(px, h));
+    fitCast(ACTORS.map((n) => bots[n].view), px, h);
     stage.setLayout(L);
     sparks.uniforms.uScale.value = h * renderer.getPixelRatio() * 0.9;
   }

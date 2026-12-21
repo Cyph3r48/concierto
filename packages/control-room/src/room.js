@@ -22,10 +22,10 @@ function declutter(items) {
   return moved;
 }
 
-// options: reduced (no gait, fixed camera), shells (fur layers, 1..48), botpx (how tall a bot stands in CSS px, 32..160, default 64),
+// options: reduced (no gait, fixed camera), shells (fur layers, 1..48), botpx (how tall a bot stands in CSS px, 32..160, adaptive default),
 // capture (keep the drawing buffer so a screenshot tool can read the canvas), speed (clock multiplier, 1 = real time).
 export function mountRoom(host, { reduced = false, shells = 10, botpx, capture = false, speed = 1 } = {}) {
-  const px = clampBotPx(Number(botpx));
+  const px = botpx == null ? undefined : clampBotPx(Number(botpx));
   host.classList.add('cr-root');
   host.innerHTML = `<canvas class="cr-stage"></canvas><div class="cr-tags"></div>
     <div class="cr-hud cr-top"><h1>Control Room</h1><span class="cr-phase">waiting</span><span class="cr-clock">00:00.0</span><div class="cr-bar"><div class="cr-meter"></div></div></div>

@@ -7,7 +7,7 @@
  * the scene once. `ending` is for a caller that knows the job is over when the events do not say so (the editor was killed): it
  * is handed to the scene after the events, once, and ignored if the events end the job as well.
  * Mount a fresh component (a new `key`) for another job. The size of a bot is
- * `botpx` CSS px (32 to 160, default 64), or `?botpx=` in the page's URL when the prop is left out,
+ * `botpx` CSS px (32 to 160, adaptive default), or `?botpx=` in the page's URL when the prop is left out,
  * as in the prototype. `?calm` and `?shells=` work the same way.
  */
 import { useEffect, useRef } from "react";
@@ -18,7 +18,7 @@ export interface ControlRoomProps {
   events: readonly SceneEvent[];
   /** A `job.stopped` event the caller made because the job is over and `events` do not end it. */
   ending?: SceneEvent | null;
-  /** How tall a bot stands on screen, in CSS px. Default 64, clamped to 32..160. */
+  /** How tall a bot stands on screen, in CSS px. Default scales with canvas height, clamped to 32..160. */
   botpx?: number;
   /** Reduced motion: no gait, a fixed camera. Default: the user's setting, or `?calm`. */
   reduced?: boolean;

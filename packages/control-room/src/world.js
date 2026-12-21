@@ -16,6 +16,8 @@ export const PANEL = { x: 1.4, y: 8.0, z: -0.5, w: 8.0, h: 4.5 };
 // ---- bot size, in screen pixels --------------------------------------------------------------------------------------
 export const BOTPX = { def: 64, min: 32, max: 160 };      // CSS px tall: a dime to an inch and a half
 export const clampBotPx = (n) => (Number.isFinite(n) && n > 0 ? Math.min(BOTPX.max, Math.max(BOTPX.min, n)) : BOTPX.def);
+// Leave space for the foreground lane on compact canvases and cap the cast on large monitors.
+export const studioBotPx = (height) => Math.round(Math.min(94, Math.max(32, height / 8)));
 export const REF_H = 900;                                  // the canvas height the layout below is drawn for
 
 // How many CSS px one world unit of height spans on a canvas `cssH` tall, at `dist` from the camera (the middle of the stage).

@@ -11,7 +11,9 @@ const EYE_FRAG = /* glsl */`varying vec2 vP;
   uniform vec3 uColor; uniform float uOpen, uTilt, uLid, uArch, uSide, uGlow, uCatch;
   void main() {
     vec2 p = vP;
+    // A taller capsule leaves the brow and blink silhouette legible at a distance.
     float open = max(uOpen, 0.06);
+    p.y = sign(p.y) * max(abs(p.y) - 0.32 * open * (1.0 - uArch), 0.0);
     float d = (length(vec2(p.x, p.y / open)) - 1.0) * min(1.0, open + 0.35);
     float lidY = 1.0 - 2.0 * uLid;
     float lineY = lidY - uTilt * p.x * uSide;
@@ -19,7 +21,7 @@ const EYE_FRAG = /* glsl */`varying vec2 vP;
     if (uArch > 0.01) d = max(d, 1.0 - length(p - vec2(0.0, -uArch * 0.95)));
     float core = 1.0 - smoothstep(-0.03, 0.05, d);
     float halo = exp(-max(d, 0.0) * 2.4) * (1.0 - core);
-    float cat = (1.0 - smoothstep(0.1, 0.2, length(p - vec2(-0.32, 0.34)))) * uCatch * core * step(0.35, uOpen);
+    float cat = (1.0 - smoothstep(0.1, 0.2, length(p - vec2(-0.29, 0.36)))) * uCatch * core * step(0.35, uOpen);
     vec3 c = uColor * (core * 1.0 + halo * uGlow * 0.32) + vec3(1.0, 0.97, 0.9) * cat * 0.55;
     gl_FragColor = vec4(c, 1.0);
   }`;
@@ -63,7 +65,7 @@ function visorTextures(hue, aspect) {
   const W = 512, H = Math.round(512 / aspect);
   const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
   const a = mk(), ca = a.getContext('2d');     // glass: deep gradient with a soft diagonal sheen
-  const g = ca.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#141a30'); g.addColorStop(1, '#05070f');
+  const g = ca.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#303054'); g.addColorStop(1, '#05070f');
   ca.fillStyle = g; ca.fillRect(0, 0, W, H);
   const sh = ca.createLinearGradient(0, 0, W, H * 0.9);
   sh.addColorStop(0.18, 'rgba(255,255,255,0)'); sh.addColorStop(0.3, 'rgba(255,255,255,0.10)'); sh.addColorStop(0.44, 'rgba(255,255,255,0)');
@@ -84,7 +86,7 @@ export function buildFace(f, shape, hue, bezelMat) {
   const group = new THREE.Group();
   const tex = visorTextures(hue, f.w / f.h);
   const visor = new THREE.Mesh(bentPlate(shape.front, f.y, f.w, f.h, 0.022),
-    new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: tex.map, roughness: 0.4, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.35, specularIntensity: 0.5,
+    new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: tex.map, roughness: 0.4, metalness: 0, clearcoat: 0.65, clearcoatRoughness: 0.35, specularIntensity: 0.5,
       emissive: new THREE.Color(hue), emissiveMap: tex.emissiveMap, emissiveIntensity: 0.55, envMapIntensity: 0.45 }));
   const bezel = new THREE.Mesh(bentPlate(shape.front, f.y, f.w * 1.1, f.h * 1.16, 0.012), bezelMat);
   group.add(bezel, visor);
