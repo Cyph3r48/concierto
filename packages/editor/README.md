@@ -22,7 +22,7 @@ bun packages/editor/src/cli.ts edit <bundle-dir> --brief "A short UGC ad" \
 ```
 
 Without `--simulate` the live model is used: Claude by default, so `ANTHROPIC_API_KEY` must be
-set (see "Choosing the model" below). Jobs are written under `./project/<name>/`: `state.json`, `events.ndjson`,
+set, or each agent can name another provider (see "Choosing the model" below). Jobs are written under `./project/<name>/`: `state.json`, `events.ndjson`,
 `renders/` and `result/bundle-r<N>/`. Running the same command again resumes the job.
 
 The offline check (`scripts/offline-e2e.ts`) runs the Studio fixture campaign, Montage and
@@ -35,19 +35,33 @@ Last run (**measured**): 1080x1920, -13.9 LUFS, true peak -9.2 dBFS, 139 events,
 
 ## Choosing the model
 
-One provider runs all the agents, read once at start-up (`loadLLMConfig` in `src/llm.ts`). A bad
-value stops the run before any work.
+Each agent has its own provider and model, so one edit can mix companies: the Story Editor on your ChatGPT plan, the
+Cutter on Ollama Cloud, the Captioner on a local model, the Critic on Claude. The settings are read once at start-up
+(`loadLLMConfig` in `src/llm.ts`). A bad value stops the run before any work. Using one provider for every agent is
+the same thing with all four set alike.
 
 | Variable or flag | Meaning |
 |---|---|
-| `MAESTRO_LLM`, or `--llm` (the flag wins) | `anthropic` (default), `openai`, `chatgpt` (your ChatGPT plan through Pi), `ollama` (Ollama Cloud: direct to ollama.com with `OLLAMA_API_KEY`, or through the Ollama app), `ollama-local` (models on this computer; `OLLAMA_HOST` must be loopback) or `pi`. Anything else is an error that lists them. |
-| `MAESTRO_MODEL` | One model id for every agent. For `pi` it is `provider/id`; for `chatgpt` it is a bare id such as `gpt-6.2-sol` (the `openai-codex/` prefix is accepted and dropped). Without it each agent uses the default below. |
-| `MAESTRO_MODEL_STORY_EDITOR`, `_CUTTER`, `_CAPTIONER`, `_CRITIC` | One agent's model. Beats `MAESTRO_MODEL`. |
-| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | The key for that provider. Each goes only to its own provider. |
+| `MAESTRO_LLM`, or `--llm` (the flag wins) | The provider for every agent that does not name its own: `anthropic` (default), `openai`, `chatgpt` (your ChatGPT plan through Pi), `ollama` (Ollama Cloud: direct to ollama.com with `OLLAMA_API_KEY`, or through the Ollama app), `ollama-local` (models on this computer; `OLLAMA_HOST` must be loopback) or `pi`. Anything else is an error that lists them. The flag means one provider for all four agents, so it also drops a per-agent setting that names another provider. |
+| `MAESTRO_MODEL` | One bare model id for every agent that has none of its own. For `pi` it is `provider/id`; for `chatgpt` it is a bare id such as `gpt-6.2-sol` (the `openai-codex/` prefix is accepted and dropped). Without it each agent uses the default below. |
+| `MAESTRO_MODEL_STORY_EDITOR`, `_CUTTER`, `_CAPTIONER`, `_CRITIC` | One agent: `<provider>/<model>` (for example `chatgpt/gpt-6.2-sol`, `ollama/gpt-oss:120b`, `anthropic/claude-opus-5-5`) or a bare model on `MAESTRO_LLM`'s provider. Beats `MAESTRO_LLM` and `MAESTRO_MODEL`. Only the text before the first `/` is read as a provider, and only when it is one of the six, so `pi/openai-codex/gpt-6.2-sol` is Pi running `openai-codex/gpt-6.2-sol` and `hf.co/user/model` is just a model name. `ollama/` alone picks the provider and leaves the model to its default. |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | The key for that provider. Each goes only to its own provider, and only agents that use it. |
 | `OLLAMA_API_KEY` | Ollama Cloud, direct connection only. Sent as a bearer token to `https://ollama.com` and nowhere else. Create one at ollama.com, Settings, Keys. |
-| `OLLAMA_CLOUD_VIA` | `direct` (the default for `ollama`) or `local` / `local-app`. Unset: `local` when `OLLAMA_HOST` names a server other than ollama.com (what worked before), else `direct`. |
+| `OLLAMA_CLOUD_VIA` | `direct` (the default for `ollama`) or `local` / `local-app`. Unset: `local` when `OLLAMA_HOST` names a server other than ollama.com (what worked before), else `direct`. One setting for every agent on Ollama Cloud. |
 | `OLLAMA_HOST` | The Ollama app, default `http://127.0.0.1:11434`; `host:port`, a URL, and a URL ending in `/v1` all work (no double `/v1`). Used by `ollama-local` and by `ollama` through the app. No key is ever sent to it. Direct ignores it. |
 | `MAESTRO_LLM_TIMEOUT_MS` | Per answer, default 300000. |
+
+For example, the mix above, with the Critic's key and Ollama Cloud's key in the environment:
+
+```sh
+MAESTRO_LLM=ollama \
+MAESTRO_MODEL_STORY_EDITOR=chatgpt/gpt-6.2-sol \
+MAESTRO_MODEL_CAPTIONER=ollama-local/qwen3-vl:4b \
+MAESTRO_MODEL_CRITIC=anthropic/claude-opus-5-5 \
+ANTHROPIC_API_KEY=... OLLAMA_API_KEY=... bun run src/cli.ts edit ...
+```
+
+The Cutter has no setting of its own there, so it runs on `MAESTRO_LLM` (Ollama Cloud) with that provider's default for it.
 
 | Provider | Story Editor | Cutter | Captioner | Critic |
 |---|---|---|---|---|
@@ -63,10 +77,15 @@ Ollama Cloud names a model `gpt-oss:120b` on ollama.com and `gpt-oss:120b-cloud`
 app. An id is read as the same model on either route: `-cloud` / `:cloud` is dropped for direct and added for the app.
 The Critic default `kimi-k3.1-pro` was checked against ollama.com's `/api/tags` (2026-12-20): it lists `vision` and `tools`.
 Each provider also says how a live edit is billed (`billing` in the table): Claude and OpenAI per call, the rest by plan
-or free, which decides whether the Studio asks for a dollar approval.
+or free. `billingForConfig(config)` looks at the providers the four agents use and takes the strictest: any per-call
+agent makes the edit per-call, else any plan agent makes it plan, else it is free. The Studio asks for a dollar approval
+only for per-call, and names the providers in its note ("Claude (billed per use), ChatGPT subscription (plan limits)").
 
-`checkLLM(config)` (exported from `src/llm.ts`) says whether a provider is ready without calling a
-model: key set, Ollama reachable (with the models it does not list yet), `pi` on PATH and logged in.
+`checkLLM(config, provider)` (exported from `src/llm.ts`) says whether one provider is ready without calling a
+model: key set, Ollama reachable (with the models it does not list yet), `pi` on PATH and logged in. It checks the
+models that provider's agents use. `checkAll(config)` asks every provider once and returns `{ byProvider, roles }`: each
+agent is ready when its own provider is, so a missing Claude key blocks only the agents that run on Claude. A live
+edit that uses a provider that is not ready is refused at the start and the message names it.
 **ChatGPT subscription** (`chatgpt`) runs on your ChatGPT plan, not an API key: it goes through the
 Pi adapter with `--model openai-codex/<id>`, so no key passes through the editor and there is no
 per-call charge. Calls count against the plan's usage limits. Sign in to Pi once with
@@ -76,6 +95,8 @@ and never reads Pi's `auth.json`. The Settings picker lists only the `openai-cod
 `pi --list-models`, and all of them accept images. Defaults follow Pi's price tiers: Sol for the
 Story Editor and Critic, Terra for the Cutter, Luna (smallest, cheapest) for the Captioner. Astra is the
 costliest tier and would use the plan's allowance fastest, so it is a pick, not a default.
+
+`liveLLM` builds one adapter per provider the first time an agent on it asks, so a provider no agent uses is never loaded and its key never read. Keys never cross providers.
 
 The Critic reads frames, so on Ollama and Pi it needs a model that accepts images. The table behind this is `PROVIDER_TABLE` in `src/llm-config.ts`; the Studio's Settings page is rendered from it.
 

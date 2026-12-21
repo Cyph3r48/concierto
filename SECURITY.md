@@ -445,8 +445,16 @@ The scripted model is deterministic and offline.
 
 ### 12a. Model providers
 
-`MAESTRO_LLM` (or `--llm`) picks anthropic, openai, chatgpt, ollama, ollama-local or pi (`chatgpt` is the Pi adapter limited to the `openai-codex` login; no key leaves the machine and Pi's credentials file is never read here). Rules, all tested with a fake
-server on 127.0.0.1 and a fake `pi` on PATH (`llm-*.test.ts`), no key and no network:
+Each agent has its own provider: anthropic, openai, chatgpt, ollama, ollama-local or pi (`chatgpt` is the Pi adapter limited to the `openai-codex` login; no key leaves the machine and Pi's credentials file is never read here). `MAESTRO_LLM` (or `--llm`) is the provider for every agent that does not name its own, and `MAESTRO_MODEL_<AGENT>=<provider>/<model>` names one. Rules, all tested with a fake
+server on 127.0.0.1 and a fake `pi` on PATH (`llm-*.test.ts`, including `llm-mix.test.ts`, which runs one edit's four agents on four providers), no key and no network:
+
+0. **Mixing providers adds no new route for a key.** `resolveRole` builds each agent's call from its own
+   provider only: a Claude key is read only for an agent on Claude, an OpenAI key only for OpenAI, the
+   Ollama key only for an Ollama Cloud agent on the direct connection. A provider no agent uses is never
+   loaded and its key is never read. Direct Ollama Cloud is pinned to `https://ollama.com/v1`; the
+   local app and `ollama-local` never receive a key and are loopback or the configured app host as
+   before. A test runs one edit across all of them against fakes and checks each fake saw only its own
+   key (or none), and that a missing key for one provider fails only the agents that use it, by name.
 
 1. **A key goes only to its own origin.** `OPENAI_API_KEY` is sent to `https://api.openai.com/v1`
    and nowhere else; the base URL is not configurable. `OLLAMA_API_KEY` is sent only to the exact
@@ -478,8 +486,7 @@ server on 127.0.0.1 and a fake `pi` on PATH (`llm-*.test.ts`), no key and no net
 
 ### 12b. Settings page (`/settings`, `src/lib/studio/settings.ts`)
 
-The page lets the owner pick the provider, a model per agent, how Ollama Cloud is reached
-(direct with a key, or through the Ollama app), the Ollama address and the three API keys. All of it is tested with a fake Ollama and a fake server (`settings.test.ts`,
+The page lets the owner connect providers (the three API keys, how Ollama Cloud is reached, the Ollama address) and pick a provider and a model per agent from every provider that is ready. All of it is tested with a fake Ollama and a fake server (`settings.test.ts`,
 `routes/settings.test.ts`, `ollama.test.ts`); no real model, key or download.
 
 1. **Where it lives.** `data/settings.json` (`STUDIO_SETTINGS` moves it), created with mode 0600 and
@@ -491,8 +498,12 @@ The page lets the owner pick the provider, a model per agent, how Ollama Cloud i
    status response for it; the offline end to end does the same in the page and the API in Chromium.
    The one-call test redacts the key from any error text.
 3. **The environment wins, per field.** A variable that is set (shell or `.env`) beats the saved
-   value, and the page says so and disables that field. `MAESTRO_MODEL` also switches the saved
-   per-agent choices off, so one variable can still pin every agent.
+   value, and the page says so and disables that field. `MAESTRO_LLM` or `MAESTRO_MODEL` also switches
+   the saved per-agent choices off, so one variable can still pin every agent; `MAESTRO_MODEL_<AGENT>`
+   pins only that agent. Saved settings are version 2 (`{agents, connections}`). A version 1 file
+   (one provider, a model list per provider) is read as is and migrated: each agent that had a model or a provider
+   becomes `{provider, model}` on the one provider that was chosen. Nothing is written back until the
+   next save, which writes version 2.
 4. **Read when the job starts.** The `edit-run` job builds its child's environment from
    `process.env` plus the saved file each time it runs (`EditServices.env`). The child still gets
    only `LLM_ENV_KEYS`; render, probe and ASR children get none of them.
@@ -512,7 +523,13 @@ The page lets the owner pick the provider, a model per agent, how Ollama Cloud i
 7. **Model downloads.** `ollama.pull` is a job that posts to the configured Ollama server only,
    with redirects refused, a model name restricted to `[A-Za-z0-9._:/@+-]`, and a stall limit.
    It is free and writes only to Ollama's own store.
-8. **Not done.** The keys are not encrypted at rest and there is no OS keychain integration. The
-   `Test connection` call with a real model was exercised only against a fake server.
+8. **Readiness asks only what the owner connected.** Opening Settings checks every provider (key set,
+   Ollama reachable, `pi` signed in) without calling a model, each capped at 8 seconds. ollama.com is not
+   contacted until an Ollama key is saved, so merely opening the page never reaches a company the owner
+   did not choose. A live `edit-run` refuses to start when an agent's provider is not ready and names
+   which, so a mixed edit does not fail half way for a missing key.
+9. **Not done.** The keys are not encrypted at rest and there is no OS keychain integration. The
+   `Test connections` call with a real model was exercised only against a fake server, except for the one
+   live check noted below.
 
 The live provider paths were not exercised here (no keys, no network).
