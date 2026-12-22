@@ -4,7 +4,7 @@
 
 Use one prominent action per task. Keep the edit brief and live model readiness visible together on wide screens. On narrow screens stack them with the form first. Put the six production steps below the workspace tabs. Keep a single set of controls for both desktop and mobile.
 
-- Synthwave uses #181337 behind #2a2051 panes. Use #ff85da for actions, #240f38 on action fills, #7defff for highlights and #c8bbeb for secondary labels.
+- Synthwave fades from #173e65 to black. Keep the first 75% of the header black. Use electric blue #38adff and orchid #ef87ff for sharp tab rims, with a heavier inset on selection. Reel teal #4ae6c6 marks new project and editing actions. Never add a blurred shadow to a tab. Only the backdrop moves with scroll and reduced motion leaves it still.
 - Mint uses #e6faee behind white panes, #7035cc for actions and #605374 for secondary labels. Use subtle crew tints on tool icons and portrait backgrounds.
 - Use the shared variables in styles/tokens.css and styles/studio/tokens.css. Media and the 3D room keep dark surroundings in both themes.
 - Use locally bundled Adwaita Sans at 28–38 px for page titles, 20–22 px for section titles, 15–16 px for copy and 13–14 px for supporting labels. Use tabular figures for durations and costs. Reserve monospace for paths and model IDs.

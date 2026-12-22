@@ -1376,3 +1376,83 @@ body { background-color: var(--aiops-canvas); background-image: var(--studio-was
 .step:not([aria-current]) .step-icon { color: color-mix(in srgb, var(--tool-color) 48%, var(--aiops-text)); }
 .dark .step:not([aria-current]) .step-icon { color: color-mix(in srgb, var(--tool-color) 72%, var(--aiops-text)); }
 .crew-role .portrait { padding: 3px; }
+
+/* Synthwave. Keep the corner wash behind the work surface and away from media. */
+:root.dark body { background-image: none; isolation: isolate; }
+:root.dark body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--studio-wash);
+}
+.dark .topbar { background: var(--studio-bar); backdrop-filter: none; }
+.dark .topbar::after { height: 1px; }
+.dark .topbar .theme-btn { color: var(--aiops-text); }
+.dark .stepper { background: var(--aiops-glass); backdrop-filter: var(--studio-frost); }
+.dark :is(.tabs, .rtabs, .seg) {
+  gap: 6px;
+  background: transparent;
+  border-color: transparent;
+}
+.dark :is(.tabs .tab, .rtabs .rtab, .result-tabs .result-tab, .seg button, .stepper .step) {
+  --rim: var(--studio-electric);
+  --tint: 0%;
+  --film: color-mix(in srgb, var(--rim) var(--tint), transparent);
+  background: var(--studio-sheen), linear-gradient(var(--film), var(--film)), var(--studio-pane);
+  backdrop-filter: var(--studio-frost);
+  color: var(--aiops-text-body);
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--rim);
+  min-height: 44px;
+}
+.dark :is(.tabs .tab, .rtabs .rtab, .result-tabs .result-tab, .seg button):nth-child(even),
+.dark .stepper li:nth-child(odd) .step { --rim: var(--studio-orchid); }
+.dark :is(.rtabs .rtab, .result-tabs .result-tab, .seg button):nth-child(3n),
+.dark .stepper [data-step="research"] .step { --rim: var(--studio-reel); }
+.dark .stepper ol { column-gap: 6px; }
+.dark .stepper .step-detail, .dark .stepper .step.is-empty .step-label { color: var(--aiops-text-body); }
+.dark .stepper .step[aria-current] .step-detail { color: var(--aiops-text); }
+.dark .stepper .step {
+  border-radius: var(--aiops-radius-control);
+  height: calc(var(--steps-h) - 4px);
+  margin-block: 2px;
+  padding-inline: 9px;
+}
+.dark :is(.tabs .tab, .rtabs .rtab, .result-tabs .result-tab, .seg button, .stepper .step):hover:not(:disabled) {
+  --tint: 12%;
+  color: var(--aiops-text);
+}
+.dark :is(.tabs .tab.is-current, .rtabs .rtab[aria-current], .result-tabs .result-tab[aria-selected="true"], .seg button.is-on, .stepper .step[aria-current]) {
+  --tint: 20%;
+  color: var(--aiops-text);
+  box-shadow: inset 0 0 0 2px var(--rim);
+}
+.dark :is(.tabs .tab, .rtabs .rtab) .i { color: var(--rim); }
+.dark .stepper .step[aria-current] .step-icon { background: var(--rim); }
+.dark .stepper .step[aria-current] .step-label { color: var(--aiops-text); }
+.dark .result-tabs .result-tab.is-failed:not([aria-selected="true"]) {
+  border: 1px dashed var(--studio-lens);
+  box-shadow: none;
+}
+.dark :is(.maestro-form .btn-plain, .btn-plain.is-primary, .ensemble .btn-plain):not(:disabled) {
+  background: var(--studio-sheen), var(--studio-reel);
+  color: var(--studio-action-text);
+  border-color: transparent;
+}
+.dark .maestro-form input::file-selector-button { border-color: var(--studio-electric); }
+.dark .switch-btn:hover, .dark .chip-btn:hover { border-color: var(--studio-electric); }
+
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    :root.dark body::before {
+      animation: drift-wash linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0px 420px;
+    }
+    @keyframes drift-wash {
+      to { transform: translateY(-20px); opacity: .85; }
+    }
+  }
+}

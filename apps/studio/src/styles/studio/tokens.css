@@ -66,17 +66,24 @@
 }
 
 :root.dark {
-  --studio-wash: radial-gradient(ellipse at 75% 0%, #472073, transparent 58%), radial-gradient(ellipse at 5% 0%, #173e65, transparent 56%);
-  --studio-banner: radial-gradient(ellipse 58% 96% at 74% 89%, #ff5584 0%, #932caa 23%, transparent 51%), linear-gradient(107deg, #2b1756 30%, #4c29a6 72%, #164885);
+  --studio-electric: var(--aiops-accent);
+  --studio-orchid: #ef87ff;
+  --studio-reel: #4ae6c6;
+  --studio-wash: radial-gradient(ellipse 90% 94% at 5% 0%, #173e65 0%, #0a2039 40%, #000 92%);
+  --studio-bar: linear-gradient(90deg, #000 0% 75%, #062850 90%, #084b89);
+  --studio-pane: linear-gradient(165deg, rgb(26 53 84 / 90%), rgb(10 26 48 / 94%) 62%);
+  --studio-frost: blur(14px) saturate(125%);
+  --studio-sheen: linear-gradient(180deg, #ffffff15, transparent 48%);
+  --studio-banner: radial-gradient(ellipse 58% 96% at 74% 89%, #ff5584 0%, #932caa 23%, transparent 51%), linear-gradient(107deg, #071832 20%, #103a7b 58%, #1635a2 79%, #0676ae);
   --studio-banner-ink: #fffaff;
-  --studio-caption: #f1e8ff;
-  --studio-action: #70faff;
-  --studio-action-text: #24143d;
-  --studio-panel-shadow: inset 0 1px 0 #ffffff0a, 0 8px 26px #10042738;
-  --studio-pop: linear-gradient(112deg, #ff87d8, #c9a1ff);
-  --studio-pop-shadow: 0 0 20px #ff5ac038;
-  --studio-edge: linear-gradient(90deg, #5df4ff, #915aff 44%, #ff69cf 74%, #ffb487);
-  --studio-highlight: #7defff;
+  --studio-caption: #e1efff;
+  --studio-action: var(--studio-reel);
+  --studio-action-text: var(--aiops-accent-text);
+  --studio-panel-shadow: inset 0 1px 0 #ffffff0a, 0 8px 26px #0004;
+  --studio-pop: linear-gradient(112deg, var(--studio-electric), #81dfff);
+  --studio-pop-shadow: none;
+  --studio-edge: linear-gradient(90deg, var(--studio-electric) 8%, var(--studio-reel) 42%, var(--studio-orchid) 72%, var(--studio-electric) 96%);
+  --studio-highlight: var(--aiops-accent-ink);
   --studio-orbit: #a7faff;
   --studio-sky: #ffe88c;
   --studio-horizon: #ff55a9;
@@ -84,6 +91,6 @@
 
 @media (max-width: 900px) {
   :root.dark {
-    --studio-banner: radial-gradient(ellipse 80% 56% at 50% 100%, #ff5584, #932caa 38%, transparent 92%), linear-gradient(155deg, #2b1756 42%, #4c29a6);
+    --studio-banner: radial-gradient(ellipse 80% 56% at 50% 100%, #ff5584, #932caa 38%, transparent 92%), linear-gradient(155deg, #071832 42%, #1248a3);
   }
 }

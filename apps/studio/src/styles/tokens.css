@@ -82,30 +82,30 @@
   color-scheme: dark;
 
   /* Synthwave */
-  --aiops-canvas: #181337;
-  --aiops-surface: #2a2051;
-  --aiops-sidebar: #221945;
-  --aiops-subtle: #211940;
-  --aiops-hover: #402d71;
-  --aiops-code: #37265d;
-  --aiops-message: #36275d;
+  --aiops-canvas: #000000;
+  --aiops-surface: #101c30;
+  --aiops-sidebar: #081322;
+  --aiops-subtle: #0b1627;
+  --aiops-hover: #1c3351;
+  --aiops-code: #142a43;
+  --aiops-message: #152744;
   --aiops-logo-tile: #ffffff; /* stays white in dark, on purpose */
 
-  --aiops-text: #fff9ff;
-  --aiops-text-body: #eee5ff;
-  --aiops-text-muted: #c8bbeb;
-  --aiops-text-faint: #c1b2de;
+  --aiops-text: #f7fbff;
+  --aiops-text-body: #e2edff;
+  --aiops-text-muted: #afc4e2;
+  --aiops-text-faint: #9fb5d2;
 
-  --aiops-border: #52407e;
-  --aiops-border-strong: #7967ad;
-  --aiops-mark: #a594ce;
-  --aiops-underline: #b2a3fb;
+  --aiops-border: #274361;
+  --aiops-border-strong: #4b6e95;
+  --aiops-mark: #80a1c6;
+  --aiops-underline: #84bffd;
 
-  --aiops-accent: #ff85da;
-  --aiops-accent-text: #240f38;
-  --aiops-accent-ink: #ffa6e6;
-  --aiops-accent-tint: #50255f;
-  --aiops-accent-line: #a554a0;
+  --aiops-accent: #38adff;
+  --aiops-accent-text: #031327;
+  --aiops-accent-ink: #79cbff;
+  --aiops-accent-tint: #0c335a;
+  --aiops-accent-line: #2378c6;
 
   --aiops-ok: #59f3ce;
   --aiops-ok-text: #13213b;
