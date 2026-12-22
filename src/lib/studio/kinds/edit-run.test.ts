@@ -249,6 +249,16 @@ describe("running an edit job", () => {
     expect(((await rt.runner.wait((await queue()).id)).result as EditRunResult).finished_early).toBeNull();
   });
 
+  test("a job that shipped an unreviewed draft reports no score and says why", async () => {
+    const note = "Captioner failed: glm-5.3-flash did not call the submit tool. No draft was reviewed, so this cut has no score. Finished with the latest cut, without captions.";
+    const script = SCRIPT.map((e) => (e.kind === "job.done" ? { ...e, score: null, note, msg: "The job finished early with no score." } : e)) as unknown as typeof SCRIPT;
+    const rt6 = createStudioRuntime({ projectsDir, editsDir: join(root, "unreviewed-edits"), editor: fakeEditor({ script }) });
+    const job = await rt6.runner.wait((await rt6.runner.enqueue({ kind: "edit-run", project_key: key, input: { brief: "x", bundle: BUNDLE } })).id);
+    expect(job.state).toBe("succeeded");
+    expect(job.result as EditRunResult).toMatchObject({ score: null, finished_early: note });
+    rt6.close();
+  });
+
   test("an editor that dies without ending its stream gets job.stopped from the server, and the live stream hears it", async () => {
     const seen: SceneFrame[] = [];
     // Writes three events, then the process is killed (it throws, the way spawnEditor does for a non-zero exit).

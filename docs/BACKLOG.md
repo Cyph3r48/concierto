@@ -6,12 +6,10 @@ Known gaps and next work, by lane (see [`AGENTS.md`](../AGENTS.md)). When you fi
 
 ### Maestro quality
 
-- **A failure before the first review loses the run.** Finishing early needs at least one reviewed draft. A Captioner failure in round one stops the job. Options: retry that one step on a fallback model, or render an unreviewed draft.
 - **Burned-in lower-thirds.** In 9:16, a source's name banner gets cropped to a strip with partial text, and captions overlap it. Detect it (the Archivist's bottom-band motion is a start) and either move the captions or keep it out of the crop.
 - **The Critic is strict about tight crops.** On a close-up, `speaker-in-frame` tickets ears at the edge and adds rework rounds. Tune the rubric line in `stylepacks/ugc-vertical.json`, then re-run the Critic with the final wording (not yet done).
 - **The reframe is render-only.** `ugc-bundle/1` items have no crop or transform field, so a result bundle cannot carry the crop. Add an optional transform if the Studio ever re-renders from tracks.
 - **No panning inside a clip.** The crop has one horizontal position per clip and no vertical position. Two people in one shot, or a shaking camera, pull it toward the middle.
-- **Rework can make a cut worse.** The best draft now ships, but the loop still spends rounds on lower scores. Consider stopping when a round scores lower than the best.
 - **A simulated edit of caption-less footage still runs real speech recognition.** Simulate is meant to need nothing. Either skip it in simulate or accept that it needs `setup:speech`.
 
 ### Providers
@@ -47,3 +45,4 @@ The design brief is [`design/BRIEF.md`](design/BRIEF.md). Unchecked so far:
 Add a line here when your task needs a change in another lane: what you need, why, and which screen or file it is for.
 
 - **For Integration: show each agent's model check in Settings.** Settings' Test should call `probeConfig` (`packages/editor/src/probe.ts`) and show each agent's result. `LLMTestResult` in the contract gains per-agent results, `testLLMRoute` fills them, and `ModelSettings.tsx` renders them.
+- **For Integration and Design: show an unreviewed finish.** A job that shipped a draft no Critic reviewed has `score: null` and `finished_early` set (and its `job.done` event has `score: null`). The job page should say "not reviewed" instead of a score, and the Control Room's end line (`room.js`) reads `score null` today.
