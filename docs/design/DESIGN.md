@@ -4,8 +4,8 @@
 
 Use one prominent action per task. Keep the edit brief and live model readiness visible together on wide screens. On narrow screens stack them with the form first. Put the six production steps below the workspace tabs. Keep a single set of controls for both desktop and mobile.
 
-- Midnight uses #0c0d14 behind #171923 panes. Use #b4a3ff for actions, #191331 on action fills, and #a4a9c1 for secondary labels.
-- Light uses #f4f5fa behind white panes, #6042d4 for actions and #575c73 for secondary labels.
+- Synthwave uses #181337 behind #2a2051 panes. Use #ff85da for actions, #240f38 on action fills, #7defff for highlights and #c8bbeb for secondary labels.
+- Mint uses #e6faee behind white panes, #7035cc for actions and #605374 for secondary labels. Use subtle crew tints on tool icons and portrait backgrounds.
 - Use the shared variables in styles/tokens.css and styles/studio/tokens.css. Media and the 3D room keep dark surroundings in both themes.
 - Use locally bundled Adwaita Sans at 28–38 px for page titles, 20–22 px for section titles, 15–16 px for copy and 13–14 px for supporting labels. Use tabular figures for durations and costs. Reserve monospace for paths and model IDs.
 - Use a 4 px spacing grid. Prefer 12–16 px inside groups, 20–24 px pane padding and 24–40 px between sections. Outer panes use 22 px corners, inner media 16 px and controls 14 px. Use pills for tabs and status. Keep focus rings visible and interactive targets at least 44 px high.

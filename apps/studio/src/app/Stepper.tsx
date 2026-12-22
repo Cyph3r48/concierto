@@ -37,7 +37,7 @@ export function Stepper({ route, steps }: { route: Route; steps: Steps }) {
           const href = hrefFor({ key: route.key, step: s.id });
           const current = route.step === s.id;
           return (
-            <li key={s.id}>
+            <li key={s.id} data-step={s.id}>
               <a
                 href={href}
                 className={`step is-${status.state}`}

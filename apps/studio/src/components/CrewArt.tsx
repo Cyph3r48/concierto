@@ -12,7 +12,7 @@ type Actor = keyof typeof cast;
 
 export function Portrait({ actor }: { actor: Actor }) {
   const [name] = cast[actor];
-  return <svg className="portrait" role="img" aria-label={name} viewBox="-59 -63 118 118"><Head actor={actor}/></svg>;
+  return <svg className="portrait" data-actor={actor} role="img" aria-label={name} viewBox="-59 -63 118 118"><Head actor={actor}/></svg>;
 }
 
 function Head({ actor }: { actor: Actor }) {
@@ -55,8 +55,19 @@ const lineup = Object.keys(cast) as Actor[];
 const positions = [[73,158,.88,-9],[174,134,.94,-5],[311,108,1.32,4],[448,138,.94,6],[550,150,.93,-6],[650,164,.82,9]] as const;
 
 export function CrewArt() {
+  const sun = useId().replace(/[^a-z0-9]/gi, "");
   return <svg className="crew-art" viewBox="0 0 720 280" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-    <path d="M4 194Q320 -139 710 195M44 190Q300 -99 676 185" stroke="#c9c0ff" opacity=".23" strokeDasharray="4 7" fill="none"/>
+    <defs>
+      <linearGradient id={sun} x2="0" y2="1">
+        <stop stopColor="var(--studio-sky)" />
+        <stop offset="1" stopColor="var(--studio-horizon)" />
+      </linearGradient>
+      <clipPath id={sun+'disc'}><circle cx="320" cy="120" r="108" /></clipPath>
+    </defs>
+    <g clipPath={'url(#'+sun+'disc)'} fill={'url(#'+sun+')'}>
+      <path d="M210 12H430V56H210Z M210 59H430V71H210Z M210 75H430V86H210Z M210 91H430V101H210Z M210 107H430V116H210Z M210 123H430V131H210Z M210 139H430V146H210Z M210 155H430V161H210Z"/>
+    </g>
+    <path d="M4 194Q320 -139 710 195M44 190Q300 -99 676 185" stroke="var(--studio-orbit)" opacity=".42" strokeDasharray="4 7" fill="none"/>
     {positions.map(([x,y,s,r],i)=><g key={x} transform={`translate(${x} ${y}) rotate(${r}) scale(${s})`}>
       <rect x="-31" y="30" width="62" height="66" rx="25" fill={cast[lineup[i]!][2]}/>
       <Head actor={lineup[i]!}/>
@@ -68,6 +79,6 @@ export function CrewArt() {
       <ellipse cx="25" cy="0" rx="15" ry="12" fill={cast[lineup[i]!][1]}/>
     </g>)}
     {Array.from({length:48},(_,i)=><rect key={i} x={64+12.3*i} y={235-9*Math.sin(i*2)*Math.sin(i*.3)} width="7" height={24+18*Math.sin(i*2)*Math.sin(i*.3)} rx="3.5" fill={cast[lineup[Math.floor(i/8)]!][1]}/>)}
-    {[[84,65],[224,36],[494,57],[630,94],[393,30],[22,123]].map(([x,y])=><path key={x} transform={`translate(${x} ${y})`} d="M0 -9Q0 0 8 0Q0 0 0 9Q0 0 -8 0Q0 0 0 -9" fill="#f3eeff"/>)}
+    {[[84,65],[224,36],[494,57],[630,94],[393,30],[22,123]].map(([x,y])=><path key={x} transform={`translate(${x} ${y})`} d="M0 -9Q0 0 8 0Q0 0 0 9Q0 0 -8 0Q0 0 0 -9" fill="var(--studio-orbit)"/>)}
   </svg>;
 }

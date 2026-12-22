@@ -139,7 +139,7 @@
 
 .pcard { padding: 8px; }
 .pcard-thumb { border-radius: var(--studio-tile); max-height: 420px; }
-.pcard-thumb:not(:has(img,video)) { background: var(--studio-banner); }
-.pcard-thumb > .i { width: 52px; height: 52px; color: var(--studio-caption); }
+.pcard-thumb:not(:has(img,video)) { background: var(--studio-placeholder); }
+.pcard-thumb > .i { width: 52px; height: 52px; color: var(--studio-on-stage-muted); }
 .pcard .pcard-body { padding: 12px 10px 8px; }
 @media (max-width: 380px) { .pcards { grid-template-columns: minmax(0,1fr); } }

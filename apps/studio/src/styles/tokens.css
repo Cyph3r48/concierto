@@ -17,39 +17,39 @@
     "JetBrains Mono", ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 
   /* Backgrounds */
-  --aiops-canvas: #f4f5fa; /* the page, and behind the conversation */
+  --aiops-canvas: #e6faee; /* the page, and behind the conversation */
   --aiops-surface: #ffffff; /* things that float: cards, menus, dialogs, popovers */
-  --aiops-sidebar: #ffffff; /* the sidebar; told apart by its border, not its fill */
-  --aiops-subtle: #f8f8fc; /* quiet fills: table headers, box headers */
-  --aiops-hover: #ececf6; /* hovered and pressed rows and buttons */
-  --aiops-code: #eeeef7; /* code blocks and inline code */
-  --aiops-message: #ececf6; /* your own message bubble */
+  --aiops-sidebar: #f6fff9; /* the sidebar; told apart by its border, not its fill */
+  --aiops-subtle: #f2fbf7; /* quiet fills: table headers, box headers */
+  --aiops-hover: #ece6ff; /* hovered and pressed rows and buttons */
+  --aiops-code: #f2ebff; /* code blocks and inline code */
+  --aiops-message: #e5f6ed; /* your own message bubble */
   --aiops-logo-tile: #ffffff; /* behind a tool's logo; white in both themes so any logo reads */
 
   /* Text, strongest to weakest */
-  --aiops-text: #171729; /* headings, labels, anything you act on */
-  --aiops-text-body: #333449; /* paragraphs you read */
-  --aiops-text-muted: #575c73; /* secondary text; the weakest that may carry meaning */
-  --aiops-text-faint: #626780; /* hints and numbers that only decorate */
+  --aiops-text: #281849; /* headings, labels, anything you act on */
+  --aiops-text-body: #423459; /* paragraphs you read */
+  --aiops-text-muted: #605374; /* secondary text; the weakest that may carry meaning */
+  --aiops-text-faint: #695c7b; /* hints and numbers that only decorate */
 
   /* Lines */
-  --aiops-border: #dddfec; /* hairlines and box outlines */
-  --aiops-border-strong: #b9bdd2; /* input and button outlines */
-  --aiops-mark: #808499; /* list bullets, separators, step lines not yet reached */
-  --aiops-underline: #9295ab; /* underlines on neutral links */
+  --aiops-border: #d6e3dc; /* hairlines and box outlines */
+  --aiops-border-strong: #b8b4d5; /* input and button outlines */
+  --aiops-mark: #8b80aa; /* list bullets, separators, step lines not yet reached */
+  --aiops-underline: #8d7ac2; /* underlines on neutral links */
 
   /* Accent: iris. Current item, links, focus rings, main buttons.
      Reserve iris for navigation and action. */
-  --aiops-accent: #6042d4;
+  --aiops-accent: #7035cc;
   --aiops-accent-text: #ffffff; /* text on an accent fill */
-  --aiops-accent-ink: #5335c0; /* accent-coloured text on the page */
-  --aiops-accent-tint: #eeeafe; /* accent-coloured fill behind text */
-  --aiops-accent-line: #c6baff; /* accent-coloured border */
+  --aiops-accent-ink: #5921ad; /* accent-coloured text on the page */
+  --aiops-accent-tint: #efe6ff; /* accent-coloured fill behind text */
+  --aiops-accent-line: #c9acf8; /* accent-coloured border */
 
   /* Done */
-  --aiops-ok: oklch(0.58 0.15 152);
+  --aiops-ok: #087962;
   --aiops-ok-text: #ffffff; /* a tick on an ok fill */
-  --aiops-ok-tint: oklch(0.96 0.03 152);
+  --aiops-ok-tint: #d6faed;
 
   /* Icon colours. Icons and small marks only, never text or fills.
      Use labels for status. */
@@ -81,35 +81,35 @@
 :root.dark {
   color-scheme: dark;
 
-  /* Midnight */
-  --aiops-canvas: #0c0d14;
-  --aiops-surface: #171923;
-  --aiops-sidebar: #12141e;
-  --aiops-subtle: #12141d;
-  --aiops-hover: #242736;
-  --aiops-code: #212333;
-  --aiops-message: #222434;
+  /* Synthwave */
+  --aiops-canvas: #181337;
+  --aiops-surface: #2a2051;
+  --aiops-sidebar: #221945;
+  --aiops-subtle: #211940;
+  --aiops-hover: #402d71;
+  --aiops-code: #37265d;
+  --aiops-message: #36275d;
   --aiops-logo-tile: #ffffff; /* stays white in dark, on purpose */
 
-  --aiops-text: #f6f6ff;
-  --aiops-text-body: #d9dbea;
-  --aiops-text-muted: #a4a9c1;
-  --aiops-text-faint: #959bb6;
+  --aiops-text: #fff9ff;
+  --aiops-text-body: #eee5ff;
+  --aiops-text-muted: #c8bbeb;
+  --aiops-text-faint: #c1b2de;
 
-  --aiops-border: #2b2e40;
-  --aiops-border-strong: #41455d;
-  --aiops-mark: #777e99;
-  --aiops-underline: #747d99;
+  --aiops-border: #52407e;
+  --aiops-border-strong: #7967ad;
+  --aiops-mark: #a594ce;
+  --aiops-underline: #b2a3fb;
 
-  --aiops-accent: #b4a3ff;
-  --aiops-accent-text: #191331;
-  --aiops-accent-ink: #c1b4ff;
-  --aiops-accent-tint: #292344;
-  --aiops-accent-line: #564886;
+  --aiops-accent: #ff85da;
+  --aiops-accent-text: #240f38;
+  --aiops-accent-ink: #ffa6e6;
+  --aiops-accent-tint: #50255f;
+  --aiops-accent-line: #a554a0;
 
-  --aiops-ok: oklch(0.76 0.16 152);
-  --aiops-ok-text: #0b0b0c;
-  --aiops-ok-tint: oklch(0.76 0.16 152 / 14%);
+  --aiops-ok: #59f3ce;
+  --aiops-ok-text: #13213b;
+  --aiops-ok-tint: #19404b;
 
   --aiops-amber: oklch(0.8 0.13 80);
   --aiops-lane-foundation: oklch(0.74 0.14 295);
