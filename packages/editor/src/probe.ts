@@ -1,8 +1,5 @@
 // A model check before a live edit: each agent runs once on a tiny built-in project through the real LLM seam, so a model that
 // ignores an agent's answer shape is named up front instead of failing the job halfway.
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { captioner } from './captioner.ts';
 import { makeCritic } from './critic.ts';
 import { cutter } from './cutter.ts';
@@ -30,17 +27,18 @@ const AGENTS: Record<LLMRole, Agent> = {
   } satisfies RenderTools),
 };
 
-function fixture(dir: string, pack: StylePack): ProjectState {
+function fixture(pack: StylePack): ProjectState {
   const { media, sentences } = syntheticSource(PROBE_SEED, PROBE_SECONDS);
   const assetId = media.reel[0].assetId;
-  const s = newState(dir, [{ id: assetId, path: SYNTHETIC_SOURCE, duration: PROBE_SECONDS, hasAudio: true }], 'A short talking-head clip about a product launch.', pack);
+  const s = newState('', [   // no folder: the probe's notes go nowhere (see emit)
+    { id: assetId, path: SYNTHETIC_SOURCE, duration: PROBE_SECONDS, hasAudio: true }], 'A short talking-head clip about a product launch.', pack);
   s.media = media;
   const beats = Array.from({ length: Math.ceil(sentences.length / 3) }, (_, i) => sentences.slice(i * 3, i * 3 + 3))
     .map((g, i) => ({ label: `Beat ${i + 1}`, srcIn: g[0].start, srcOut: g.at(-1)!.end, why: 'Carries the argument.' }));
   s.paperEdit = { hook: 'We rebuilt onboarding and nobody noticed for a week.', beats };
   const edl: EDL = { version: 1, author: 'cutter', reason: 'One clip per beat.', clips: beats.map((b, i) => ({ id: `c${i + 1}`, assetId, srcIn: b.srcIn, srcOut: b.srcOut })) };
   s.edls = [edl];
-  s.renders = [{ id: 'r1', kind: 'proxy', edlVersion: 1, path: join(dir, 'proxy.mp4') }];
+  s.renders = [{ id: 'r1', kind: 'proxy', edlVersion: 1, path: 'probe-proxy.mp4' }];
   return s;
 }
 
@@ -48,21 +46,16 @@ const cap = (text: string) => (text.length > DETAIL_MAX ? `${text.slice(0, DETAI
 
 /** Runs each agent once on a tiny fixed project through `llm`. Never throws: a failure is a result with ok false. */
 export async function probeAgents(llm: LLM, pack: StylePack, roles: readonly LLMRole[] = LLM_ROLES): Promise<{ role: LLMRole; ok: boolean; ms: number; detail: string }[]> {
-  const dir = mkdtempSync(join(tmpdir(), 'concierto-probe-'));   // log() writes events to the state's dir
-  try {
-    const base = fixture(dir, pack);
-    return await Promise.all(roles.map(async (role) => {
-      const t0 = Date.now();
-      try {
-        await AGENTS[role].run({ ...base }, llm, []);
-        return { role, ok: true, ms: Date.now() - t0, detail: 'ok' };
-      } catch (e) {
-        return { role, ok: false, ms: Date.now() - t0, detail: cap((e as Error).message) };
-      }
-    }));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const base = fixture(pack);
+  return Promise.all(roles.map(async (role) => {
+    const t0 = Date.now();
+    try {
+      await AGENTS[role].run({ ...base }, llm, []);
+      return { role, ok: true, ms: Date.now() - t0, detail: 'ok' };
+    } catch (e) {
+      return { role, ok: false, ms: Date.now() - t0, detail: cap((e as Error).message) };
+    }
+  }));
 }
 
 const passed = new Set<string>();
@@ -86,7 +79,7 @@ export async function probeConfig(config: LLMConfig, pack: StylePack, llm?: LLM)
     if (t.error) return { role: t.role, provider: t.provider, model: t.model, ok: false, ms: 0, detail: t.error };
     const r = ran.get(t.role);
     if (!r) return { role: t.role, provider: t.provider, model: t.model, ok: true, ms: 0, detail: 'checked earlier' };
-    if (r.ok) passed.add(t.key);
+    if (r.ok && t.model) passed.add(t.key);   // no model named: Pi picks one, and that choice can change under us
     return { role: t.role, provider: t.provider, model: t.model, ok: r.ok, ms: r.ms, detail: r.ok ? r.detail : redact(r.detail, config) };
   });
 }

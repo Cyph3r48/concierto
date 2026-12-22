@@ -58,7 +58,7 @@ export function setEventSink(fn: EventSink): EventSink { const prev = sink; sink
 
 export function emit(s: Pick<ProjectState, 'dir'>, body: SceneEventBody): SceneEvent {
   const e = { t: new Date().toISOString(), ...body } as SceneEvent;
-  sink(s.dir, e);
+  if (s.dir) sink(s.dir, e);   // a state with no folder (the model probe) keeps no events
   return e;
 }
 

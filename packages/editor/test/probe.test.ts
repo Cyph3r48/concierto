@@ -1,10 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { parseLLMConfig } from '../src/llm.ts';
 import { PROBE_SECONDS, PROBE_SEED, probeAgents, probeConfig, probeProblem } from '../src/probe.ts';
 import { scriptedLLM, syntheticSource } from '../src/simulate.ts';
+import { setEventSink } from '../src/state.ts';
 import type { LLM, LLMRole } from '../src/types.ts';
 import { fake, toolCall } from './fake-llm.ts';
 import { testPack } from './helpers.ts';
@@ -13,14 +12,18 @@ const ROLES: LLMRole[] = ['storyEditor', 'cutter', 'captioner', 'critic'];
 const src = syntheticSource(PROBE_SEED, PROBE_SECONDS);
 // A model that answers every agent validly.
 const good = (): LLM => scriptedLLM({ read: () => src, seed: 1, escalate: false, keepAll: true, wait: async () => {} });
-const leftovers = () => readdirSync(tmpdir()).filter((n) => n.startsWith('concierto-probe-')).length;
 const byRole = (rs: { role: LLMRole; ok: boolean; detail: string }[]) => Object.fromEntries(rs.map((r) => [r.role, r]));
 
-test('a model that answers every agent validly passes all four, and the probe leaves no folder behind', async () => {
-  const before = leftovers();
-  const rs = await probeAgents(good(), testPack);
-  assert.deepEqual(rs.map((r) => [r.role, r.ok]), ROLES.map((r) => [r, true]));
-  assert.equal(leftovers(), before);
+test('a model that answers every agent validly passes all four, and the probe writes and prints no events', async () => {
+  const seen: unknown[] = [];
+  const prev = setEventSink((_dir, e) => seen.push(e));
+  try {
+    const rs = await probeAgents(good(), testPack);
+    assert.deepEqual(rs.map((r) => [r.role, r.ok]), ROLES.map((r) => [r, true]));
+  } finally {
+    setEventSink(prev);
+  }
+  assert.deepEqual(seen, []);
 });
 
 test('an agent whose model answers with the wrong shape fails with a reason; the others still pass', async () => {
@@ -34,7 +37,6 @@ test('an agent whose model answers with the wrong shape fails with a reason; the
 
 test('the real live path rejects a bad shape from a provider', async () => {
   const f = await fake();
-  const before = leftovers();
   try {
     // The valid answers, recorded from the scripted model; the fake Ollama serves them by the schema the agent really sent,
     // except the Captioner's, which is caption text instead of word indices.
@@ -50,7 +52,6 @@ test('the real live path rejects a bad shape from a provider', async () => {
     assert.equal(rs.captioner.ok, false);
     assert.match(rs.captioner.detail, /cues/);
     for (const r of ['storyEditor', 'cutter', 'critic'] as const) assert.equal(rs[r].ok, true, rs[r].detail);
-    assert.equal(leftovers(), before);
   } finally { await f.close(); }
 });
 
@@ -84,6 +85,17 @@ test('a failed check never carries a key in its reason', async () => {
   const config = parseLLMConfig({ MAESTRO_LLM: 'ollama', OLLAMA_API_KEY: key, MAESTRO_MODEL: 'probe-redact-test' });
   const rs = await probeConfig(config, testPack, async () => { throw new Error(`401 for Bearer ${key}`); });
   assert.ok(rs.every((r) => !r.ok && !r.detail.includes(key) && r.detail.includes('[key]')));
+});
+
+test('with no model named (Pi picks one), a pass is not kept', async () => {
+  const config = parseLLMConfig({ MAESTRO_LLM: 'pi' });
+  const calls: LLMRole[] = [];
+  const ok = good();
+  const llm: LLM = async (req) => (calls.push(req.role), ok(req));
+  await probeConfig(config, testPack, llm);
+  calls.length = 0;
+  await probeConfig(config, testPack, llm);
+  assert.equal(calls.length, 4);
 });
 
 test('probeProblem names every failed agent with its provider, model and reason, and is null when all pass', () => {
