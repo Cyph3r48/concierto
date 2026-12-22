@@ -154,6 +154,25 @@ test('an unreviewed finish whose final render fails fails the job', async () => 
   assert.ok(events.at(-1)!.kind === 'job.stopped');
 });
 
+test('a run that dies after an unreviewed final render resumes without editing on, and reports the same finish', async () => {
+  const state = baseState(tmp(), '/fake/src.mp4');
+  const first = harness({ ...FALLING, failCaptioner: 1 });
+  first.deps.finish = async () => { throw new Error('export refused'); };
+  await assert.rejects(direct(state, first.deps), /export refused/);
+  const saved = loadState(state.dir)!;
+  const versions = saved.edls.length;
+
+  const second = harness(RISING);
+  let exported: { edl: number; captions: boolean } | undefined;
+  second.deps.finish = async (s) => { exported = { edl: s.edls.at(-1)!.version, captions: !!s.captions }; };
+  await direct(saved, second.deps);
+  assert.deepEqual(second.calls, { cutter: 0, captioner: 0, critic: 0 }, 'no agent ran again');
+  assert.equal(second.finals.length, 0, 'the final render is not redone');
+  assert.deepEqual(exported, { edl: versions, captions: false }, 'the bundle matches the video');
+  assert.equal(doneOf().score, null);
+  assert.match(doneOf().note!, /^Captioner failed:/);
+});
+
 test('a run that dies after choosing the best draft resumes with it, and the cut is not restored twice', async () => {
   const state = baseState(tmp(), '/fake/src.mp4');
   await assert.rejects(direct(state, harness({ ...FALLING, failFinal: true }).deps), /ffmpeg died/);

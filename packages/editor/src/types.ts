@@ -123,9 +123,10 @@ export interface ProjectState {
   media?: MediaIndex; paperEdit?: PaperEdit; edls: EDL[]; captions?: CaptionCue[];
   renders: Render[]; reviews: Review[]; tickets: Ticket[];
   best?: Draft;   // the highest-scoring reviewed draft; a later one that scores lower never replaces it
+  shipped?: { score: number | null; note?: string };   // what the final render is, chosen once; a resumed run reports it again
 }
 
-export type Patch = Partial<Omit<ProjectState, 'dir' | 'assets' | 'brief' | 'stylePack' | 'layers' | 'output' | 'origin' | 'best'>>;
+export type Patch = Partial<Omit<ProjectState, 'dir' | 'assets' | 'brief' | 'stylePack' | 'layers' | 'output' | 'origin' | 'best' | 'shipped'>>;
 
 // The one LLM seam. Live = the provider chosen in llm-config.ts, with a forced call to one tool; tests = scripted fake.
 // An agent names its role; the provider's config decides the model (llm-config.ts).

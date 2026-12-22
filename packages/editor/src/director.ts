@@ -224,18 +224,22 @@ export async function direct(s: ProjectState, deps: Deps): Promise<ProjectState>
   try {
     // A failure after a draft was reviewed does not lose the job: the best draft is rendered and handed back with a note.
     // With no reviewed draft, a failed agent still ships the latest cut unreviewed, as long as a cut exists.
-    let finish: Finish = { kind: 'complete' };
-    try { await rounds(); } catch (e) {
-      const failure = `${whoFailed(e)}: ${reasonOf(e)}`;
-      if (s.best) {
-        finish = { kind: 'best-after-failure', failure };
-        log(s, 'director', `${failure}. Finishing with the best draft so far.`);
-      } else if (typeof e === 'object' && e && 'agent' in e && hasOutput.cutter(s)) {
-        finish = { kind: 'unreviewed', failure };
-      } else throw e;
+    // Once the final render exists the choice is made: a resumed run must not edit on and hand back a bundle the video does not match.
+    if (!(s.shipped && s.renders.some((r) => r.kind === 'final'))) {
+      let finish: Finish = { kind: 'complete' };
+      try { await rounds(); } catch (e) {
+        const failure = `${whoFailed(e)}: ${reasonOf(e)}`;
+        if (s.best) {
+          finish = { kind: 'best-after-failure', failure };
+          log(s, 'director', `${failure}. Finishing with the best draft so far.`);
+        } else if (typeof e === 'object' && e && 'agent' in e && hasOutput.cutter(s)) {
+          finish = { kind: 'unreviewed', failure };
+        } else throw e;
+      }
+      s.shipped = chooseDraft(s, finish);
+      saveState(s);
     }
-    const { score, note } = chooseDraft(s, finish);
-    saveState(s);
+    const { score, note } = s.shipped!;
 
     if (!s.renders.some((r) => r.kind === 'final')) {
       enter('final');
