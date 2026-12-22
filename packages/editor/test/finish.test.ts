@@ -45,19 +45,21 @@ function harness(run: Run) {
   return { deps, finals, calls };
 }
 
-// Draft 1 is the best. The cutter then reworks (draft 2), and the captioner twice more (draft 3, 4): every one scores lower.
+// Draft 1 is the best. The cutter reworks it (draft 2) and that scores lower, so the loop stops there.
 const FALLING: Run = { scores: [76, 72, 55, 50], tickets: [['pause'], ['cap-len'], ['cap-len'], ['cap-len']] };
+// Every draft scores higher than the one before, so the loop runs all its rounds.
+const RISING: Run = { scores: [50, 60, 70, 80], tickets: [['pause'], ['cap-len'], ['cap-len'], ['cap-len']] };
 const doneOf = () => events.find((e) => e.kind === 'job.done') as Extract<SceneEvent, { kind: 'job.done' }>;
 
 test('the final render is the best reviewed draft, not the latest, and the feed says which and why', async () => {
   const { deps, finals } = harness(FALLING);
   const s = await direct(baseState(tmp(), '/fake/src.mp4'), deps);
 
-  assert.deepEqual(s.reviews.map((r) => r.score), [76, 72, 55, 50]);
+  assert.deepEqual(s.reviews.map((r) => r.score), [76, 72], 'the loop stopped at the first drop');
   assert.equal(finals.length, 1);
   const draft1 = s.edls.find((e) => e.version === s.renders[0].edlVersion)!;
   assert.deepEqual(finals[0].edl.clips, draft1.clips, 'the final is cut like draft 1');
-  assert.notDeepEqual(s.edls.find((e) => e.version === s.renders[3].edlVersion)!.clips, draft1.clips, 'the latest draft was cut differently');
+  assert.notDeepEqual(s.edls.find((e) => e.version === s.renders[1].edlVersion)!.clips, draft1.clips, 'the latest draft was cut differently');
   assert.deepEqual(finals[0].captions, s.best!.captions, 'with draft 1 captions');
   assert.deepEqual(s.captions, finals[0].captions, 'the state the result bundle is built from carries them');
   assert.ok(s.edls.map((e) => e.version).every((v, i) => v === i + 1), 'EDL history is still append-only');
@@ -65,7 +67,9 @@ test('the final render is the best reviewed draft, not the latest, and the feed 
   assert.equal(doneOf().score, 76, 'the job reports the shipped draft score');
   assert.equal(doneOf().note, undefined, 'nothing went wrong, so no early-finish note');
   const said = events.filter((e) => e.kind === 'note' && e.agent === 'director').map((e) => e.msg);
-  assert.ok(said.some((m) => /Draft 1 ships, not the latest: it scored 76, and the later drafts scored 72, 55, 50/.test(m)), said.join('\n'));
+  assert.ok(said.some((m) => /Draft 1 ships, not the latest: it scored 76, and the later draft scored 72/.test(m)), said.join('\n'));
+  assert.ok(said.some((m) => /Stopping the rework rounds/.test(m) && /scored 72, lower than the best so far \(76\)/.test(m)), 'one note says why the loop stopped');
+  assert.equal(said.filter((m) => /Stopping the rework rounds/.test(m)).length, 1);
   assert.deepEqual(streamProblems(events), []);
 });
 
@@ -79,36 +83,75 @@ test('a rework that scores the same or better replaces the draft, and the feed s
 });
 
 test('an agent that fails after a draft was reviewed still ends with job.done, the best draft and a note', async () => {
-  const { deps, finals } = harness({ ...FALLING, failCaptioner: 4 });   // call 1 first caption, 2 the cutter rework, 3 round 2; call 4 is round 3
+  const { deps, finals } = harness({ ...RISING, failCaptioner: 4 });   // call 1 first caption, 2 the cutter rework, 3 round 2; call 4 is round 3
   const s = await direct(baseState(tmp(), '/fake/src.mp4'), deps);
 
-  assert.deepEqual(s.reviews.map((r) => r.score), [76, 72, 55], 'three drafts were reviewed before the failure');
+  assert.deepEqual(s.reviews.map((r) => r.score), [50, 60, 70], 'three drafts were reviewed before the failure');
   assert.equal(finals.length, 1, 'a final was rendered');
-  assert.deepEqual(finals[0].edl.clips, s.edls.find((e) => e.version === s.renders[0].edlVersion)!.clips);
+  assert.deepEqual(finals[0].edl.clips, s.edls.find((e) => e.version === s.renders[2].edlVersion)!.clips);
   const done = doneOf();
   assert.equal(events.at(-1), done, 'the stream ends with job.done');
-  assert.equal(done.score, 76);
-  assert.match(done.note!, /^Captioner failed: glm-5\.3-flash did not call the submit tool\. Finished with draft 1, score 76\.$/);
+  assert.equal(done.score, 70);
+  assert.match(done.note!, /^Captioner failed: glm-5\.3-flash did not call the submit tool\. Finished with draft 3, score 70\.$/);
   assert.match(done.msg, /finished early/);
   assert.ok(!events.some((e) => e.kind === 'job.stopped'));
   assert.deepEqual(streamProblems(events), []);
 });
 
 test('a failure while the Critic reviews a rework (an unreviewed draft) also ships the best one', async () => {
-  const { deps, finals } = harness({ ...FALLING, failCritic: 3 });
+  const { deps, finals } = harness({ ...RISING, failCritic: 3 });
   const s = await direct(baseState(tmp(), '/fake/src.mp4'), deps);
-  assert.deepEqual(s.reviews.map((r) => r.score), [76, 72]);
-  assert.deepEqual(finals[0].edl.clips, s.edls.find((e) => e.version === s.renders[0].edlVersion)!.clips);
-  assert.match(doneOf().note!, /^Critic failed: the critic crashed\. Finished with draft 1, score 76\.$/);
+  assert.deepEqual(s.reviews.map((r) => r.score), [50, 60]);
+  assert.deepEqual(finals[0].edl.clips, s.edls.find((e) => e.version === s.renders[1].edlVersion)!.clips);
+  assert.match(doneOf().note!, /^Critic failed: the critic crashed\. Finished with draft 2, score 60\.$/);
 });
 
-test('with no reviewed draft a failure fails the job as before, and the stream ends with job.stopped', async () => {
-  const { deps, finals } = harness({ ...FALLING, failCaptioner: 1 });
-  await assert.rejects(direct(baseState(tmp(), '/fake/src.mp4'), deps), /did not call the submit tool/);
+test('scores that keep rising keep the loop going until the pass cap', async () => {
+  const { deps, calls } = harness(RISING);
+  const s = await direct(baseState(tmp(), '/fake/src.mp4'), deps);
+  assert.deepEqual(s.reviews.map((r) => r.score), [50, 60, 70, 80]);
+  assert.equal(calls.critic, 4);
+  assert.ok(!events.some((e) => e.kind === 'note' && /Stopping the rework rounds/.test(e.msg)));
+  assert.equal(doneOf().score, 80);
+});
+
+test('the Captioner failing in round one ships the cut unreviewed, without captions, and says so', async () => {
+  const { deps, finals, calls } = harness({ ...FALLING, failCaptioner: 1 });
+  const s = await direct(baseState(tmp(), '/fake/src.mp4'), deps);
+  assert.equal(s.reviews.length, 0);
+  assert.equal(calls.critic, 0, 'nothing was reviewed');
+  assert.equal(finals.length, 1);
+  assert.equal(finals[0].captions, undefined, 'no captions');
+  assert.equal(finals[0].edl.version, s.edls.at(-1)!.version);
+  const done = doneOf();
+  assert.equal(events.at(-1), done);
+  assert.equal(done.score, null);
+  assert.match(done.note!, /^Captioner failed: glm-5\.3-flash did not call the submit tool\. No draft was reviewed, so this cut has no score\. Finished with the latest cut, without captions\.$/);
+  assert.match(done.msg, /finished early with no score/);
+  assert.ok(!events.some((e) => e.kind === 'job.stopped'));
+  assert.deepEqual(streamProblems(events), []);
+});
+
+test('the Critic failing in round one ships the captioned cut unreviewed', async () => {
+  const { deps, finals } = harness({ ...FALLING, failCritic: 1 });
+  await direct(baseState(tmp(), '/fake/src.mp4'), deps);
+  assert.ok(finals[0].captions);
+  assert.equal(doneOf().score, null);
+  assert.match(doneOf().note!, /^Critic failed: the critic crashed\..*with the captions it had\.$/);
+});
+
+test('the Cutter failing in round one still fails the job', async () => {
+  const { deps, finals } = harness(FALLING);
+  deps.agents.cutter = { run: async () => { throw new Error('cutter blew up'); } };
+  await assert.rejects(direct(baseState(tmp(), '/fake/src.mp4'), deps), /cutter blew up/);
   assert.equal(finals.length, 0);
-  const last = events.at(-1)!;
-  assert.ok(last.kind === 'job.stopped' && last.outcome === 'failed' && /did not call the submit tool/.test(last.reason));
-  assert.ok(!events.some((e) => e.kind === 'job.done'));
+  assert.ok(events.at(-1)!.kind === 'job.stopped' && !events.some((e) => e.kind === 'job.done'));
+});
+
+test('an unreviewed finish whose final render fails fails the job', async () => {
+  const { deps } = harness({ ...FALLING, failCaptioner: 1, failFinal: true });
+  await assert.rejects(direct(baseState(tmp(), '/fake/src.mp4'), deps), /ffmpeg died/);
+  assert.ok(events.at(-1)!.kind === 'job.stopped');
 });
 
 test('a run that dies after choosing the best draft resumes with it, and the cut is not restored twice', async () => {

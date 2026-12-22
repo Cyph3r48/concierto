@@ -123,10 +123,24 @@ function restore(s: ProjectState, best: Draft): void {
   s.tickets = structuredClone(best.tickets);
 }
 
-// Decides which draft the final render uses, says so in the feed, and returns the draft's score.
-// `early` is why the job stopped before its rework rounds were over, if it did.
-function chooseDraft(s: ProjectState, early?: string): { score: number; note?: string } {
+// How the job ends. `complete`: the loop ran out of work, or stopped on a drop, and the best reviewed draft ships.
+// `best-after-failure`: an agent failed after a draft was reviewed, so the best reviewed draft ships.
+// `unreviewed`: an agent failed before any review, so the latest cut ships with no score.
+type Finish =
+  | { kind: 'complete' }
+  | { kind: 'best-after-failure'; failure: string }
+  | { kind: 'unreviewed'; failure: string };
+
+// Decides which draft the final render uses, says so in the feed, and returns the score (null: no review) and the early-finish note.
+function chooseDraft(s: ProjectState, finish: Finish): { score: number | null; note?: string } {
   const best = s.best;
+  if (finish.kind === 'unreviewed') {
+    const captions = s.captions ? 'with the captions it had' : 'without captions';
+    const note = `${finish.failure}. No draft was reviewed, so this cut has no score. Finished with the latest cut, ${captions}.`;
+    log(s, 'director', note);
+    return { score: null, note };
+  }
+  const early = finish.kind === 'best-after-failure' ? finish.failure : undefined;
   if (!best) return { score: s.reviews.at(-1)?.score ?? 0, note: early };
   const n = best.review + 1;
   const reviewed = s.reviews.length === s.renders.filter((r) => r.kind === 'proxy').length;
@@ -178,6 +192,13 @@ export async function direct(s: ProjectState, deps: Deps): Promise<ProjectState>
         continue;
       }
 
+      // A rework that scored lower than the best draft is the signal the loop is making the cut worse.
+      const last = s.reviews.at(-1)!;
+      if (s.best && last.score < s.best.score) {
+        log(s, 'director', `Critique ${s.reviews.length} scored ${last.score}, lower than the best so far (${s.best.score}). Stopping the rework rounds: more rounds would likely score lower still.`);
+        break;
+      }
+
       const open = s.tickets.filter((t) => t.status === 'open');
       if (!open.length || s.reviews.length >= MAX_PASSES) {
         if (open.length) log(s, 'director', `Stopping after ${s.reviews.length} critiques with ${open.length} ticket(s) still open.`);
@@ -202,13 +223,18 @@ export async function direct(s: ProjectState, deps: Deps): Promise<ProjectState>
 
   try {
     // A failure after a draft was reviewed does not lose the job: the best draft is rendered and handed back with a note.
-    let early: string | undefined;
+    // With no reviewed draft, a failed agent still ships the latest cut unreviewed, as long as a cut exists.
+    let finish: Finish = { kind: 'complete' };
     try { await rounds(); } catch (e) {
-      if (!s.best) throw e;
-      early = `${whoFailed(e)}: ${reasonOf(e)}`;
-      log(s, 'director', `${early}. Finishing with the best draft so far.`);
+      const failure = `${whoFailed(e)}: ${reasonOf(e)}`;
+      if (s.best) {
+        finish = { kind: 'best-after-failure', failure };
+        log(s, 'director', `${failure}. Finishing with the best draft so far.`);
+      } else if (typeof e === 'object' && e && 'agent' in e && hasOutput.cutter(s)) {
+        finish = { kind: 'unreviewed', failure };
+      } else throw e;
     }
-    const { score, note } = chooseDraft(s, early);
+    const { score, note } = chooseDraft(s, finish);
     saveState(s);
 
     if (!s.renders.some((r) => r.kind === 'final')) {
@@ -221,7 +247,8 @@ export async function direct(s: ProjectState, deps: Deps): Promise<ProjectState>
     await deps.finish?.(s);
     enter('done');
     emit(s, { kind: 'agent.state', agent: 'director', state: 'idle', msg: 'Director is finished.' });
-    emit(s, { kind: 'job.done', score, ...(note ? { note } : {}), msg: note ? `The job finished early with a score of ${score}/100. ${note}` : `The job is done with a final score of ${score}/100.` });
+    const scored = score === null ? 'with no score' : `with a score of ${score}/100`;
+    emit(s, { kind: 'job.done', score, ...(note ? { note } : {}), msg: note ? `The job finished early ${scored}. ${note}` : `The job is done with a final score of ${score}/100.` });
     return s;
   } catch (e) {
     emit(s, { kind: 'job.stopped', outcome: 'failed', reason: reasonOf(e), msg: `The job stopped: ${reasonOf(e)}` });

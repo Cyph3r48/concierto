@@ -102,7 +102,7 @@ export type SceneEvent = { t: string; msg: string } & (
   | { kind: 'ticket'; ticket: Ticket }
   | { kind: 'render'; render: 'proxy' | 'final'; progress: number }                          // 0..1
   | { kind: 'note'; agent: Actor | 'render' }
-  | { kind: 'job.done'; score: number; note?: string }     // note: the job finished early, and why
+  | { kind: 'job.done'; score: number | null; note?: string }     // note: the job finished early, and why; score null: no draft was reviewed
   | { kind: 'job.stopped'; outcome: 'failed' | 'cancelled'; reason: string }   // the other ways a job ends: no result follows
 );
 export type SceneKind = SceneEvent['kind'];

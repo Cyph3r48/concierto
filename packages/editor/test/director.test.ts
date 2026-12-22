@@ -9,9 +9,13 @@ import type { Agent, LLMRequest, SceneEvent } from '../src/types.ts';
 import { baseState, syntheticMedia, tmp } from './helpers.ts';
 
 let events: SceneEvent[] = [];
-setEventSink((_dir, e) => { events.push(e); });
+// A process death as the Critic is handed its task: not an agent failing, so the job has nothing to ship and stops.
+const plainSink = (_dir: string, e: SceneEvent) => { events.push(e); };
+const dieAtCritic = (inner: typeof plainSink): typeof plainSink => { let dead = false; return (dir, e) => { if (!dead && e.kind === 'handoff' && e.to === 'critic') { dead = true; throw new Error('crash during first critique'); } inner(dir, e); }; };
 
-function harness(opts: { failFirstCritique?: boolean } = {}) {
+setEventSink(plainSink);
+
+function harness() {
   events = [];
   const calls: Record<string, number> = { archivist: 0, storyEditor: 0, cutter: 0, captioner: 0, critic: 0, proxy: 0, final: 0 };
   const count = (name: keyof Registry, a: Agent): Agent => ({ run: (...args) => { calls[name]++; return a.run(...args); } });
@@ -41,8 +45,7 @@ function harness(opts: { failFirstCritique?: boolean } = {}) {
     if (title === 'paper_edit') return { hook: 'h', beats: [{ label: 'all', srcIn: 0, srcOut: 18, why: 'x' }] };
     if (title === 'edl') return { reason: `cut ${calls.cutter}`, clips: [{ srcIn: 0, srcOut: 18 }] };
     if (title === 'captions') return { cues: [{ from: 0, to: 2, emphasis: [1] }] };
-    if (opts.failFirstCritique && critiques === 0) { critiques++; throw new Error('crash during first critique'); }
-    const step = script[Math.min(critiques++ - (opts.failFirstCritique ? 1 : 0), script.length - 1)];
+    const step = script[Math.min(critiques++, script.length - 1)];
     return { score: step.score, summary: 's', perRubric: [], tickets: step.tickets };
   };
   const deps: Deps = { llm, agents, render };
@@ -142,9 +145,10 @@ test('scene events: invariants of the scripted run', async () => {
 
 test('resuming a crashed run redoes nothing that finished', async () => {
   const dir = tmp();
-  const first = harness({ failFirstCritique: true });
+  const first = harness();
   const state = baseState(dir, '/fake/src.mp4');
-  await assert.rejects(direct(state, first.deps), /crash during first critique/);
+  setEventSink(dieAtCritic(plainSink));
+  try { await assert.rejects(direct(state, first.deps), /crash during first critique/); } finally { setEventSink(plainSink); }
   assert.deepEqual([first.calls.archivist, first.calls.storyEditor, first.calls.cutter, first.calls.captioner, first.calls.proxy], [1, 1, 1, 1, 1]);
 
   const saved = loadState(state.dir)!;
@@ -164,9 +168,10 @@ test('resuming a crashed run redoes nothing that finished', async () => {
 test('a resumed run keeps appending to the same events.ndjson', async () => {
   const dir = tmp();
   const state = baseState(dir, '/fake/src.mp4');
-  setEventSink(fileSink);
+  setEventSink(dieAtCritic(fileSink));
   try {
-    await assert.rejects(direct(state, harness({ failFirstCritique: true }).deps), /crash during first critique/);
+    await assert.rejects(direct(state, harness().deps), /crash during first critique/);
+    setEventSink(fileSink);
     const firstRun = readEvents(state.dir);
     assert.ok(firstRun.length > 0 && firstRun.at(-1)!.kind !== 'job.done');
     await direct(loadState(state.dir)!, harness().deps);
@@ -175,6 +180,6 @@ test('a resumed run keeps appending to the same events.ndjson', async () => {
     assert.equal(all.filter((e) => e.kind === 'job.start').length, 2);
     assert.equal(all.at(-1)!.kind, 'job.done');
   } finally {
-    setEventSink((_dir, e) => { events.push(e); });
+    setEventSink(plainSink);
   }
 });
