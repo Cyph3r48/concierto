@@ -347,7 +347,7 @@ describe("running an edit job", () => {
     });
     const input = { brief: "x", bundle: BUNDLE, simulate: false, approved_usd: MAESTRO_LIVE_ESTIMATE_USD };
     const job = await rt.runner.wait((await rt.runner.enqueue({ kind: "edit-run", project_key: key, input })).id);
-    expect(job).toMatchObject({ state: "failed", retryable: true, error: `A live edit cannot start. ${answer.problem} Choose another model for that agent in Settings.` });
+    expect(job).toMatchObject({ state: "failed", retryable: true, error: `A live edit cannot start. ${answer.problem}` });
     expect(ran).toHaveLength(0);
     expect(asked).toEqual([{ agents: ["storyEditor", "cutter", "captioner", "critic"], pack: "UGC Vertical" }]);
     answer.problem = "";

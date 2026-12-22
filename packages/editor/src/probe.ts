@@ -3,7 +3,7 @@
 import { captioner } from './captioner.ts';
 import { makeCritic } from './critic.ts';
 import { cutter } from './cutter.ts';
-import { liveLLM, LLM_ROLES, PROVIDER_TABLE, resolveRole } from './llm.ts';
+import { isBadAnswer, liveLLM, LLM_ROLES, PROVIDER_TABLE, resolveRole } from './llm.ts';
 import type { LLMConfig, Provider } from './llm.ts';
 import type { RenderTools } from './render.ts';
 import { syntheticSource, SYNTHETIC_SOURCE } from './simulate.ts';
@@ -92,9 +92,28 @@ function redact(text: string, config: LLMConfig): string {
 
 const AGENT_LABEL: Record<LLMRole, string> = { storyEditor: 'The Story Editor', cutter: 'The Cutter', captioner: 'The Captioner', critic: 'The Critic' };
 
-/** One line naming every failed agent with its provider label and model and the reason, or null. */
+/** What to tell the owner: each failed agent with its provider label, model and reason, then what to do, or null. A model that answered
+ *  in the wrong shape needs replacing; an agent the check could not reach (no connection, an HTTP error, a timeout) does not. */
 export function probeProblem(results: ProbeResult[]): string | null {
   const bad = results.filter((r) => !r.ok);
   if (!bad.length) return null;
-  return bad.map((r) => `${AGENT_LABEL[r.role]} (${PROVIDER_TABLE[r.provider].label}${r.model ? `, ${r.model}` : ''}) failed the model check: ${r.detail.replace(/\s+/g, ' ').replace(/[.\s]+$/, '')}.`).join(' ');
+  // Agents on one provider and model that failed for one reason share one sentence.
+  const groups = new Map<string, ProbeResult[]>();
+  for (const r of bad) {
+    const k = [isBadAnswer(r.detail), r.provider, r.model, r.detail].join('\n');
+    groups.set(k, [...(groups.get(k) ?? []), r]);
+  }
+  const sentence = (rs: ProbeResult[]) => {
+    const [r] = rs as [ProbeResult];
+    const names = rs.map((x, i) => (i ? AGENT_LABEL[x.role].replace(/^The/, 'the') : AGENT_LABEL[x.role]));
+    const who = `${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]} (${PROVIDER_TABLE[r.provider].label}${r.model ? `, ${r.model}` : ''})`;
+    const why = r.detail.replace(/\s+/g, ' ').replace(/[.\s]+$/, '').replace(/[^?!]$/, '$&.');
+    return isBadAnswer(r.detail) ? `${who} failed the model check: ${why}` : `The model check could not reach ${who.replace(/^The/, 'the')}: ${why}`;
+  };
+  const answered = bad.filter((r) => isBadAnswer(r.detail)).length, unreached = bad.length - answered;
+  return [
+    ...[...groups.values()].map(sentence),
+    ...(answered ? [`Choose another model for ${answered > 1 ? 'those agents' : 'that agent'} in Settings.`] : []),
+    ...(unreached ? ['This is not the model\'s fault: check the connection and that provider in Settings, then Retry.'] : []),
+  ].join(' ');
 }

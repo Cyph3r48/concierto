@@ -36,7 +36,7 @@ export function liveLLM(config: LLMConfig = loadLLMConfig()): LLM {
         return answer;
       } catch (e) {
         // Models now and then skip the forced call or bend the shape; one fresh ask fixes most. Transport errors are not retried.
-        if (attempt === 2 || !BAD_ANSWER.test((e as Error).message)) throw e;
+        if (attempt === 2 || !isBadAnswer((e as Error).message)) throw e;
       }
     }
   };
@@ -44,6 +44,9 @@ export function liveLLM(config: LLMConfig = loadLLMConfig()): LLM {
 
 // shortcut: matches the adapters' own error messages; give answer errors a class if a third kind appears.
 const BAD_ANSWER = /no JSON object|did not call the submit tool|malformed result|arguments are not JSON/;
+
+/** Did the model answer, but not in the asked shape? Anything else (no connection, an HTTP error, a timeout) is not the model's doing. */
+export const isBadAnswer = (message: string): boolean => BAD_ANSWER.test(message);
 
 type Complete = (target: RoleTarget, req: LLMRequest, timeoutMs: number) => Promise<unknown>;
 type Adapter<P extends Provider> = (target: TargetOf<P>, req: LLMRequest, timeoutMs: number) => Promise<unknown>;

@@ -101,7 +101,17 @@ test('with no model named (Pi picks one), a pass is not kept', async () => {
 test('probeProblem names every failed agent with its provider, model and reason, and is null when all pass', () => {
   const r = (role: LLMRole, ok: boolean, detail: string) => ({ role, provider: 'ollama' as const, model: 'gpt-oss:120b', ok, ms: 1, detail });
   assert.equal(probeProblem([r('cutter', true, 'ok')]), null);
-  const line = probeProblem([r('captioner', false, 'answer does not fit.'), r('cutter', true, 'ok')])!;
-  assert.match(line, /Captioner \(Ollama Cloud, gpt-oss:120b\) failed the model check: answer does not fit\.$/);
-  assert.doesNotMatch(line, /Cutter/);
+  const line = probeProblem([r('captioner', false, 'LLM returned a malformed result.cues[0]: expected an object.'), r('cutter', true, 'ok')])!;
+  assert.equal(line, 'The Captioner (Ollama Cloud, gpt-oss:120b) failed the model check: LLM returned a malformed result.cues[0]: expected an object. Choose another model for that agent in Settings.');
+});
+
+test('probeProblem does not blame the model when the check could not reach it', () => {
+  const r = (role: LLMRole, detail: string) => ({ role, provider: 'ollama' as const, model: 'gpt-oss:120b', ok: false, ms: 1, detail });
+  const down = probeProblem([r('cutter', 'gpt-oss:120b: request to https://ollama.com failed: Unable to connect.')])!;
+  assert.match(down, /^The model check could not reach the Cutter \(Ollama Cloud, gpt-oss:120b\): .*Unable to connect\. .*check the connection/);
+  assert.doesNotMatch(down, /Choose another model/);
+  const both = probeProblem([r('captioner', 'gpt-oss:120b did not call the submit tool'), r('critic', 'gpt-oss:120b: HTTP 503 from https://ollama.com: busy')])!;
+  assert.match(both, /Captioner .*failed the model check.*could not reach the Critic.*Choose another model for that agent.*check the connection/);
+  const shared = probeProblem([r('cutter', 'm did not call the submit tool'), r('critic', 'm did not call the submit tool')])!;
+  assert.match(shared, /^The Cutter and the Critic \(Ollama Cloud, gpt-oss:120b\) failed the model check: m did not call the submit tool\. Choose another model for those agents in Settings\.$/);
 });

@@ -413,7 +413,7 @@ export function createEditRunKind(services: EditServices): JobKind<EditRunInput>
           // Cancel must not wait for the calls: the job ends now and their answers are dropped.
           const cancelled = new Promise<never>((_, fail) => (signal.aborted ? fail(new Error("aborted")) : signal.addEventListener("abort", () => fail(new Error("aborted")), { once: true })));
           const problem = await Promise.race([models(parseLLMConfig(env()), JSON.parse(readFileSync(packFile(input.pack), "utf8")) as StylePack), cancelled]);
-          if (problem) throw new JobFailure(`A live edit cannot start. ${problem} Choose another model for that agent in Settings.`, true);
+          if (problem) throw new JobFailure(`A live edit cannot start. ${problem}`, true);
         }
 
         // Lines already in the file belong to an earlier attempt that this one resumes.
