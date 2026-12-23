@@ -183,7 +183,7 @@ function EditJobPage({ id }: { id: string }) {
               <dl className="kv">
                 <div>
                   <dt>Critic's score</dt>
-                  <dd className="num">{result.score ?? "none"}</dd>
+                  <dd className="num">{result.score ?? "Not reviewed"}</dd>
                 </div>
                 <div>
                   <dt>Tickets</dt>

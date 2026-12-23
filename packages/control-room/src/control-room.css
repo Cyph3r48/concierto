@@ -74,3 +74,4 @@
   .cr-root .cr-station b { font-weight:500; }
 }
 @media (prefers-reduced-motion:reduce) { .cr-root .cr-station { transition:none; } }
+.cr-root .cr-recovery { position: absolute; inset: 55% 0 auto; text-align: center; color: var(--cr-muted); }

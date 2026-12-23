@@ -39,15 +39,24 @@ export function createScene(canvas, { reduced, capture, botpx }) {
   controls.enableDamping = true; controls.maxPolarAngle = 1.45; controls.minDistance = 4; controls.maxDistance = 45;
 
   // The crew is lit like the lineup: a soft studio environment, a warm key, a cool fill and a back light for the rim.
-  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.32;
+  let environment;
+  function lightRoom() {
+    const generator = new THREE.PMREMGenerator(renderer);
+    const room = new RoomEnvironment();
+    environment = generator.fromScene(room, 0.04);
+    scene.environment = environment.texture;
+    room.dispose();
+    generator.dispose();
+  }
+  lightRoom();
+  scene.environmentIntensity = 0.32;
   const hemi = new THREE.HemisphereLight(0xaab6ff, 0x241c34, 0.3);
   const key = new THREE.DirectionalLight(0xfff6ef, 2.1); key.position.set(-6, 10, 10);
   const fill = new THREE.DirectionalLight(0xb2c4ff, 0.74); fill.position.set(10, 4, 8);
   const back = new THREE.DirectionalLight(0xbfa8ff, 1.65); back.position.set(2, 6, -9);
   scene.add(hemi, key, fill, back);
 
-  const bloom = new UnrealBloomPass(new THREE.Vector2(800, 450), 0.38, 0.6, 0.95);
-  let composer;     // rebuilt on resize with a multisampled target, so the thin rails and props stay clean
+  let bloom, composer;
 
   const stage = new Stage(scene);
   const sparks = new Sparks(reduced ? 8 : 1400); scene.add(sparks.points);
@@ -331,11 +340,15 @@ export function createScene(canvas, { reduced, capture, botpx }) {
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     renderer.setSize(w, h, false);
-    const pr = renderer.getPixelRatio();
-    composer?.dispose();
-    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType, samples: 4 }));
+    if (!composer) {
+      const pr = renderer.getPixelRatio();
+      composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType, samples: 4 }));
+      bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.38, 0.6, 0.95);
+      composer.addPass(new RenderPass(scene, camera));
+      composer.addPass(bloom);
+      composer.addPass(new OutputPass());
+    }
     composer.setSize(w, h);
-    composer.addPass(new RenderPass(scene, camera)); composer.addPass(bloom); composer.addPass(new OutputPass());
     camera.aspect = w / h;
     // Leave the outer desks and the final lineup inside narrow or fixed camera views.
     camera.zoom = studioZoom(w, h, reduced);
@@ -389,15 +402,29 @@ export function createScene(canvas, { reduced, capture, botpx }) {
     return { x: (p.x + 1) / 2 * canvas.clientWidth, y: (1 - p.y) / 2 * canvas.clientHeight };
   }
 
+  function releaseTargets() {
+    environment.dispose();
+    if (!composer) return;
+    for (const pass of composer.passes) pass.dispose();
+    composer.dispose();
+    composer = null;
+  }
+
+  function restore() {
+    releaseTargets();
+    lightRoom();
+    resize();
+  }
+
   // Release everything the scene holds: the window listener, the controls, the composer and the GL context. Safe to call once.
   function dispose() {
     removeEventListener('keydown', onKey);
     controls.dispose();
-    composer?.dispose();
+    releaseTargets();
     scene.traverse((o) => { o.geometry?.dispose?.(); for (const m of [o.material].flat()) { if (!m) continue; for (const v of Object.values(m)) v?.isTexture && v.dispose(); m.dispose?.(); } });
     renderer.dispose();
     renderer.forceContextLoss();
   }
 
-  return { update, draw, resize, tags, panelAnchor, info, measure, dispose };
+  return { update, draw, resize, restore, tags, panelAnchor, info, measure, dispose };
 }

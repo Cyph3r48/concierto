@@ -43,6 +43,8 @@ The design brief is [`design/BRIEF.md`](design/BRIEF.md). Unchecked so far:
 
 ## Tests
 
+- **Verify Control Room recovery in a browser.** During a replay, use WEBGL_lose_context to lose and restore the canvas twice, including once while hidden. Verify the clock, station labels and final result continue during loss and the lit room returns in both themes. The cause of the original blackout is unconfirmed.
+
 - Some tests leave small folders in `/tmp` (`vidlab-test-*`, cue dirs). The editor tests clean up after themselves (`packages/editor/test/helpers.ts`), and the others should too.
 
 ## Requests between lanes
@@ -50,5 +52,3 @@ The design brief is [`design/BRIEF.md`](design/BRIEF.md). Unchecked so far:
 Add a line here when your task needs a change in another lane: what you need, why, and which screen or file it is for.
 
 - **For Integration: show each agent's model check in Settings.** Settings' Test should call `probeConfig` (`packages/editor/src/probe.ts`) and show each agent's result. `LLMTestResult` in the contract gains per-agent results, `testLLMRoute` fills them, and `ModelSettings.tsx` renders them.
-- **For Design: the Control Room stays black after a lost WebGL context.** It went black once during a live edit (2026-12-21) and came back on reload. `scene.js` has no `webglcontextlost` / `webglcontextrestored` handler; rebuild the scene on restore. Cause unconfirmed.
-- **For Integration and Design: show an unreviewed finish.** A job that shipped a draft no Critic reviewed has `score: null` and `finished_early` set (and its `job.done` event has `score: null`). The job page should say "not reviewed" instead of a score, and the Control Room's end line (`room.js`) reads `score null` today.

@@ -4,7 +4,8 @@ import { HANDOFF } from './choreo.js';
 // Nothing here fetches, opens a connection or reads the URL: the caller feeds it SceneEvents and chooses the options.
 import { createState, reduce, tick, ACTORS } from './model.js';
 import { createScene } from './scene.js';
-import { stations, stationStatus } from './stations.js';
+import { watchContext } from './context.js';
+import { stations, stationStatus, scoreLabel } from './stations.js';
 import { castInfo } from './cast.js';
 import { clampBotPx } from './world.js';
 
@@ -30,6 +31,7 @@ export function mountRoom(host, { reduced = false, botpx, capture = false, speed
   const px = botpx == null ? undefined : clampBotPx(Number(botpx));
   host.classList.add('cr-root');
   host.innerHTML = `<canvas class="cr-stage"></canvas><div class="cr-tags"></div>
+    <div class="cr-recovery" role="status" hidden>Waiting for graphics to recover…</div>
     <div class="cr-hud cr-top">
       <div class="cr-line"><span class="cr-phase">waiting</span><span class="cr-clock">00:00.0</span><span class="cr-panel"></span></div>
       <div class="cr-stations">${stations.map(([actor,label]) =>
@@ -44,8 +46,9 @@ export function mountRoom(host, { reduced = false, botpx, capture = false, speed
 
   const state = createState();
   const view = createScene(canvas, { reduced, capture, botpx: px });
-  view.resize();
-  const observer = new ResizeObserver(() => { if (canvas.clientWidth && canvas.clientHeight) view.resize(); });
+  const context = watchContext(canvas, view);
+  context.resize();
+  const observer = new ResizeObserver(context.resize);
   observer.observe(canvas);
 
   const tagEls = Object.fromEntries(ACTORS.map((name) => {
@@ -67,19 +70,20 @@ export function mountRoom(host, { reduced = false, botpx, capture = false, speed
       desks[i].lastElementChild.textContent = status === 'idle' || status === 'current' ? detail : status;
     });
     const r = state.render;
-    $('cr-panel').textContent = state.stopped ? 'Stopped' : state.doneAt != null ? 'Final · score ' + state.score
+    $('cr-panel').textContent = state.stopped ? 'Stopped' : state.doneAt != null ? 'Final · ' + scoreLabel(state.score)
       : r.kind ? (r.kind === 'final' ? 'Final' : 'Proxy') + ' · ' + Math.round(r.progress * 100) + '%'
       : state.layout ? 'Cut · ' + state.layout.total.toFixed(1) + ' s' : 'Timeline';
     $('cr-feed').textContent = state.feed.at(-1)?.msg ?? '';
   }
 
-  function hud() {
+  function hud(ready) {
     updateDesks();
-    const ending = state.stopped ? `stopped · ${state.stopped.outcome === 'cancelled' ? 'cancelled' : state.stopped.reason}` : state.doneAt != null ? `done · score ${state.score}${state.note ? ' · finished early' : ''}` : null;
+    const ending = state.stopped ? `stopped · ${state.stopped.outcome === 'cancelled' ? 'cancelled' : state.stopped.reason}` : state.doneAt != null ? `done · ${scoreLabel(state.score)}${state.note ? ' · finished early' : ''}` : null;
     const phase = $('cr-phase'); phase.textContent = ending ?? state.phase ?? 'waiting'; phase.title = state.stopped?.reason ?? state.note ?? '';
     host.dataset.ending = state.stopped ? 'stopped' : state.doneAt != null ? 'done' : '';
     const t = Math.max(0, state.clock); $('cr-clock').textContent = `${String(Math.floor(t / 60)).padStart(2, '0')}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 
+    if (!ready) return;
     const items = [];
     for (const tg of view.tags()) {
       const el = tagEls[tg.name], st = state.bots[tg.name];
@@ -93,11 +97,22 @@ export function mountRoom(host, { reduced = false, botpx, capture = false, speed
     return declutter(items);
   }
 
+  const recovery = $('cr-recovery'), tags = $('cr-tags');
   let last = performance.now(), frame = 0, gone = false;
   const loop = (now) => {
     if (gone) return;
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    tick(state, dt * speed); view.update(state, dt * speed); view.draw(); hud();
+    tick(state, dt * speed);
+    const ready = context.ready();
+    if (ready !== recovery.hidden) {
+      recovery.hidden = ready;
+      tags.hidden = !ready;
+    }
+    if (ready) {
+      view.update(state, dt * speed);
+      view.draw();
+    }
+    hud(ready);
     frame = requestAnimationFrame(loop);
   };
   frame = requestAnimationFrame(loop);
@@ -114,6 +129,7 @@ export function mountRoom(host, { reduced = false, botpx, capture = false, speed
       gone = true;
       cancelAnimationFrame(frame);
       observer.disconnect();
+      context.dispose();
       view.dispose();
       host.innerHTML = '';
       host.classList.remove('cr-root', 'cr-still');

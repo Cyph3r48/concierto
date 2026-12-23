@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createState, reduce, tick } from '../src/model.js';
+import { scoreLabel, stationStatus } from '../src/stations.js';
 
 const at = (s) => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString();
 const ev = (s, body) => ({ t: at(s), msg: body.kind, ...body });
@@ -60,4 +61,13 @@ test('a job ends once: a second ending (the page and the server both saying so) 
   assert.equal(s.stopped.reason, 'first');
   assert.equal(s.doneAt, null);
   assert.equal(s.feed.filter((f) => /stopped/.test(f.msg)).length, 1);
+});
+
+
+test('an unreviewed final is distinct from a reviewed zero', () => {
+  for (const [score, label, detail] of [[null, 'not reviewed', 'not reviewed'], [0, 'score 0', '0/100'], [78, 'score 78', '78/100']]) {
+    const s = play([start, ev(3, { kind: 'job.done', score, note: 'Finished early' })], 4);
+    assert.equal(scoreLabel(s.score), label);
+    assert.equal(stationStatus(s).find(d => d.actor === 'critic').detail, detail);
+  }
 });

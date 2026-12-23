@@ -10,6 +10,8 @@ export const stations = [
 
 const count = (n, label) => n == null ? '—' : n + ' ' + label + (n === 1 ? '' : 's');
 
+export const scoreLabel = score => score == null ? 'not reviewed' : 'score ' + score;
+
 export function stationStatus(s) {
   const tickets = Object.values(s.tickets);
   const last = s.handoffs.at(-1);
@@ -18,7 +20,7 @@ export function stationStatus(s) {
     count(s.marks.beat?.items.length, 'beat'),
     count(s.layout?.clips.length, 'clip'),
     count(s.marks.caption?.items.length, 'cue'),
-    s.score != null ? s.score + '/100' : count(tickets.length || null, 'ticket'),
+    s.score != null ? s.score + '/100' : s.doneAt != null ? scoreLabel(s.score) : count(tickets.length || null, 'ticket'),
   ];
   return stations.map(([actor,label,phase],i) => {
     const bot = s.bots[actor];
