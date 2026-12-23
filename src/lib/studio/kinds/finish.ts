@@ -8,6 +8,7 @@ import type { StudioProject } from "../../studio-project.ts";
 import { type JobContext, JobFailure } from "../jobs.ts";
 import { type MontageEngine, MontageError, type MontageEvent } from "../montage/engine.ts";
 import { type ElevenLabsClient, ElevenLabsError } from "../providers/elevenlabs.ts";
+import { ProviderKeyMissing } from "../provider-keys.ts";
 import { failJob, type GenerateServices } from "./generation.ts";
 
 /** What the finish kinds reach for. Built once per process by `createStudioRuntime()`. */
@@ -48,6 +49,6 @@ export function failFinish(err: unknown): never {
   if (err instanceof ElevenLabsError) throw new JobFailure(err.message, err.retryable);
   // A build that stopped can be run again once its reason is fixed (a voice to convert, a winner to lock).
   if (err instanceof MontageError) throw new JobFailure(err.message, true);
-  if (err instanceof Error && /ELEVENLABS_API_KEY not set/.test(err.message)) throw new JobFailure(err.message, false);
+  if (err instanceof ProviderKeyMissing) throw new JobFailure(err.message, false);
   failJob(err);
 }

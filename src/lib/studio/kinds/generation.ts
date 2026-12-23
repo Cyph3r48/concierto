@@ -22,6 +22,7 @@ import { type JobContext, JobError, JobFailure, type JobQuoteParts, type JobRunn
 import type { MediaTools } from "../media-tools.ts";
 import type { AssistClient } from "../providers/assist.ts";
 import { type Generation, InputError, type VidlabClient, VidlabError } from "../providers/vidlab.ts";
+import { ProviderKeyMissing } from "../provider-keys.ts";
 import type { Transcriber } from "../research/transcribe.ts";
 import { readProject, type StudioProject } from "../../studio-project.ts";
 
@@ -46,7 +47,7 @@ const ACCOUNT_CODES = new Set(["api_wallet_exhausted", "api_key_budget_exhausted
 /** Words for a provider refusal the operator can act on. */
 export function explain(err: unknown): string {
   if (err instanceof VidlabError && err.code && ACCOUNT_CODES.has(err.code)) {
-    return err.code === "unauthorized" || err.code === "api_key_required" ? "VidLab refused the key: check VIDLAB_API_KEY in .env" : `VidLab stopped this: ${err.message} (add credit at vidlab.ai/credits or raise the key's limits)`;
+    return err.code === "unauthorized" || err.code === "api_key_required" ? "VidLab refused the key: check the VidLab key in Settings, or VIDLAB_API_KEY in .env" : `VidLab stopped this: ${err.message} (add credit at vidlab.ai/credits or raise the key's limits)`;
   }
   return err instanceof Error ? err.message : String(err);
 }
@@ -55,7 +56,7 @@ export function explain(err: unknown): string {
 function retryable(err: unknown): boolean {
   if (err instanceof InputError || err instanceof HandleError) return false;
   if (err instanceof VidlabError) return err.retryable;
-  return !/VIDLAB_API_KEY not set/.test(err instanceof Error ? err.message : "");
+  return !(err instanceof ProviderKeyMissing);
 }
 
 /** In `quote`: a problem the operator must fix becomes a 400 with the reason, not a 500. */

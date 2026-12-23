@@ -313,9 +313,11 @@ export function createVidlab(options: VidlabOptions): VidlabClient {
   /** One JSON call. Turns a refusal or a network failure into a `VidlabError`. */
   const call = async (path: string, init: RequestInit & { keyed?: boolean } = {}): Promise<unknown> => {
     const { keyed = true, headers, ...rest } = init;
+    // Outside the `try`: a missing key is not "could not be reached".
+    const authorization = keyed ? auth() : {};
     let res: Response;
     try {
-      res = await doFetch(`${base}${path}`, { ...rest, headers: { ...(keyed ? auth() : {}), ...(headers as Record<string, string> | undefined) } });
+      res = await doFetch(`${base}${path}`, { ...rest, headers: { ...authorization, ...(headers as Record<string, string> | undefined) } });
     } catch (err) {
       if (init.signal?.aborted) throw err;
       if (err instanceof RedirectRefused) throw new VidlabError(err.message, err.status, "redirect_refused", false);
@@ -492,10 +494,11 @@ export function createVidlab(options: VidlabOptions): VidlabClient {
 
       const path = `/generations/${encodeURIComponent(id)}/content${index > 1 ? `/${index}` : ""}`;
       const url = `${base}${path}`;
+      const authorization = auth();
       let res: Response;
       try {
         // The key goes to the API origin only, and the redirect is read, not followed.
-        res = await rawFetch(url, { headers: auth(), redirect: "manual", signal });
+        res = await rawFetch(url, { headers: authorization, redirect: "manual", signal });
       } catch (err) {
         if (signal?.aborted) throw err;
         throw new VidlabError(`The file of ${id} could not be fetched: ${err instanceof Error ? err.message : String(err)}`, 0, null, true);

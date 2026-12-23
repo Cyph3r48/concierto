@@ -10,8 +10,9 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { DEFAULT_MODELS } from "../../../apps/studio/src/lib/contract.ts";
-import { resolveVidlabKey } from "../../lib/studio/providers/assist.ts";
 import { createVidlab, fitInput } from "../../lib/studio/providers/vidlab.ts";
+import { resolveProviderKey } from "../../lib/studio/provider-keys.ts";
+import { createSettingsStore, settingsPath } from "../../lib/studio/settings.ts";
 
 const HELP = [
   "bun run src/cli.ts image --prompt-file <file> [options]",
@@ -51,7 +52,8 @@ export async function run(args: string[]): Promise<number> {
   }
   const outDir = resolve(opt.get("out-dir") ?? "outputs");
 
-  const vidlab = createVidlab({ apiKey: resolveVidlabKey });
+  const settings = createSettingsStore(settingsPath());
+  const vidlab = createVidlab({ apiKey: () => resolveProviderKey("vidlab", settings.providerKeys()) });
   const list = await vidlab.models("image");
   const asked = opt.get("model");
   const model = asked ? list.find((m) => m.id === asked) : (list.find((m) => m.id === DEFAULT_MODELS.image) ?? list.find((m) => m.featured) ?? list[0]);

@@ -6,11 +6,8 @@
  * Captions and transcripts are text written by strangers. They are passed to the model only
  * inside a delimited block that the prompt declares to be data.
  */
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import type { AnalysisBeat, AssetKind, ItemAnalysis } from "../../../../apps/studio/src/lib/contract.ts";
 import { MAX_PROMPT_CHARS } from "../../../../apps/studio/src/lib/wiring.ts";
-import { parseEnvContent, PROJECT_ROOT } from "../../env.ts";
 import { approvedOrigin, createAuthedFetch } from "../net/authed-fetch.ts";
 
 export const VIDLAB_BASE_URL = "https://vidlab.ai/v1";
@@ -82,16 +79,6 @@ export interface AssistOptions {
   now?: () => Date;
   /** Overrides `STUDIO_ASSIST_MODEL`. */
   model?: string | null;
-}
-
-export function resolveVidlabKey(): string {
-  const envPath = resolve(PROJECT_ROOT, ".env");
-  if (existsSync(envPath)) {
-    const parsed = parseEnvContent(readFileSync(envPath, "utf8"));
-    if (parsed.VIDLAB_API_KEY) return parsed.VIDLAB_API_KEY;
-  }
-  if (process.env.VIDLAB_API_KEY) return process.env.VIDLAB_API_KEY;
-  throw new Error("VIDLAB_API_KEY not set in .env or environment");
 }
 
 /** Tokens a teardown is expected to use, and the most it may: the basis of its quote. */

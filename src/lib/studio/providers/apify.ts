@@ -7,9 +7,6 @@
  * real runs: 60 posts × $0.000297 = $0.01782).
  */
 import type { Database } from "bun:sqlite";
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { parseEnvContent, PROJECT_ROOT } from "../../env.ts";
 import { kvGet, kvSet } from "../db.ts";
 import { approvedOrigin, createAuthedFetch } from "../net/authed-fetch.ts";
 import type { ActorPrices, PlatformAdapter } from "../research/types.ts";
@@ -44,17 +41,6 @@ export interface ApifyClientOptions {
   token: () => string;
   baseUrl?: string;
   fetch?: typeof fetch;
-}
-
-/** `APIFY_TOKEN` from the repo's `.env`, then the environment. Throws when neither has it. */
-export function resolveApifyToken(): string {
-  const envPath = resolve(PROJECT_ROOT, ".env");
-  if (existsSync(envPath)) {
-    const parsed = parseEnvContent(readFileSync(envPath, "utf8"));
-    if (parsed.APIFY_TOKEN) return parsed.APIFY_TOKEN;
-  }
-  if (process.env.APIFY_TOKEN) return process.env.APIFY_TOKEN;
-  throw new Error("APIFY_TOKEN not set in .env or environment");
 }
 
 function toRun(data: unknown): ApifyRun {

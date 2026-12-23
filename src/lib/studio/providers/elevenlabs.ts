@@ -12,11 +12,11 @@
  * (`ELEVENLABS_USD_PER_1K_CREDITS`, default the Creator plan), so every dollar figure that
  * comes from here is an estimate and the UI marks it `est.`.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { parseEnvContent, PROJECT_ROOT } from "../../env.ts";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { approvedOrigin, createAuthedFetch, RedirectRefused } from "../net/authed-fetch.ts";
 import { type Downloader, downloader as defaultDownloader } from "../net/downloader.ts";
+import { type EnvLookup, ownerEnv } from "../provider-keys.ts";
 
 export const ELEVENLABS_BASE_URL = "https://api.elevenlabs.io";
 export const STS_MODEL = "eleven_multilingual_sts_v2";
@@ -100,24 +100,9 @@ export interface ElevenLabsOptions {
   usdPerThousandCredits?: number;
 }
 
-function envValue(name: string): string | null {
-  const envPath = resolve(PROJECT_ROOT, ".env");
-  if (existsSync(envPath)) {
-    const parsed = parseEnvContent(readFileSync(envPath, "utf8"));
-    if (parsed[name]) return parsed[name]!;
-  }
-  return process.env[name] || null;
-}
-
-export function resolveElevenLabsKey(): string {
-  const key = envValue("ELEVENLABS_API_KEY");
-  if (!key) throw new Error("ELEVENLABS_API_KEY not set in .env or environment");
-  return key;
-}
-
 /** Dollars per 1,000 credits on the operator's plan. */
-export function resolveCreditRate(): number {
-  const rate = Number(envValue("ELEVENLABS_USD_PER_1K_CREDITS"));
+export function resolveCreditRate(env: EnvLookup = ownerEnv): number {
+  const rate = Number(env("ELEVENLABS_USD_PER_1K_CREDITS"));
   return Number.isFinite(rate) && rate > 0 ? rate : DEFAULT_USD_PER_1K_CREDITS;
 }
 
@@ -178,7 +163,7 @@ export function createElevenLabs(options: ElevenLabsOptions): ElevenLabsClient {
     const detail = isRecord(body) ? body.detail : null;
     const code = isRecord(detail) ? text(detail.status) : null;
     let message = (isRecord(detail) ? text(detail.message) : text(detail)) ?? `ElevenLabs answered ${res.status}`;
-    if (res.status === 401) message = "ElevenLabs refused the key: check ELEVENLABS_API_KEY in .env";
+    if (res.status === 401) message = "ElevenLabs refused the key: check the ElevenLabs key in Settings, or ELEVENLABS_API_KEY in .env";
     throw new ElevenLabsError(message, res.status, code, res.status === 429 || res.status >= 500);
   };
 

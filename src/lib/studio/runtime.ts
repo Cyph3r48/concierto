@@ -23,10 +23,11 @@ import type { ResearchServices } from "./kinds/services.ts";
 import { createLedger, type Ledger } from "./ledger.ts";
 import { localMediaTools, type MediaTools } from "./media-tools.ts";
 import { createPythonMontage, type MontageEngine } from "./montage/engine.ts";
-import { type ApifyClient, createApifyClient, resolveApifyToken } from "./providers/apify.ts";
-import { type AssistClient, createAssist, resolveVidlabKey } from "./providers/assist.ts";
-import { createElevenLabs, type ElevenLabsClient, resolveCreditRate, resolveElevenLabsKey } from "./providers/elevenlabs.ts";
+import { type ApifyClient, createApifyClient } from "./providers/apify.ts";
+import { type AssistClient, createAssist } from "./providers/assist.ts";
+import { createElevenLabs, type ElevenLabsClient, resolveCreditRate } from "./providers/elevenlabs.ts";
 import { createVidlab, type VidlabClient } from "./providers/vidlab.ts";
+import { type EnvLookup, ownerEnv, type ProviderKeyId, resolveProviderKey, type SavedProviderKeys } from "./provider-keys.ts";
 import { createLibrary, type Library } from "./research/library.ts";
 import type { Downloader } from "./net/downloader.ts";
 import { mlxWhisper, type Transcriber } from "./research/transcribe.ts";
@@ -47,6 +48,10 @@ export interface StudioRuntimeOptions {
   models?: EditServices["models"];
   /** The environment live model settings are read from at the start of each job: `process.env` with the saved Settings filled in. Default `process.env`. */
   llmEnv?: () => NodeJS.ProcessEnv;
+  /** The provider keys saved in Settings, read on every call. Default none, so a test never reads the real file. */
+  providerKeys?: () => SavedProviderKeys;
+  /** Where the owner's variables are looked up; they beat the saved keys. Default `.env`, then `process.env`. Tests replace it. */
+  keyEnv?: EnvLookup;
   /** Replaces the whole kind list (tests). Default: every built-in kind. */
   kinds?: readonly AnyJobKind[];
   /** Added to the built-in kinds. */
@@ -105,14 +110,17 @@ export function createStudioRuntime(options: StudioRuntimeOptions = {}): StudioR
   const library = createLibrary(db, { mediaDir: options.libraryDir ?? (dbPath === MEMORY_DB ? join(tmpdir(), `machina-studio-library-${process.pid}`) : undefined) });
 
   let runner: JobRunner | null = null;
-  const assist = options.assist ?? createAssist({ apiKey: resolveVidlabKey });
+  const providerKeys = options.providerKeys ?? (() => ({}));
+  const keyEnv = options.keyEnv ?? ownerEnv;
+  const keyOf = (id: ProviderKeyId) => () => resolveProviderKey(id, providerKeys(), keyEnv);
+  const assist = options.assist ?? createAssist({ apiKey: keyOf("vidlab") });
   const transcriber = options.transcriber ?? mlxWhisper;
   // The upload cache lives in this database, so a hero is sent to VidLab once per content.
-  const vidlab = typeof options.vidlab === "function" ? options.vidlab(db) : (options.vidlab ?? createVidlab({ apiKey: resolveVidlabKey, db }));
+  const vidlab = typeof options.vidlab === "function" ? options.vidlab(db) : (options.vidlab ?? createVidlab({ apiKey: keyOf("vidlab"), db }));
   const generate: GenerateServices = { db, bus, projectsDir, vidlab, assist, transcriber, media: options.media ?? localMediaTools, runner: () => runner };
   // Voice samples are a cache like the library's media, and live beside it.
   const previewDir = join(library.mediaDir, "voices");
-  const elevenlabs = typeof options.elevenlabs === "function" ? options.elevenlabs(previewDir) : (options.elevenlabs ?? createElevenLabs({ apiKey: resolveElevenLabsKey, previewDir, usdPerThousandCredits: resolveCreditRate() }));
+  const elevenlabs = typeof options.elevenlabs === "function" ? options.elevenlabs(previewDir) : (options.elevenlabs ?? createElevenLabs({ apiKey: keyOf("elevenlabs"), previewDir, usdPerThousandCredits: resolveCreditRate(keyEnv) }));
   const montage = options.montage ?? createPythonMontage();
   const finish: FinishServices = { ...generate, elevenlabs, montage };
   const editsDir = options.editsDir ?? (dbPath === MEMORY_DB ? join(tmpdir(), `concierto-edits-${process.pid}`) : join(dirname(dbPath), "edits"));
@@ -122,7 +130,7 @@ export function createStudioRuntime(options: StudioRuntimeOptions = {}): StudioR
     ledger,
     library,
     projectsDir,
-    apify: options.apify ?? createApifyClient({ token: resolveApifyToken }),
+    apify: options.apify ?? createApifyClient({ token: keyOf("apify") }),
     assist,
     transcriber,
     downloader: options.downloader,

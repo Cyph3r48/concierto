@@ -158,7 +158,7 @@ export interface StudioServerOptions {
    */
   settingsFile?: string | null;
   /** Stand-ins for the providers and local tools the jobs call (tests). */
-  services?: Pick<StudioRuntimeOptions, "apify" | "assist" | "vidlab" | "elevenlabs" | "montage" | "editor" | "speech" | "models" | "media" | "transcriber" | "downloader" | "scrapePollMs" | "autoDownload">;
+  services?: Pick<StudioRuntimeOptions, "keyEnv" | "apify" | "assist" | "vidlab" | "elevenlabs" | "montage" | "editor" | "speech" | "models" | "media" | "transcriber" | "downloader" | "scrapePollMs" | "autoDownload">;
   /** Shows a file in Finder. Tests pass a stand-in; the default runs `open -R`. */
   reveal?: (abs: string) => Promise<void>;
   /** Publish a `project` event when a project.json changes on disk. Default true. */
@@ -186,7 +186,7 @@ export function createStudioServer(options: StudioServerOptions = {}): StudioSer
   const distDir = resolve(options.distDir ?? DEFAULT_DIST_DIR);
 
   const settings: SettingsStore = createSettingsStore(options.settingsFile ?? null);
-  const runtime = createStudioRuntime({ llmEnv: () => settings.llmEnv(), dbPath: options.dbPath, projectsDir, libraryDir: options.libraryDir, editsDir: options.editsDir, kinds: options.kinds, ...options.services });
+  const runtime = createStudioRuntime({ llmEnv: () => settings.llmEnv(), providerKeys: () => settings.providerKeys(), dbPath: options.dbPath, projectsDir, libraryDir: options.libraryDir, editsDir: options.editsDir, kinds: options.kinds, ...options.services });
   const { db, bus, ledger, runner, library } = runtime;
   const app: StudioApp = {
     projectsDir,
