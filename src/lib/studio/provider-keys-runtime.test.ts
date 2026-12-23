@@ -60,11 +60,18 @@ describe("a missing key is not a provider that could not be reached", () => {
   };
   const vidlab = createVidlab({ apiKey: missing, fetch: fake, waitSeconds: 0 });
 
-  test("VidLab keyed calls, waits and downloads throw it as it is", async () => {
+  test("VidLab keyed calls and downloads throw it as it is", async () => {
     await expect(vidlab.quote({ model: "m", input: {} })).rejects.toBeInstanceOf(ProviderKeyMissing);
-    await expect(vidlab.wait("g1")).rejects.toBeInstanceOf(ProviderKeyMissing);
     await expect(vidlab.download("g1", join(root, "out.png"))).rejects.toBeInstanceOf(ProviderKeyMissing);
     await expect(createElevenLabs({ apiKey: missing, previewDir: root, fetch: fake }).voices()).rejects.toBeInstanceOf(ProviderKeyMissing);
+  });
+
+  test("a paid generation is still collected when the key goes away and comes back during the wait", async () => {
+    let asked = 0;
+    const apiKey = () => (++asked < 3 ? missing() : "DUMMY-VIDLAB-0123456789");
+    const done = (async () => Response.json({ data: { id: "g1", status: "succeeded", outputs: [] } })) as unknown as typeof fetch;
+    expect((await createVidlab({ apiKey, fetch: done, waitSeconds: 0 }).wait("g1")).status).toBe("succeeded");
+    expect(asked).toBe(3);
   });
 
   test("a job that hits it ends as not retryable", () => {

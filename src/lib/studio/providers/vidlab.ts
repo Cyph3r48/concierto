@@ -30,7 +30,7 @@ import { MODEL_KINDS } from "../../../../apps/studio/src/lib/contract.ts";
 import { approvedOrigin, createAuthedFetch, RedirectRefused } from "../net/authed-fetch.ts";
 import { DownloadError, type Downloader, downloader as defaultDownloader } from "../net/downloader.ts";
 import { redactUrl } from "../net/policy.ts";
-import { currentKey } from "../provider-keys.ts";
+import { currentKey, ProviderKeyMissing } from "../provider-keys.ts";
 import { VIDLAB_BASE_URL } from "./assist.ts";
 
 export const MODELS_TTL_MS = 60 * 60 * 1000;
@@ -466,8 +466,8 @@ export function createVidlab(options: VidlabOptions): VidlabClient {
         try {
           generation = await get(id, { wait: waitSeconds || undefined, signal });
         } catch (err) {
-          // A dropped connection or a busy server says nothing about the generation: ask again.
-          if (signal?.aborted || !(err instanceof VidlabError) || !err.retryable) throw err;
+          // A dropped connection, a busy server or a key taken away meanwhile says nothing about the generation, which is paid for: ask again.
+          if (signal?.aborted || !(err instanceof ProviderKeyMissing || (err instanceof VidlabError && err.retryable))) throw err;
           await Bun.sleep(waitSeconds ? 2000 : 5);
           continue;
         }
