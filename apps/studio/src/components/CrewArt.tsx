@@ -1,13 +1,6 @@
 import { useId } from "react";
 
-const cast = {
-  archivist: ["Reel", "#57f5ca", "#138a83"],
-  storyEditor: ["Plot", "#ffe887", "#db851b"],
-  director: ["Maestro", "#fff7df", "#c39768"],
-  cutter: ["Snip", "#def6ff", "#518edd"],
-  captioner: ["Quill", "#e1c4ff", "#7846d2"],
-  critic: ["Lens", "#ffbf83", "#df5636"],
-} as const;
+import { cast } from "../../../../packages/control-room/src/identity.ts";
 type Actor = keyof typeof cast;
 
 export function Portrait({ actor }: { actor: Actor }) {
