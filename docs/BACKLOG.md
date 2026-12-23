@@ -20,6 +20,8 @@ Known gaps and next work, by lane (see [`AGENTS.md`](../AGENTS.md)). When you fi
 
 ### Studio and security
 
+- **Studio provider keys are `.env` only.** VidLab, Apify and ElevenLabs read `.env` or the environment (`providers/apify.ts`, `providers/assist.ts`, `providers/elevenlabs.ts`); Settings cannot save them. Store them like the model keys (write-only, each sent only to its own origin). Every live Studio feature waits on this.
+
 - **VidLab generation has never run live.** It needs paid credit. Before going live, add the VidLab storage host and the media CDN hosts to the downloader allowlist, and finish the open items in `SECURITY.md`.
 
 ## Integration
@@ -45,4 +47,5 @@ The design brief is [`design/BRIEF.md`](design/BRIEF.md). Unchecked so far:
 Add a line here when your task needs a change in another lane: what you need, why, and which screen or file it is for.
 
 - **For Integration: show each agent's model check in Settings.** Settings' Test should call `probeConfig` (`packages/editor/src/probe.ts`) and show each agent's result. `LLMTestResult` in the contract gains per-agent results, `testLLMRoute` fills them, and `ModelSettings.tsx` renders them.
+- **For Design: the Control Room stays black after a lost WebGL context.** It went black once during a live edit (2026-12-21) and came back on reload. `scene.js` has no `webglcontextlost` / `webglcontextrestored` handler; rebuild the scene on restore. Cause unconfirmed.
 - **For Integration and Design: show an unreviewed finish.** A job that shipped a draft no Critic reviewed has `score: null` and `finished_early` set (and its `job.done` event has `score: null`). The job page should say "not reviewed" instead of a score, and the Control Room's end line (`room.js`) reads `score null` today.
