@@ -8,7 +8,7 @@
  * is handed to the scene after the events, once, and ignored if the events end the job as well.
  * Mount a fresh component (a new `key`) for another job. The size of a bot is
  * `botpx` CSS px (32 to 160, adaptive default), or `?botpx=` in the page's URL when the prop is left out,
- * as in the prototype. `?calm` and `?shells=` work the same way.
+ * as in the prototype. `?calm` uses the reduced-motion setting.
  */
 import { useEffect, useRef } from "react";
 import "./control-room.css";
@@ -22,7 +22,7 @@ export interface ControlRoomProps {
   botpx?: number;
   /** Reduced motion: no gait, a fixed camera. Default: the user's setting, or `?calm`. */
   reduced?: boolean;
-  /** Fur layers per furry bot, 1..48. Default 10, or `?shells=`. */
+  /** @deprecated Retained for older callers. The enamel models have no fur layers. */
   shells?: number;
   className?: string;
   /** Called once the scene is up, with the handle a test or a screenshot tool can read (`snapshot`, `info`, `measure`). */
@@ -31,7 +31,7 @@ export interface ControlRoomProps {
 
 const param = (name: string) => new URLSearchParams(window.location.search).get(name);
 
-export function ControlRoom({ events, ending, botpx, reduced, shells, className, onReady }: ControlRoomProps) {
+export function ControlRoom({ events, ending, botpx, reduced, className, onReady }: ControlRoomProps) {
   const host = useRef<HTMLDivElement>(null);
   const room = useRef<Room | null>(null);
   const fed = useRef(0);
@@ -49,7 +49,6 @@ export function ControlRoom({ events, ending, botpx, reduced, shells, className,
     const next = mountRoom(el, {
       botpx: botpx ?? (param("botpx") ? Number(param("botpx")) : undefined),
       reduced: reduced ?? (window.matchMedia("(prefers-reduced-motion: reduce)").matches || window.location.search.includes("calm")),
-      shells: shells ?? (Number(param("shells")) || 10),
     });
     room.current = next;
     fed.current = 0;
@@ -64,7 +63,7 @@ export function ControlRoom({ events, ending, botpx, reduced, shells, className,
       room.current = null;
     };
     // The scene is rebuilt only when how it is drawn changes, never for new events.
-  }, [botpx, reduced, shells]);
+  }, [botpx, reduced]);
 
   useEffect(() => {
     const r = room.current;

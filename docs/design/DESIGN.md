@@ -13,11 +13,11 @@ Use one prominent action per task. Keep the edit brief and live model readiness 
 
 ## Editing room
 
-Maestro wears a headset. Reel carries film, Plot carries a flag, Snip uses scissors, Quill wears a plume and Lens has a monocle. Keep the same color families in CrewArt.tsx and the Three.js cast. Only four agents have a model picker.
+Maestro wears a headset. Reel carries film, Plot carries a flag, Snip uses scissors, Quill wears a plume and Lens has a monocle. Both CrewArt.tsx and crew/portrait.js use the palette in identity.ts. Keep the heads at a 92 to 78 width-to-height ratio with a dark 78 by 52 visor and capsule eyes. Only four agents have a model picker.
 
-A floor ring indicates focus or activity. A clip crosses the peer handoff arc while the baton cues the next agent. The wall lights reflect activity. They do not measure audio. The display represents render progress. The actual output plays under the stage.
+A floor ring indicates focus or activity. A clip crosses the peer handoff arc while the baton cues the next agent. Each desk has an activity light. The upper strip shows render progress. The ruler below it places story beats, cuts, captions and review notes in time. Station counters follow the edit events. Lens moves next to the owner of an open review note during rework. This does not trigger an additional model call. The actual output plays under the stage.
 
-Keep controls neutral during an edit. Preserve hover for task details, click to follow and Escape to restore automatic framing. Respect reduced motion by suppressing token flights, meter oscillation and camera drift. Reuse geometry and instance repeated objects. Keep Three.js in the lazy job view.
+Keep controls neutral during an edit. Preserve hover for task details, click to follow and Escape to restore automatic framing. Respect reduced motion by suppressing token flights, gait and camera drift. Reuse geometry and instance repeated objects. Keep Three.js in the lazy job view.
 
 ## Review before merging
 

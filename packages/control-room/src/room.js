@@ -1,8 +1,10 @@
+import { HANDOFF } from './choreo.js';
 // The Control Room, mounted into one element. This is what the prototype's main.js did, without the page around it:
 // events go in through `dispatch`, the model and the scene read them, and the HUD labels sit in the DOM over the canvas.
 // Nothing here fetches, opens a connection or reads the URL: the caller feeds it SceneEvents and chooses the options.
 import { createState, reduce, tick, ACTORS } from './model.js';
 import { createScene } from './scene.js';
+import { stations, stationStatus } from './stations.js';
 import { castInfo } from './cast.js';
 import { clampBotPx } from './world.js';
 
@@ -24,18 +26,24 @@ function declutter(items) {
 
 // options: reduced (no gait, fixed camera), shells (fur layers, 1..48), botpx (how tall a bot stands in CSS px, 32..160, adaptive default),
 // capture (keep the drawing buffer so a screenshot tool can read the canvas), speed (clock multiplier, 1 = real time).
-export function mountRoom(host, { reduced = false, shells = 10, botpx, capture = false, speed = 1 } = {}) {
+export function mountRoom(host, { reduced = false, botpx, capture = false, speed = 1 } = {}) {
   const px = botpx == null ? undefined : clampBotPx(Number(botpx));
   host.classList.add('cr-root');
   host.innerHTML = `<canvas class="cr-stage"></canvas><div class="cr-tags"></div>
-    <div class="cr-hud cr-top"><h1>Control Room</h1><span class="cr-phase">waiting</span><span class="cr-clock">00:00.0</span><div class="cr-bar"><div class="cr-meter"></div></div></div>
-    <div class="cr-tag cr-panel"></div><div class="cr-hud cr-feed"></div>`;
+    <div class="cr-hud cr-top">
+      <div class="cr-line"><span class="cr-phase">waiting</span><span class="cr-clock">00:00.0</span><span class="cr-panel"></span></div>
+      <div class="cr-stations">${stations.map(([actor,label]) =>
+        `<div class="cr-station" style="--hue:${castInfo(actor).hue}"><b>${label}</b><span></span></div>`
+      ).join('')}</div>
+    </div>
+    <div class="cr-hud cr-feed"></div>`;
   const $ = (cls) => host.querySelector(`.${cls}`);
   const canvas = $('cr-stage');
+  const desks = host.querySelectorAll('.cr-station');
   if (capture) host.classList.add('cr-still');
 
   const state = createState();
-  const view = createScene(canvas, { reduced, capture, shells: Math.max(1, Math.min(48, shells)), botpx: px });
+  const view = createScene(canvas, { reduced, capture, botpx: px });
   view.resize();
   const observer = new ResizeObserver(() => { if (canvas.clientWidth && canvas.clientHeight) view.resize(); });
   observer.observe(canvas);
@@ -47,23 +55,40 @@ export function mountRoom(host, { reduced = false, shells = 10, botpx, capture =
     return [name, el];
   }));
 
+  // Station labels update on events and when a brief receiving state elapses.
+  let dirty = true, receivingUntil = -Infinity;
+  function updateDesks() {
+    const last = state.handoffs.at(-1);
+    if (!dirty && state.now < receivingUntil) return;
+    dirty = false;
+    receivingUntil = last && state.now < last.t + HANDOFF.depart ? last.t + HANDOFF.depart : Infinity;
+    stationStatus(state).forEach(({status,detail},i)=>{
+      desks[i].dataset.state = status;
+      desks[i].lastElementChild.textContent = status === 'idle' || status === 'current' ? detail : status;
+    });
+    const r = state.render;
+    $('cr-panel').textContent = state.stopped ? 'Stopped' : state.doneAt != null ? 'Final · score ' + state.score
+      : r.kind ? (r.kind === 'final' ? 'Final' : 'Proxy') + ' · ' + Math.round(r.progress * 100) + '%'
+      : state.layout ? 'Cut · ' + state.layout.total.toFixed(1) + ' s' : 'Timeline';
+    $('cr-feed').textContent = state.feed.at(-1)?.msg ?? '';
+  }
+
   function hud() {
+    updateDesks();
     const ending = state.stopped ? `stopped · ${state.stopped.outcome === 'cancelled' ? 'cancelled' : state.stopped.reason}` : state.doneAt != null ? `done · score ${state.score}${state.note ? ' · finished early' : ''}` : null;
     const phase = $('cr-phase'); phase.textContent = ending ?? state.phase ?? 'waiting'; phase.title = state.stopped?.reason ?? state.note ?? '';
     host.dataset.ending = state.stopped ? 'stopped' : state.doneAt != null ? 'done' : '';
     const t = Math.max(0, state.clock); $('cr-clock').textContent = `${String(Math.floor(t / 60)).padStart(2, '0')}:${(t % 60).toFixed(1).padStart(4, '0')}`;
-    $('cr-meter').style.width = `${(state.intensity * 100).toFixed(0)}%`;
-    $('cr-feed').innerHTML = state.feed.map((f) => `<div>${esc(f.msg)}</div>`).join('');
-    const r = state.render, pct = Math.round(r.progress * 100), panel = $('cr-panel');
-    panel.textContent = state.stopped ? 'Stopped' : state.doneAt != null ? `Final · score ${state.score}` : !r.kind ? 'Preview'
-      : r.progress >= 1 ? (r.kind === 'final' ? 'Final render complete' : 'Proxy ready') : `${r.kind === 'final' ? 'Final' : 'Proxy'} render · ${pct}%`;
-    const items = [{ name: 'panel', el: panel, ...view.panelAnchor() }];
+
+    const items = [];
     for (const tg of view.tags()) {
       const el = tagEls[tg.name], st = state.bots[tg.name];
       el.dataset.state = tg.mode; el.classList.toggle('cr-hover', tg.hovered || tg.followed); el.classList.toggle('cr-covered', tg.covered && !tg.hovered);
       el.querySelector('i').textContent = tg.mode;
       el.querySelector('span').lastChild.textContent = st.task ?? '';
-      items.push({ name: tg.name, el, x: tg.x, y: tg.y });
+      const pad = el.offsetWidth / 2 + 6;
+      const x = Math.max(pad, Math.min(host.clientWidth - pad, tg.x));
+      items.push({ name: tg.name, el, x, y: tg.y });
     }
     return declutter(items);
   }
@@ -79,7 +104,7 @@ export function mountRoom(host, { reduced = false, shells = 10, botpx, capture =
 
   return {
     /** One SceneEvent, as events.ndjson has it. */
-    dispatch: (event) => reduce(state, event),
+    dispatch: (event) => { reduce(state, event); dirty = true; },
     /** What the crew is doing right now, for a test or a caption: phase, clock and each bot's mode. */
     snapshot: () => ({ phase: state.phase, done: state.doneAt != null, stopped: state.stopped?.outcome ?? null, score: state.score, now: state.now, clock: state.clock, intensity: state.intensity, bots: Object.fromEntries(ACTORS.map((n) => [n, state.bots[n].state])) }),
     /** The renderer's counters for the last frame, and where each bot stands on the canvas (CSS px): dev checks. */

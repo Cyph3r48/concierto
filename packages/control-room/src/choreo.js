@@ -53,6 +53,19 @@ export function choreograph(s, now = s.now, L = LAYOUT) {
   const sched = Object.fromEntries(ACTORS.map((n) => [n, schedule(s, s.bots[n])]));
   const bots = {};
   for (const name of ACTORS) if (name !== 'director') bots[name] = place(s, name, sched[name], now, L);
+  // A review note brings the critic alongside its owner. This only changes
+  // positions. The editor remains the source of who is actually running.
+  const handoff = s.handoffs.at(-1);
+  const owner = handoff && bots[handoff.to];
+  if (s.endAt == null && owner && handoff.to !== 'critic' && bots.critic.mode === 'idle'
+      && ['working','thinking'].includes(s.bots[handoff.to].state)
+      && Object.values(s.tickets).some(k => k.agent === handoff.to && k.status === 'open')) {
+    const x = owner.pos[0];
+    const beside = x + (x > 0 ? -1 : 1) * L.foot.rx * 2.6;
+    bots.critic.pos = [beside, 0, L.slots.critic.lane.z];
+    bots.critic.gait = 'glide';
+    bots.critic.visiting = handoff.to;
+  }
   bots.director = conduct(s, bots, now, L);
   for (const name of ACTORS) Object.assign(bots[name], attend(s, name, bots, now), { cycle: cycleOf(s, name, sched[name], now) });
   return { bots, revealAt: (set, m) => revealAt(s, sched[set.agent], m) };
@@ -136,6 +149,7 @@ function attend(s, name, bots, now) {
     const u = (now - mine.t - HANDOFF.catchAt) / HANDOFF.catch;
     return { look: { actor: 'director' }, cue: u >= 0 && u < 1 ? { id: 'catch', p: u } : null };
   }
+  if (me.visiting) return { look: { actor: me.visiting }, cue: null };
   const tk = ticketCue(s, name, now);
   if (tk) return tk;
   if (name === 'archivist' && me.scan != null) return { look: { at: [WELL.x, WELL.y0 + (WELL.y1 - WELL.y0) * me.scan, WELL.z] }, cue: null };

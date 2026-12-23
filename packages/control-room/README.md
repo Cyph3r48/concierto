@@ -1,6 +1,6 @@
 # @concierto/control-room
 
-The Maestro crew as a React component: five plush bots under a Director, drawn with three.js, that
+The Maestro crew as a React component: five editors and a director, drawn with three.js, that
 act out a Maestro edit while it runs. It is the face of the Maestro tab (`/maestro/<job>`).
 
 ```tsx
@@ -14,7 +14,7 @@ import { ControlRoom } from "@concierto/control-room";
 | `events` | required | The job's `SceneEvent`s in order. Each new one is handed to the scene once. Use a new `key` for another job. |
 | `botpx` | adaptive | How tall a bot stands on screen in CSS px, clamped to 32..160. Without the prop, `?botpx=` in the page URL. |
 | `reduced` | the user's setting | No gait, fixed camera. Without the prop, `?calm`. |
-| `shells` | 10 | Fur layers per furry bot, 1..48 (`?shells=`). |
+| `shells` | 10 | Deprecated. The enamel characters do not use fur layers. |
 | `onReady` | none | Called with `{ dispatch, snapshot, info, measure, dispose }` once the scene is up. The app puts it on `window.__crew` for tests and screenshots. |
 
 ## Where the events come from
@@ -27,10 +27,10 @@ this and passes the array to `<ControlRoom>`. The component itself knows nothing
 
 ## Layout of the package
 
-- `src/model.js`, `src/choreo.js`, `src/world.js`, `src/cast.js`: the reducer (events to state), the
+- `src/model.js`, `src/choreo.js`, `src/world.js`, `src/stations.js`: the reducer (events to state), the
   choreography (state to where each bot is and what it does) and the world (layout, bot scale).
   Pure: no three.js, no DOM. `src/*.d.ts` types the parts the app and its e2e use.
-- `src/scene.js`, `src/stage.js`, `src/fx.js`, `src/crew/`: the three.js side, the crew's bodies and fur.
+- `src/scene.js`, `src/stage.js`, `src/fx.js`, `src/crew/`: the three.js side, the crew, time ruler and render strip.
 - `src/room.js`: builds the canvas and the HUD into a host element (`mountRoom`) and runs the loop.
 - `src/ControlRoom.tsx`: the React wrapper.
 - `test/`: the choreography and bot-size rules, run on a recorded 551-event job (`test/job.ndjson`).

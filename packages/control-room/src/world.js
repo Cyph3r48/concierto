@@ -9,14 +9,15 @@
 export const CAM = { fov: 30, dist: 30, el: 0.35, y: 3.85, z: 3.0 };   // the default camera: a 30 degree lens from 30 units back, looking at the stage's middle (y, z)
 // Bigger bots stand on a deeper floor, so the camera looks a little further forward to keep them on screen.
 export const camZ = (k = 1) => CAM.z + 2.4 * (k - 1);
-export const STRIP = { W: 21, y: 2.1, h: 1.7 };
+export const STRIP = { W: 21, y: 4.25, h: 1.32 };
 export const WELL = { x: -12.6, z: -0.3, y0: 0.5, y1: 6.2 };
-export const PANEL = { x: 1.4, y: 8.0, z: -0.5, w: 8.0, h: 4.5 };
+export const PANEL = { x: 0, y: 6.95, z: -0.5, w: 21, h: .65 };
 
 // ---- bot size, in screen pixels --------------------------------------------------------------------------------------
 export const BOTPX = { def: 64, min: 32, max: 160 };      // CSS px tall: a dime to an inch and a half
 export const clampBotPx = (n) => (Number.isFinite(n) && n > 0 ? Math.min(BOTPX.max, Math.max(BOTPX.min, n)) : BOTPX.def);
 // Leave space for the foreground lane on compact canvases and cap the cast on large monitors.
+export const studioZoom = (width, height, reduced) => Math.min(1, width / height / (reduced || width < 720 ? 1.92 : 1.78));
 export const studioBotPx = (height) => Math.round(Math.min(94, Math.max(32, height / 8)));
 export const REF_H = 900;                                  // the canvas height the layout below is drawn for
 
@@ -31,7 +32,7 @@ export const layoutK = (px, cssH) => (clampBotPx(px) / BOTPX.def) * (REF_H / css
 // ---- the layout for a bot of a given size ----------------------------------------------------------------------------
 // foot: a bot's footprint on the floor, as half-width and half-depth of an ellipse. Two bots crowd each other when their
 //   footprints overlap. The widest crew body is Quill at about 0.6 units at the design size.
-// Slots are feet positions [x, y, z]. The five agents park in one row and take the same x in the curtain-call row, with the
+// Slots are feet positions [x, y, z]. Six fixed desks match the homepage lineup. In the curtain-call row the
 // director's slot at the left end of it, so the gaps between them are the same in both rows:
 //   park: its own resting slot when idle. The director stands on its riser behind, in the gap in the middle of the row
 //   lane: where it steps forward to work. x follows its span. Bots that work at the same time have different lanes,
@@ -47,8 +48,8 @@ const HOLD_XS = [-8.4, -5.6, -2.8, 0, 2.8, 5.6, 8.4];
 export function layoutFor(k = 1) {
   const foot = { rx: 0.7 * k, rz: 0.48 * k }, xs = Math.max(1, Math.min(k, 1.6));   // the rows spread as the bots grow, so a bot still fits in the gaps (up to 1.6x, which keeps the rows on screen)
   const Z = { riser: 0.4 * k, park: 1.4 * k, a: 3.7 * k, b: 4.9 * k, c: 6.1 * k, hold: 4.3 * k };
-  const riser = { x: 0, z: Z.riser, w: 3.2 * k, d: 1.1 * k, h: 0.45 * k };
-  const park = (name) => [ROW_X[ROW.indexOf(name)] * xs, 0, Z.park];
+  const riser = { x: -2, z: Z.riser, w: 3.1, d: 1.7, h: .35 * k };
+  const park = (name) => [[-10,-6,2,6,10][ROW.indexOf(name)], 0, Z.park];
   const coda = (name) => [(name === 'director' ? DIRECTOR_CODA_X : ROW_X[ROW.indexOf(name)]) * xs, 0, Z.c];
   const slot = (name, z) => ({ lane: { z }, hold: { z: Z.hold, xs: HOLD_XS.map((x) => x * xs) }, park: park(name), coda: coda(name) });
   return {

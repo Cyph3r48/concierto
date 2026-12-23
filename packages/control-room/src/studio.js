@@ -1,53 +1,52 @@
-// The wall behind the edit timeline. Static details share geometry and draw calls.
-import * as THREE from 'three';
+import { HANDOFF } from './choreo.js';
+// The editing desks stay put while the crew moves to the relevant time range.
+import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PANEL, STRIP } from './world.js';
+import { cast } from './identity.ts';
 
 export function buildStudio(group, panel) {
-  const graphite = new THREE.MeshStandardMaterial({ color: '#323653', roughness: .58 });
-  const trim = new THREE.MeshBasicMaterial({ color: '#9984fb', toneMapped: false });
-  function cabinet(parent, mat, w, h, d, x, y, z) {
-    const box = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, .28), mat);
-    box.position.set(x,y,z);
-    parent.add(box);
+  const metal = new T.MeshStandardMaterial({ color:'#091527', roughness:.4, metalness:.55 });
+  const edge = new T.MeshBasicMaterial({color:'#177ee0',toneMapped:false});
+  function slab(parent, material, w,h,d,x,y,z) {
+    const object = new T.Mesh(new RoundedBoxGeometry(w,h,d,2,.14),material);
+    object.position.set(x,y,z);
+    parent.add(object);
+    return object;
   }
-  cabinet(panel, trim, PANEL.w+.52, PANEL.h+.52, .32, 0,0,-.39);
-  cabinet(panel, graphite, PANEL.w+.45, PANEL.h+.45, .4, 0,0,-.22);
-  cabinet(group, graphite, STRIP.W+.7, STRIP.h+.72, .52, 0,STRIP.y,-.34);
-  cabinet(group, trim, STRIP.W+.32, .055, .11, 0,STRIP.y-1.12,-.06);
+  slab(panel,metal,PANEL.w+.38,PANEL.h+.34,.34,0,0,-.19);
+  slab(group,metal,STRIP.W+.6,STRIP.h+.6,.38,0,STRIP.y,-.21);
+  slab(group,edge,STRIP.W,.028,.04,0,STRIP.y-STRIP.h/2-.25,.01);
 
-  // Acoustic fins, studio monitors and inset violet lighting.
-  const fins = new THREE.InstancedMesh(new THREE.BoxGeometry(.39,14,.6), graphite, 72);
-  const matrix = new THREE.Matrix4();
-  for (let i=0; i<fins.count; i++) fins.setMatrixAt(i, matrix.makeTranslation((i-35.5)*.54,6,-6));
-  group.add(fins);
-  const cone = new THREE.MeshStandardMaterial({ color: '#101124', roughness: .38 });
-  for (const side of [-1,1]) {
-    const x = PANEL.x + side*6.1;
-    cabinet(group, graphite, 2.25, 4.4, 1.25, x,7.6,-1.55);
-    for (const [y,r] of [[6.92,.8],[8.72,.41]]) {
-      const driver = new THREE.Mesh(new THREE.SphereGeometry(r,24,12),cone);
-      driver.scale.z=.29;
-      driver.position.set(x,y,-.93);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(r,.035,6,32),trim);
-      ring.position.copy(driver.position);
-      group.add(driver,ring);
-    }
-    cabinet(group, trim, .085, 10, .1, side*12.8,5,-5.5);
-    cabinet(group, trim, .085, 8, .1, side*13.2,4,-5.5);
+  // Long and short ticks on the same time axis as the cut.
+  const ticks = new T.InstancedMesh(new T.BoxGeometry(.018,1,.01),edge,101);
+  const m = new T.Matrix4();
+  for(let i=0;i<=100;i++){
+    const h = i%10===0 ? .18 : i%5===0 ? .11 : .06;
+    ticks.setMatrixAt(i,m.makeScale(1,h,1).setPosition((i/100-.5)*STRIP.W,STRIP.y+STRIP.h/2+.05+h/2,.03));
   }
-  // The two banks reflect edit intensity, not measured audio levels.
-  const bars = new THREE.InstancedMesh(new THREE.BoxGeometry(.14,1,.08), new THREE.MeshBasicMaterial(), 40);
-  bars.frustumCulled = false;
-  for (let i=0; i<bars.count; i++) bars.setColorAt(i, new THREE.Color(i%20<14?'#7c72d4':'#5cbbcb'));
-  group.add(bars);
-  return (gain, time) => {
-    for (let i=0; i<bars.count; i++) {
-      const j = i%20;
-      const h = .1+(.4+gain*1.6)*Math.abs(Math.sin(j*.52+time)*Math.cos(j*2.3+time*.67));
-      matrix.makeScale(1,h,1).setPosition((i<20?-1:1)*(6.6+j*.25),4.1,-4.8);
-      bars.setMatrixAt(i,matrix);
-    }
-    bars.instanceMatrix.needsUpdate = true;
+  group.add(ticks);
+  const desks = Object.keys(cast).map(actor=>{
+    const dock = new T.Group();
+    group.add(dock);
+    const line = new T.MeshBasicMaterial({color:cast[actor][1],toneMapped:false,transparent:true});
+    slab(dock,metal,3.42,.16,1.96,0,-.04,0);
+    slab(dock,line,2.95,.045,.05,0,.015,.984);
+    return {actor,dock,line};
+  });
+  return {
+    place(layout){
+      for(const {actor,dock} of desks) {
+        const [x,y,z]=layout.slots[actor].park;
+        dock.position.set(x,y,z);
+      }
+    },
+    update(s){
+      const last=s.handoffs.at(-1);
+      for(const {actor,line} of desks){
+        const active=s.endAt==null && (s.bots[actor].state!=='idle'||(last?.to===actor && s.now-last.t<HANDOFF.depart));
+        line.opacity=active?1:.38;
+      }
+    },
   };
 }

@@ -17,13 +17,14 @@ const floorFrag = /* glsl */`
   uniform vec3 uPos[${LIGHTS}]; uniform vec3 uCol[${LIGHTS}];
   varying vec3 vW;
   void main() {
-    vec2 q = vW.xz * 1.25;
+    vec2 q = vW.xz * 0.54;
     vec2 g = abs(fract(q - 0.5) - 0.5) / fwidth(q);
     float line = 1.0 - min(min(g.x, g.y), 1.0);
     vec3 light = vec3(0.0);
     for (int i = 0; i < ${LIGHTS}; i++) { vec3 d = vW - uPos[i]; light += uCol[i] * exp(-dot(d.xz, d.xz) / (0.5 + uPos[i].y * 0.9)); }
-    float far = exp(-length(vW.xz) * 0.035);
-    vec3 col = vec3(0.023, 0.025, 0.061) * far + vec3(0.024, 0.02, 0.05) * line + light * (0.095 + line * 0.4);
+    float fade = smoothstep(-4.0, 3.5, vW.z) * (1.0 - smoothstep(8.0, 19.0, length(vW.xz)));
+    vec3 col = vec3(0.0003,0.001,0.004) + vec3(0.005,0.14,0.68) * line * fade;
+    col += light * 0.044 + vec3(0.0,0.007,0.026) * fade;
     gl_FragColor = vec4(col, 1.0);
   }`;
 const floorVert = /* glsl */`varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
@@ -33,11 +34,11 @@ const panelFrag = /* glsl */`
   varying vec2 vUv;
   void main() {
     vec3 img = texture2D(uTex, vec2(vUv.x, 0.5)).rgb * (0.55 + 0.6 * smoothstep(0.0, 1.0, vUv.y));
-    float vig = smoothstep(0.85, 0.25, length((vUv - 0.5) * vec2(1.0, 1.4)));
+    float vig = 1.0 - smoothstep(0.55, 0.85, length(vUv - 0.5));
     float fin = step(vUv.x, uFinal), prox = step(vUv.x, uProxy) * 0.16;
     vec3 col = img * 3.2 * vig * max(fin * (0.75 + 0.35 * uDone), prox);
-    col += vec3(1.0, 0.85, 0.65) * exp(-abs(vUv.x - uFinal) * 120.0) * uRendering * 0.7;
-    col += vec3(0.021, 0.022, 0.05);
+    col += vec3(0.08, 0.55, 1.0) * exp(-abs(vUv.x - uFinal) * 120.0) * uRendering * 0.7;
+    col += vec3(0.003, 0.016, 0.044);
     gl_FragColor = vec4(col, 1.0);
   }`;
 
@@ -45,7 +46,7 @@ const panelFrag = /* glsl */`
 function footage(src, out) {
   const scene = Math.floor(src / 9.5);
   const h = (Math.sin(scene * 12.9898) * 43758.5453) % 1;
-  const tones = [[0.30, 0.34, 0.42], [0.46, 0.36, 0.30], [0.24, 0.30, 0.34], [0.38, 0.40, 0.44], [0.30, 0.27, 0.36]];
+  const tones = [[.012,.21,.65],[.025,.13,.4],[.025,.37,.55],[.12,.16,.65],[.012,.27,.83]];
   const t = tones[Math.floor(Math.abs(h) * tones.length)];
   const k = 0.34 + 0.04 * Math.sin(src * 0.8) + 0.05 * Math.sin(src * 0.23);
   return out.setRGB(t[0] * k, t[1] * k, t[2] * k);
@@ -59,10 +60,10 @@ export class Stage {
     floor.rotation.x = -Math.PI / 2; this.group.add(floor);
 
     // The director's riser: a low dark podium behind the crew, with a faint lit edge.
-    this.riser = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: '#252342', roughness: 0.75, metalness: 0, envMapIntensity: 0.3 }));
-    this.riser.add(new THREE.LineSegments(new THREE.EdgesGeometry(this.riser.geometry), new THREE.LineBasicMaterial({ color: 0xb79bff, transparent: true, opacity: 0.55 })));
+    this.riser = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: '#08152c', roughness: 0.75, metalness: 0, envMapIntensity: 0.3 }));
+    this.riser.add(new THREE.LineSegments(new THREE.EdgesGeometry(this.riser.geometry), new THREE.LineBasicMaterial({ color: 0x2798ff, transparent: true, opacity: 0.55 })));
     this.group.add(this.riser);
-    this.setLayout(LAYOUT);
+
 
     // The score: one instanced quad per half-second of source.
     this.slices = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), SLICES);
@@ -81,7 +82,7 @@ export class Stage {
     this.thumbs = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.7, 0.7), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), 8);
     const m = new THREE.Matrix4();
     for (let i = 0; i < 8; i++) {
-      m.makeRotationY(0.35).setPosition(WELL.x + (i % 2 ? 0.14 : -0.14), WELL.y0 + i * (WELL.y1 - WELL.y0) / 7, WELL.z - 0.2 + (i % 3) * 0.15);
+      m.makeRotationY(0.35).setPosition(WELL.x, WELL.y0 + i * (WELL.y1 - WELL.y0) / 7, WELL.z);
       this.thumbs.setMatrixAt(i, m); this.thumbs.setColorAt(i, new THREE.Color(0.1, 0.1, 0.1));
     }
     this.group.add(this.thumbs);
@@ -92,11 +93,12 @@ export class Stage {
     this.panelU = { uTex: { value: this.tex }, uFinal: { value: 0 }, uProxy: { value: 0 }, uRendering: { value: 0 }, uGain: { value: 0 }, uDone: { value: 0 } };
     const pg = new THREE.PlaneGeometry(PANEL.w, PANEL.h);
     this.panel = new THREE.Mesh(pg, new THREE.ShaderMaterial({ uniforms: this.panelU, vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`, fragmentShader: panelFrag }));
-    this.panel.position.set(PANEL.x, PANEL.y, PANEL.z); this.panel.rotation.y = -0.16;
+    this.panel.position.set(PANEL.x, PANEL.y, PANEL.z); this.panel.rotation.y = 0;
     this.frameMat = new THREE.LineBasicMaterial({ color: 0x000000, blending: THREE.AdditiveBlending, transparent: true, toneMapped: false });
     this.panel.add(new THREE.LineSegments(new THREE.EdgesGeometry(pg), this.frameMat));
     this.group.add(this.panel);
-    this.meters = buildStudio(this.group, this.panel);
+    this.studio = buildStudio(this.group, this.panel);
+    this.setLayout(LAYOUT);
     this.panel.updateMatrixWorld();
     this.texVersion = null; this.dropVersion = null;
   }
@@ -121,6 +123,7 @@ export class Stage {
 
   // The director's podium follows the bot's size (it is the one prop in the crew's own scale).
   setLayout(L) {
+    this.studio.place(L);
     const r = L.riser;
     this.riser.scale.set(r.w, r.h, r.d); this.riser.position.set(r.x, r.h / 2, r.z);
   }
@@ -130,7 +133,7 @@ export class Stage {
   // fx: { sparks, now, gain, reduced }. Emits the dropped-footage and the finale's frame stream.
   update(s, fx) {
     const { now, gain } = fx;
-    this.meters(gain, fx.reduced || s.doneAt != null || s.stopped ? 0 : now * 2);
+    this.studio.update(s);
     if (this.dur !== s.duration) { this.dur = s.duration; this.layoutCache.clear(); for (let i = 0; i < SLICES; i++) footage((i + 0.5) * s.duration / SLICES, this.sliceColor[i]); }
     const cur = this.cache(s.layout, s.duration), prev = this.cache(s.prevLayout, s.duration);
     const m = s.layout ? Math.min(1, Math.max(0, (now - s.layoutT) / 1.6)) : 1;
@@ -194,7 +197,7 @@ export class Stage {
     this.panelU.uProxy.value = r.kind === 'proxy' ? r.progress : s.finalT != null ? 1 : 0;
     this.panelU.uRendering.value = r.kind === 'final' && r.progress < 1 ? 1 : 0;
     this.panelU.uDone.value = s.doneAt != null ? 1 : 0;
-    this.frameMat.color.setRGB(1, 0.9, 0.75).multiplyScalar(0.25 + 0.5 * gain + (r.kind && r.progress < 1 ? 0.4 : 0));
+    this.frameMat.color.setRGB(.045, .4, 1).multiplyScalar(0.25 + 0.5 * gain + (r.kind && r.progress < 1 ? 0.4 : 0));
   }
 
   // Clip tiles in flight: a short hop from the strip to the clip's place in the preview. Light on purpose:
