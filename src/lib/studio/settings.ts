@@ -2,7 +2,8 @@
  * The saved AI-model settings: which provider and model each agent uses, how Ollama Cloud is reached, the Ollama host and the three API keys.
  *
  * One file, `data/settings.json` (override with STUDIO_SETTINGS), mode 0600, written atomically. `data/` is not in git.
- * The file is `{version: 2, llm: {agents: {<agent>: {provider, model}}, connections: {keys, ollamaHost, ollamaVia}}}`; a version 1 file
+ * The file is `{version: 2, llm: {agents: {<agent>: {provider, model}}, connections: {keys, ollamaHost, ollamaVia}}, studio: {vidlab, apify, elevenlabs}}`
+ * (`studio` holds the provider keys of `provider-keys.ts`, and is left out when empty); a version 1 file
  * (one provider for every agent, a model list per provider) is converted when it is read and rewritten as version 2 at the next save.
  * The environment always wins: `MAESTRO_LLM` and `MAESTRO_MODEL` (one provider and model for every agent) and `MAESTRO_MODEL_<AGENT>`
  * beat what the page saved, and the page shows which one is in force. Every other variable beats the saved value for its own field.
@@ -19,6 +20,10 @@ import { agentModel, canonicalModel, DEFAULT_OLLAMA_HOST, isLoopbackHost, LLM_RO
 import type { AgentChoice, OllamaConnection, Provider } from "../../../packages/editor/src/llm-config.ts";
 import type { LLMRole } from "../../../packages/editor/src/types.ts";
 import { PROJECT_ROOT } from "../env.ts";
+import { applyProviderKeyPatch, parseSavedProviderKeys, type ProviderKeyPatch, type SavedProviderKeys } from "./provider-keys.ts";
+import { KEY_RE, parseKey, SettingsError } from "./settings-input.ts";
+
+export { SettingsError };
 
 /** One agent's saved choice. No `model`: the provider's default. */
 export interface SavedAgent {
@@ -53,18 +58,10 @@ export interface LLMPatch {
   ollamaKey?: string | null;
 }
 
-/** A refusal with words the operator can act on. The route answers it with `status`. */
-export class SettingsError extends Error {
-  constructor(message: string, readonly status: 400 | 409 = 400) {
-    super(message);
-  }
-}
-
 export const DEFAULT_SETTINGS_FILE = join(PROJECT_ROOT, "data", "settings.json");
 export const settingsPath = (): string => process.env.STUDIO_SETTINGS?.trim() || DEFAULT_SETTINGS_FILE;
 
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$/;
-const KEY_RE = /^[\x21-\x7e]{8,400}$/;
 const isSet = (v: string | undefined): v is string => v !== undefined && v.trim() !== "";
 
 // ---------------------------------------------------------------------------
@@ -137,12 +134,6 @@ export function normalizeOllamaHost(value: string): string {
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new SettingsError("The Ollama address must start with http:// or https://.");
   if (url.username || url.password || url.search || url.hash) throw new SettingsError("The Ollama address cannot carry a password, a query or a fragment.");
   return `${url.origin}${stripV1(url.pathname)}`;
-}
-
-function parseKey(v: unknown, label: string): string | null {
-  if (v === null || v === "") return null;
-  if (typeof v !== "string" || !KEY_RE.test(v.trim())) throw new SettingsError(`${label} must be 8 to 400 visible characters with no spaces.`);
-  return v.trim();
 }
 
 export function parsePatch(body: Record<string, unknown>): LLMPatch {
@@ -347,6 +338,9 @@ export interface SettingsStore {
   update(patch: LLMPatch): SavedLLM;
   /** `base` with the saved values filled in. Called at the start of each job and each status check. */
   llmEnv(base?: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
+  /** The saved provider keys, for this process only: none of them is part of `llmEnv`. */
+  providerKeys(): SavedProviderKeys;
+  updateProviderKeys(patch: ProviderKeyPatch): SavedProviderKeys;
   /** Where the settings live, for the page to say so. Null for the in-memory store. */
   path: string | null;
 }
@@ -354,28 +348,48 @@ export interface SettingsStore {
 const EMPTY: SavedLLM = { agents: {}, connections: {} };
 
 export function createSettingsStore(path: string | null): SettingsStore {
-  let memory: SavedLLM = EMPTY;
-  const read = (): { saved: SavedLLM; problem: string | null } => {
-    if (path === null) return { saved: memory, problem: null };
-    if (!existsSync(path)) return { saved: EMPTY, problem: null };
+  let memory: { saved: SavedLLM; studio: SavedProviderKeys } = { saved: EMPTY, studio: {} };
+  const load = (): { saved: SavedLLM; studio: SavedProviderKeys; problem: string | null } => {
+    if (path === null) return { ...memory, problem: null };
+    if (!existsSync(path)) return { saved: EMPTY, studio: {}, problem: null };
     try {
-      return { saved: parseSaved(JSON.parse(readFileSync(path, "utf8"))), problem: null };
+      const raw: unknown = JSON.parse(readFileSync(path, "utf8"));
+      return { saved: parseSaved(raw), studio: parseSavedProviderKeys(asObject(raw).studio), problem: null };
     } catch {
-      return { saved: EMPTY, problem: `${path} is not valid JSON, so no saved setting is in use. Fix or delete it, then save again.` };
+      return { saved: EMPTY, studio: {}, problem: `${path} is not valid JSON, so no saved setting is in use. Fix or delete it, then save again.` };
     }
+  };
+  /** What a save starts from: both halves, so that writing one keeps the other. */
+  const loadForWrite = () => {
+    const current = load();
+    if (current.problem) throw new SettingsError(current.problem, 409);
+    return current;
+  };
+  const save = (saved: SavedLLM, studio: SavedProviderKeys) => {
+    if (path === null) memory = { saved, studio };
+    else writeAtomic(path, `${JSON.stringify({ version: 2, llm: saved, ...(Object.keys(studio).length ? { studio } : {}) }, null, 2)}\n`);
+  };
+  const read = (): { saved: SavedLLM; problem: string | null } => {
+    const { saved, problem } = load();
+    return { saved, problem };
   };
   return {
     path,
     read,
     update(patch) {
-      const { saved, problem } = read();
-      if (problem) throw new SettingsError(problem, 409);
+      const { saved, studio } = loadForWrite();
       const next = applyPatch(saved, patch);
-      if (path === null) memory = next;
-      else writeAtomic(path, `${JSON.stringify({ version: 2, llm: next }, null, 2)}\n`);
+      save(next, studio);
       return next;
     },
     llmEnv: (base = process.env) => mergeLLMEnv(base, read().saved),
+    providerKeys: () => ({ ...load().studio }),
+    updateProviderKeys(patch) {
+      const { saved, studio } = loadForWrite();
+      const next = applyProviderKeyPatch(studio, patch);
+      save(saved, next);
+      return { ...next };
+    },
   };
 }
 

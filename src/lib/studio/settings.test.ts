@@ -249,3 +249,51 @@ describe("Ollama Cloud: direct with a key, or through the app on this computer",
     expect(() => patch({ agents: { critic: { provider: "ollama" } }, ollama_connection: "local-app", ollama_host: "https://ollama.com/v1", allow_remote_host: true })).toThrow(/ollama\.com itself/);
   });
 });
+
+describe("Studio provider keys in the same file", () => {
+  const VID = "DUMMY-VIDLAB-0123456789";
+  const APY = "DUMMY-APIFY-0123456789";
+  const readJson = (file: string) => JSON.parse(readFileSync(file, "utf8"));
+
+  test("saving one half keeps the other, and an empty `studio` is left out", () => {
+    const file = join(root, "keys.json");
+    const store = createSettingsStore(file);
+    store.updateProviderKeys({ vidlab: VID });
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    store.update(parsePatch({ agents: { critic: { provider: "pi" } }, anthropic_key: KEY }));
+    expect(readJson(file).studio).toEqual({ vidlab: VID });
+    expect(store.updateProviderKeys({ apify: APY })).toEqual({ vidlab: VID, apify: APY });
+    expect(readJson(file)).toMatchObject({ version: 2, llm: { agents: { critic: { provider: "pi" } }, connections: { anthropicKey: KEY } }, studio: { vidlab: VID, apify: APY } });
+    expect(createSettingsStore(file).providerKeys()).toEqual({ vidlab: VID, apify: APY });
+    store.updateProviderKeys({ vidlab: null, apify: null });
+    expect("studio" in readJson(file)).toBe(false);
+    expect(store.read().saved.connections.anthropicKey).toBe(KEY);
+  });
+
+  test("saving a key migrates a version 1 file without losing its model settings", () => {
+    const file = join(root, "keys-v1.json");
+    writeFileSync(file, JSON.stringify({ version: 1, llm: { provider: "openai", models: { openai: { critic: "gpt-5-mini" } }, openaiKey: "sk-saved-0123456789" } }));
+    createSettingsStore(file).updateProviderKeys({ vidlab: VID });
+    expect(readJson(file)).toMatchObject({ version: 2, llm: { agents: { critic: { provider: "openai", model: "gpt-5-mini" } }, connections: { openaiKey: "sk-saved-0123456789" } }, studio: { vidlab: VID } });
+  });
+
+  test("a file that is not JSON is not written over", () => {
+    const file = join(root, "keys-bad.json");
+    writeFileSync(file, "{ nope");
+    const store = createSettingsStore(file);
+    expect(store.providerKeys()).toEqual({});
+    expect(() => store.updateProviderKeys({ vidlab: VID })).toThrow(expect.objectContaining({ status: 409 }));
+    expect(readFileSync(file, "utf8")).toBe("{ nope");
+  });
+
+  test("the memory store keeps both, and the keys reach neither llmEnv, the editor child nor the model settings view", () => {
+    const store = createSettingsStore(null);
+    store.updateProviderKeys({ vidlab: VID, apify: APY });
+    store.update(parsePatch({ agents: { critic: { provider: "pi" } } }));
+    expect(store.providerKeys()).toEqual({ vidlab: VID, apify: APY });
+    expect(store.read().saved.agents.critic).toEqual({ provider: "pi" });
+    const env = store.llmEnv({ PATH: "/bin" });
+    const everything = JSON.stringify([env, editorEnv(false, env), describeLLM({}, store.read().saved), store.read()]);
+    expect(everything).not.toContain("DUMMY-");
+  });
+});
