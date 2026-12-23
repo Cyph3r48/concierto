@@ -351,7 +351,7 @@ Where the specification was ambiguous or could not be met, the safer reading was
   does not). They are documents, not shipped UI, and were left alone.
 - Docker base image is a floating tag, the container runs as root, and `EXPOSE` is moot because
   the app listens on `127.0.0.1` only. Not changed.
-- The `.env` file is read by provider code on demand; a real key file is outside this review.
+- The `.env` file is read on demand, for the provider keys (`ownerEnv` in `src/lib/studio/provider-keys.ts`); a real key file is outside this review.
 - **Unverified:** the Pinterest lightbox's unavailable state was type-checked and built but not
   driven in a browser; the tile and the vertical player were.
 - **Unverified:** the 500 MB streaming cap of the import route (a test would need a 500 MB body).
@@ -537,5 +537,11 @@ The page lets the owner connect providers (the three API keys, how Ollama Cloud 
 10. **Not done.** The keys are not encrypted at rest and there is no OS keychain integration. The
    `Test connections` call with a real model was exercised only against a fake server, except for the one
    live check noted below.
+11. **The Studio's provider keys** (VidLab, Apify, ElevenLabs; `src/lib/studio/provider-keys.ts`) are saved
+    in the same file, under `studio`, with the same mode, atomic write and refusal to overwrite bad JSON.
+    They are write-only too: a description says only `"saved" | "env" | null`. They are not part of
+    `llmEnv`, so no child process is given them from the file. A variable in `.env` or the environment
+    wins over the saved key, and each key still goes only to its own provider's origin, with redirects
+    refused. A saved key is used by the next call, with no restart.
 
 The live provider paths were not exercised here (no keys, no network), with one exception: on 2026-12-20 one mixed run asked the ChatGPT subscription (through Pi) and Ollama Cloud (through the local Ollama app) for one tiny answer each and both answered. Claude, OpenAI and Ollama Cloud direct were not called.
