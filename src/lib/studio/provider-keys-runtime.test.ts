@@ -73,3 +73,45 @@ describe("a missing key is not a provider that could not be reached", () => {
     }
   });
 });
+
+describe("what was cached for one key is not served for another", () => {
+  let key: string | null = null;
+  const apiKey = () => {
+    if (!key) throw new ProviderKeyMissing("no key");
+    return key;
+  };
+  /** Answers with the balance and the voice of whichever key asks. */
+  const accounts = (async (_input: string | URL | Request, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    const who = (headers.get("authorization") ?? headers.get("xi-api-key"))!.endsWith("B") ? "B" : "A";
+    return Response.json({ data: { available_usd: who === "A" ? 1 : 2 }, voices: [{ voice_id: `voice000${who}`, name: who }] });
+  }) as typeof fetch;
+
+  test("VidLab's balance, a cached error included", async () => {
+    const vidlab = createVidlab({ apiKey, fetch: accounts });
+    key = null;
+    expect((await vidlab.balance()).error).toBe("no key");
+    key = "DUMMY-KEY-A";
+    expect(vidlab.cachedBalance()).toBeNull();
+    expect((await vidlab.balance()).usd).toBe(1);
+    expect(vidlab.cachedBalance()?.usd).toBe(1);
+    key = "DUMMY-KEY-B";
+    expect(vidlab.cachedBalance()).toBeNull();
+    expect((await vidlab.balance()).usd).toBe(2);
+    key = null;
+    expect(vidlab.cachedBalance()).toBeNull();
+    expect((await vidlab.balance()).usd).toBeNull();
+  });
+
+  test("ElevenLabs' voices", async () => {
+    const elevenlabs = createElevenLabs({ apiKey, previewDir: root, fetch: accounts });
+    const names = async () => (await elevenlabs.voices()).map((v) => v.name);
+    key = "DUMMY-KEY-A";
+    expect(await names()).toContain("A");
+    key = "DUMMY-KEY-B";
+    expect(elevenlabs.voicesFetchedAt()).toBeNull();
+    expect(await names()).not.toContain("A");
+    key = null;
+    await expect(elevenlabs.voices()).rejects.toBeInstanceOf(ProviderKeyMissing);
+  });
+});

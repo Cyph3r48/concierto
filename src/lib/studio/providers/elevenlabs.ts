@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:f
 import { dirname, join } from "node:path";
 import { approvedOrigin, createAuthedFetch, RedirectRefused } from "../net/authed-fetch.ts";
 import { type Downloader, downloader as defaultDownloader } from "../net/downloader.ts";
-import { type EnvLookup, ownerEnv } from "../provider-keys.ts";
+import { currentKey, type EnvLookup, ownerEnv } from "../provider-keys.ts";
 
 export const ELEVENLABS_BASE_URL = "https://api.elevenlabs.io";
 export const STS_MODEL = "eleven_multilingual_sts_v2";
@@ -142,9 +142,19 @@ export function createElevenLabs(options: ElevenLabsOptions): ElevenLabsClient {
   const now = options.now ?? (() => new Date());
   const rate = options.usdPerThousandCredits ?? DEFAULT_USD_PER_1K_CREDITS;
 
-  let listed: { at: number; voices: Known[] } | null = null;
-  /** Voices asked for by id that the list does not hold. */
-  const extra = new Map<string, Known | null>();
+  interface Account {
+    key: string;
+    listed: { at: number; voices: Known[] } | null;
+    /** Voices asked for by id that the list does not hold. */
+    extra: Map<string, Known | null>;
+  }
+  let account: Account = { key: "", listed: null, extra: new Map() };
+  /** The voices of the key in force: another key is another account, and starts empty. */
+  const cache = (): Account => {
+    const key = currentKey(options.apiKey);
+    if (key !== account.key) account = { key, listed: null, extra: new Map() };
+    return account;
+  };
   const fetching = new Map<string, Promise<{ file: string; mime: string } | null>>();
 
   /** One call. Turns a refusal or a network failure into an `ElevenLabsError`. */
@@ -168,6 +178,7 @@ export function createElevenLabs(options: ElevenLabsOptions): ElevenLabsClient {
   };
 
   const byId = async (id: string): Promise<Known | null> => {
+    const { extra } = cache();
     if (extra.has(id)) return extra.get(id)!;
     try {
       const known = parseVoice(await (await call(`/v1/voices/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(10_000) })).json());
@@ -181,7 +192,8 @@ export function createElevenLabs(options: ElevenLabsOptions): ElevenLabsClient {
   };
 
   const known = async (): Promise<Known[]> => {
-    if (listed && now().getTime() - listed.at < VOICES_TTL_MS) return listed.voices;
+    const held = cache();
+    if (held.listed && now().getTime() - held.listed.at < VOICES_TTL_MS) return held.listed.voices;
     const body = (await (await call("/v1/voices", { signal: AbortSignal.timeout(10_000) })).json()) as unknown;
     const rows = isRecord(body) && Array.isArray(body.voices) ? body.voices : [];
     const voices = rows.map(parseVoice).filter((v): v is Known => v !== null);
@@ -193,7 +205,7 @@ export function createElevenLabs(options: ElevenLabsOptions): ElevenLabsClient {
     // The quick picks first, in their own order; then by name.
     const rank = (v: Known) => (v.voice.preset ? PRESET_VOICES.indexOf(v.voice.voice_id) : PRESET_VOICES.length);
     voices.sort((a, b) => rank(a) - rank(b) || a.voice.name.localeCompare(b.voice.name));
-    listed = { at: now().getTime(), voices };
+    held.listed = { at: now().getTime(), voices };
     return voices;
   };
 
@@ -212,6 +224,7 @@ export function createElevenLabs(options: ElevenLabsOptions): ElevenLabsClient {
     },
 
     voicesFetchedAt() {
+      const { listed } = cache();
       return listed ? new Date(listed.at).toISOString() : null;
     },
 

@@ -30,6 +30,7 @@ import { MODEL_KINDS } from "../../../../apps/studio/src/lib/contract.ts";
 import { approvedOrigin, createAuthedFetch, RedirectRefused } from "../net/authed-fetch.ts";
 import { DownloadError, type Downloader, downloader as defaultDownloader } from "../net/downloader.ts";
 import { redactUrl } from "../net/policy.ts";
+import { currentKey } from "../provider-keys.ts";
 import { VIDLAB_BASE_URL } from "./assist.ts";
 
 export const MODELS_TTL_MS = 60 * 60 * 1000;
@@ -304,7 +305,8 @@ export function createVidlab(options: VidlabOptions): VidlabClient {
   const db = options.db;
 
   const catalogue = new Map<ModelKind, { at: number; models: CatalogModel[] }>();
-  let lastBalance: Balance | null = null;
+  /** The balance, and the key it was read with: another key is another account. */
+  let lastBalance: { key: string; balance: Balance } | null = null;
   /** Uploads in flight, by content hash: two clips that share a hero send it once. */
   const uploading = new Map<string, Promise<Upload>>();
 
@@ -330,6 +332,8 @@ export function createVidlab(options: VidlabOptions): VidlabClient {
     const code = isRecord(error) && typeof error.code === "string" ? error.code : null;
     throw new VidlabError(message, res.status, code, res.status === 429 || res.status >= 500);
   };
+
+  const balanceFor = (key: string): Balance | null => (lastBalance?.key === key ? lastBalance.balance : null);
 
   const models: VidlabClient["models"] = async (kind) => {
     const hit = catalogue.get(kind);
@@ -367,20 +371,24 @@ export function createVidlab(options: VidlabOptions): VidlabClient {
     },
 
     async balance({ maxAgeMs = BALANCE_TTL_MS } = {}) {
-      if (lastBalance && now().getTime() - Date.parse(lastBalance.fetched_at) < maxAgeMs) return lastBalance;
+      const key = currentKey(options.apiKey);
+      const hit = balanceFor(key);
+      if (hit && now().getTime() - Date.parse(hit.fetched_at) < maxAgeMs) return hit;
+      let balance: Balance;
       const fetched_at = now().toISOString();
       try {
         const body = await call("/balance", { signal: AbortSignal.timeout(6000) });
         const data = isRecord(body) && isRecord(body.data) ? body.data : {};
         const usd = num(data.available_usd) ?? (num(data.available_cents) !== null ? num(data.available_cents)! / 100 : null);
-        lastBalance = { usd, deposits_paused: data.deposits_paused === true, error: usd === null ? "VidLab answered without a balance" : null, fetched_at };
+        balance = { usd, deposits_paused: data.deposits_paused === true, error: usd === null ? "VidLab answered without a balance" : null, fetched_at };
       } catch (err) {
-        lastBalance = { usd: null, deposits_paused: false, error: err instanceof Error ? err.message : String(err), fetched_at };
+        balance = { usd: null, deposits_paused: false, error: err instanceof Error ? err.message : String(err), fetched_at };
       }
-      return lastBalance;
+      lastBalance = { key, balance };
+      return balance;
     },
 
-    cachedBalance: () => lastBalance,
+    cachedBalance: () => balanceFor(currentKey(options.apiKey)),
 
     async uploaded(file) {
       return cachedUpload(await sha256File(file));
