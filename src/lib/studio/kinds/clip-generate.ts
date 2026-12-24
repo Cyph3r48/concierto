@@ -95,16 +95,17 @@ export function createClipGenerateKind(services: GenerateServices): JobKind<Clip
     });
 
     const wires: Wire[] = clipWiring(project, seq);
-    const unspeakable = models.some((m) => speaksLine(m, seq)) ? talkingProblem(wires) : null;
-    if (unspeakable) throw new JobError("invalid_input", unspeakable);
-    const resolved: ResolvedHandle[] | null = mode === "run" ? await resolveHandles(projectDir, wires, vidlab, { signal }) : await peekHandles(projectDir, wires, vidlab);
-    const links = { images: resolved ? linksOf(resolved, "image") : [], audios: resolved ? linksOf(resolved, "audio") : [] };
     const opening = startFrame(wires);
+    // A Talking Video uses one picture; the others are not uploaded for it.
+    const used = models.every((m) => speaksLine(m, seq)) ? wires.filter((w) => w.kind === "audio" || w === opening) : wires;
+    const resolved: ResolvedHandle[] | null = mode === "run" ? await resolveHandles(projectDir, used, vidlab, { signal }) : await peekHandles(projectDir, used, vidlab);
+    const links = { images: resolved ? linksOf(resolved, "image") : [], audios: resolved ? linksOf(resolved, "audio") : [] };
     const start = resolved?.find((r) => r.handle === opening?.handle)?.url ?? null;
     const prompt = buildClipPrompt(seq, wires);
     const slots: Slot[] = models.map((model) => ({
       name: model.id,
       model: model.id,
+      problem: speaksLine(model, seq) ? talkingProblem(wires) : null,
       input: speaksLine(model, seq)
         ? talkingInput(model, { line: seq.line, aspect_ratio: project.aspect_ratio }, { start, voice: links.audios[0] ?? null })
         : clipInput(model, { prompt, duration_s: seq.duration_s, aspect_ratio: project.aspect_ratio }, links),

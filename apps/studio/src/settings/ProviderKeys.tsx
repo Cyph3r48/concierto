@@ -2,6 +2,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { Icon } from "../components/Icon.tsx";
 import { api, describeError } from "../lib/api.ts";
+import { loadVoices } from "../lib/catalog.ts";
 import { PROVIDER_KEY_IDS, type ProviderKeyId, type ProviderKeysStatus } from "../lib/contract.ts";
 
 const PROVIDERS: Record<ProviderKeyId, { label: string; does: string; env: string; url: string; where: string }> = {
@@ -14,15 +15,18 @@ function ProviderKey({ id, state, onSave }: { id: ProviderKeyId; state: "env" | 
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [said, setSaid] = useState("");
   const p = PROVIDERS[id];
   const field = `provider-key-${id}`;
 
   async function save(key: string | null) {
     setBusy(true);
     setError(null);
+    setSaid("");
     try {
       await onSave(key);
       setDraft("");
+      setSaid(key === null ? `${p.label} key removed.` : `${p.label} key saved.`);
     } catch (err) {
       setError(describeError(err));
     } finally {
@@ -31,28 +35,32 @@ function ProviderKey({ id, state, onSave }: { id: ProviderKeyId; state: "env" | 
   }
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (draft.trim()) void save(draft.trim());
+    if (draft.trim() && !busy) void save(draft.trim());
   };
+
+  const title = (
+    <>
+      {p.label} key <span className={`llm-tag ${state ? "is-ok" : "is-wait"}`}>{state ? "Set" : "Not set"}</span>
+    </>
+  );
 
   return (
     <form className="field" onSubmit={submit}>
-      <label className="field-label" htmlFor={field}>
-        {p.label} key <span className={`llm-tag ${state ? "is-ok" : "is-wait"}`}>{state ? "Set" : "Not set"}</span>
-      </label>
+      {state === "env" ? <span className="field-label">{title}</span> : <label className="field-label" htmlFor={field}>{title}</label>}
       <span className="llm-note">{p.does}</span>
       {state === "env" ? (
-        <span className="llm-note" id={`${field}-note`}>
+        <span className="llm-note">
           Set by <code>{p.env}</code> in <code>.env</code> or your environment. That wins over anything saved here.
         </span>
       ) : (
         <>
           <div className="llm-key-row">
-            <input id={field} className="input" type="password" autoComplete="off" spellCheck={false} disabled={busy} aria-describedby={`${field}-note`} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={state === "saved" ? "Paste a new key to replace the saved one" : "Paste your key"} />
-            <button type="submit" className="btn-plain" disabled={busy || !draft.trim()}>
+            <input id={field} className="input" type="password" autoComplete="off" spellCheck={false} readOnly={busy} aria-describedby={`${field}-note`} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={state === "saved" ? "Paste a new key to replace the saved one" : "Paste your key"} />
+            <button type="submit" className="btn-plain" aria-label={`Save ${p.label} key`} disabled={busy || !draft.trim()}>
               Save key
             </button>
             {state === "saved" ? (
-              <button type="button" className="btn-plain" disabled={busy} onClick={() => void save(null)}>
+              <button type="button" className="btn-plain" aria-label={`Remove saved ${p.label} key`} disabled={busy} onClick={() => void save(null)}>
                 <Icon name="trash" />
                 Remove saved key
               </button>
@@ -66,6 +74,9 @@ function ProviderKey({ id, state, onSave }: { id: ProviderKeyId; state: "env" | 
           </span>
         </>
       )}
+      <span className="llm-note" role="status">
+        {said}
+      </span>
       {error ? (
         <p className="cap-note" role="alert">
           {error}
@@ -102,7 +113,18 @@ export function ProviderKeys() {
           {status?.problem ?? error}
         </p>
       ) : null}
-      {status ? PROVIDER_KEY_IDS.map((id) => <ProviderKey key={id} id={id} state={status.keys[id]} onSave={async (key) => setStatus(await api.saveProviderKeys({ [id]: key }))} />) : error ? null : <p className="llm-note">Checking.</p>}
+      {status ? (
+        <div className="llm-panel">
+          {PROVIDER_KEY_IDS.map((id) => (
+            <ProviderKey key={id} id={id} state={status.keys[id]} onSave={async (key) => {
+              setStatus(await api.saveProviderKeys({ [id]: key }));
+              if (id === "elevenlabs") loadVoices();
+            }} />
+          ))}
+        </div>
+      ) : error ? null : (
+        <p className="llm-note">Checking.</p>
+      )}
     </section>
   );
 }

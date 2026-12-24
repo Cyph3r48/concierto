@@ -20,16 +20,22 @@ const OTHER = model("vidra-3.0", { prompt: param({ required: true, max: 5000 }),
 const root = mkdtempSync(join(tmpdir(), "clip-generate-"));
 const projectsDir = join(root, "projects");
 const sent: GenerationRequest[] = [];
+const uploads: string[] = [];
+/** While true a generation never ends, so a job can be canceled in the middle. */
+let hang = false;
 const link = (file: string) => ({ url: `https://signed.example/${basename(file)}?sig=SIGNED`, sha256: "0", cached: false });
 const done = (id: string): Generation => ({ id, status: "succeeded", model: null, price_usd: 0.4, outputs: [{ url: "https://signed.example/out.mp4", mime: "video/mp4" }], error: null });
 const vidlab = {
   models: async () => [TALKER, OTHER],
-  upload: async (file: string) => link(file),
+  upload: async (file: string) => (uploads.push(basename(file)), link(file)),
   uploaded: async (file: string) => link(file),
   quote: async () => ({ quoted_usd: 0.4, reserved_usd: 0.4, enough_credit: true, available_usd: 10 }),
   generate: async (r: GenerationRequest) => (sent.push({ model: r.model, input: r.input }), { ...done(`g${sent.length}`), status: "running" as const }),
   get: async (id: string) => done(id),
-  wait: async (id: string) => done(id),
+  wait: async (id: string, o?: { signal?: AbortSignal }) => {
+    if (hang) await new Promise((_, no) => o?.signal?.addEventListener("abort", () => no(new Error("aborted"))));
+    return done(id);
+  },
   download: async (_id: string, dest: string) => (mkdirSync(dirname(dest), { recursive: true }), writeFileSync(dest, "mp4"), { bytes: 3, mime: "video/mp4" }),
   cachedBalance: () => null,
 } as unknown as VidlabClient;
@@ -64,22 +70,28 @@ async function clip(slug: string, refs: string[], line = "This is the softest cr
 const post = (path: string, body: unknown) => fetch(`${server.url}${path}`, { method: "POST", headers: { "content-type": "application/json", origin: server.url }, body: JSON.stringify(body) });
 
 async function generate(c: { key: string; seq_id: string }, models: string[]) {
-  sent.length = 0;
+  sent.length = uploads.length = 0;
   const res = await post("/api/jobs", { kind: "clip.generate", project: c.key, input: { seq_id: c.seq_id, models }, confirm: true });
   const { job } = (await res.json()) as { job: Job };
   if (!job) throw new Error(`refused: ${res.status}`);
+  const ended = await until(job.id, (j) => j.state === "succeeded" || j.state === "failed");
+  return { job: ended, takes: takesOf(c.key) };
+}
+const takesOf = (key: string) => readProject(key, { projectsDir }).project.sequences[0]!.takes;
+async function until(id: string, ok: (job: Job) => boolean): Promise<Job> {
   for (let i = 0; i < 200; i++) {
-    const now = ((await (await fetch(`${server.url}/api/jobs/${job.id}`)).json()) as { job: Job }).job;
-    if (now.state === "succeeded" || now.state === "failed") return { job: now, takes: readProject(c.key, { projectsDir }).project.sequences[0]!.takes };
+    const { job } = (await (await fetch(`${server.url}/api/jobs/${id}`)).json()) as { job: Job };
+    if (ok(job)) return job;
     await Bun.sleep(20);
   }
-  throw new Error("the job did not finish");
+  throw new Error("the job did not get there");
 }
 
 test("Talking Video is sent the script, the scene to open on and the voice, and nothing else", async () => {
   const { job, takes } = await generate(await clip("talk", ["creator", "jar", "scene"]), [TALKER.id]);
   expect(job.error).toBeNull();
   expect(sent).toEqual([{ model: TALKER.id, input: { text: "This is the softest cream I own.", images: [link("scene.png").url], audio: link("voice-ref.wav").url, aspect_ratio: "9:16" } }]);
+  expect(uploads.sort()).toEqual(["scene.png", "voice-ref.wav"]);
   expect(takes).toHaveLength(1);
   expect(takes[0]).toMatchObject({ status: "completed", prompt: "This is the softest cream I own.", price_usd: 0.4, params: { talking: true, images: ["@Image3=scene@v1"], audio: "@Audio1=voice-ref" } });
   // A signed link is a credential for six hours: it must not be kept in project.json.
@@ -116,4 +128,21 @@ test("a silent clip on the same model, and any other model, keep the prompt and 
 test("the listed price is for the 10 seconds it always makes, not the clip's length", () => {
   expect(clipPriceUsd(TALKER, 6)).toBe(0.4);
   expect(clipPriceUsd(OTHER, 6)).toBe(0.24);
+});
+
+test("a clip already started is collected on retry, even when its wiring can no longer make one", async () => {
+  const c = await clip("retry", ["creator"]);
+  sent.length = 0;
+  hang = true;
+  const { job } = (await (await post("/api/jobs", { kind: "clip.generate", project: c.key, input: { seq_id: c.seq_id, models: [TALKER.id] }, confirm: true })).json()) as { job: Job };
+  for (let i = 0; i < 200 && !takesOf(c.key).length; i++) await Bun.sleep(20);
+  await post(`/api/jobs/${job.id}/cancel`, {});
+  await until(job.id, (j) => j.state === "canceled");
+  hang = false;
+  await mutateProject(c.key, (p) => void (p.sequences[0]!.image_refs = ["jar"]), { projectsDir });
+  const again = (await (await post(`/api/jobs/${job.id}/retry`, { confirm: true })).json()) as { job: Job };
+  const ended = await until(again.job.id, (j) => j.state === "succeeded" || j.state === "failed");
+  expect(ended.error).toBeNull();
+  expect(takesOf(c.key)).toMatchObject([{ status: "completed" }]);
+  expect(sent).toHaveLength(1);
 });

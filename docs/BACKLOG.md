@@ -29,6 +29,9 @@ Known gaps and next work, by lane (see [`AGENTS.md`](../AGENTS.md)). When you fi
 - **"Remove saved key" in Settings discards unsaved edits** elsewhere on the page.
 - **Control Room strip after a restore.** When an older draft ships, caption and cut marks from the dropped drafts stay on the strip. Only the EDL is re-announced.
 
+- **The app cannot take the owner's own product photo.** An asset's versions are only ever generated from words, so a real product's jar and label are invented. Add an import to Reference Images that strips the photo's metadata (phone photos carry GPS) and makes a version that can be locked.
+- **A take keeps its old prompt text after a failed generation is edited and retried** (`onSubmitted` in `clip-generate.ts`, the `existing` branch). The clip itself is right.
+
 ## Design
 
 The design brief is [`design/BRIEF.md`](design/BRIEF.md). Unchecked so far:

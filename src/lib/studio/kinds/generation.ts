@@ -112,6 +112,8 @@ export interface Slot {
   name: string;
   model: string;
   input: Record<string, unknown>;
+  /** Why this must not be started as things stand. One already started is still collected. */
+  problem?: string | null;
 }
 
 export interface SlotResult {
@@ -127,6 +129,8 @@ export interface SlotResult {
 
 /** The price of a batch: the sum of each slot's own quote. */
 export async function quoteSlots(vidlab: VidlabClient, slots: readonly Slot[], label: (slot: Slot) => string): Promise<JobQuoteParts> {
+  const problem = slots.find((s) => s.problem)?.problem;
+  if (problem) throw new JobError("invalid_input", problem);
   const quotes = await Promise.all(slots.map((slot) => vidlab.quote({ model: slot.model, input: slot.input })));
   const short = quotes.find((q) => !q.enough_credit);
   if (short) {
@@ -184,6 +188,7 @@ export async function runSlots(ctx: JobContext<unknown>, services: Pick<Generate
         if (earlier?.status === "failed") id = null;
       }
       if (!id) {
+        if (slot.problem) throw new JobError("invalid_input", slot.problem);
         const quote = await vidlab.quote({ model: slot.model, input: slot.input }, { signal: ctx.signal });
         const started = await vidlab.generate({ model: slot.model, input: slot.input, max_cost_usd: quote.quoted_usd, idemKey: `${ctx.idemKey}:${slot.name}` }, { signal: ctx.signal });
         id = started.id;

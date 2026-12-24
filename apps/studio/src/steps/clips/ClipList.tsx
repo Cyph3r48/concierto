@@ -6,10 +6,12 @@
 import { useStudio } from "../../app/studio.tsx";
 import { Icon, type IconName } from "../../components/Icon.tsx";
 import { PriceButton } from "../../components/PriceButton.tsx";
+import { useCatalog } from "../../lib/catalog.ts";
 import type { Project, Sequence } from "../../lib/contract.ts";
 import { modelLabel } from "../../lib/format.ts";
 import { useActiveJobs } from "../../lib/store.ts";
-import { batchBlocker, type ClipState, clipState, clipWiring, wiringProblems } from "../../lib/wiring.ts";
+import { batchBlocker, type ClipState, clipState, clipWiring, speaksLine, talkingProblem, wiringProblems } from "../../lib/wiring.ts";
+import { tickedModels } from "./ClipRecipe.tsx";
 
 export const CLIP_JOBS = ["clip.generate"] as const;
 
@@ -33,15 +35,24 @@ function standing(seq: Sequence, state: ClipState): string {
 export function ClipList({ project, projectKey, selected, onSelect }: { project: Project; projectKey: string; selected: string | null; onSelect: (id: string) => void }) {
   const { file } = useStudio();
   const busy = new Set(useActiveJobs(projectKey, CLIP_JOBS).map((j) => j.input.seq_id));
+  const catalog = useCatalog("video");
   const blocker = batchBlocker(project);
+  /** One clip that cannot be quoted would block the price of them all, so it is left out here. */
+  const canGenerate = (s: Sequence) => {
+    if (!s.line.trim() && !s.visual.trim()) return false;
+    const wires = clipWiring(project, s);
+    const ticked = tickedModels(s, catalog);
+    const talking = catalog.models.some((m) => ticked.includes(m.id) && speaksLine(m, s));
+    return !wiringProblems(wires).length && !(talking && talkingProblem(wires));
+  };
   // Clips with nothing to pick from and nothing on the way.
   const left = project.sequences.filter((s) => {
     const state = clipState(s);
     return (state === "empty" || state === "failed") && !busy.has(s.id);
   });
-  const ready = left.filter((s) => (s.line.trim() || s.visual.trim()) && !wiringProblems(clipWiring(project, s)).length);
+  const ready = left.filter(canGenerate);
   const specs = blocker ? [] : ready.map((s) => ({ kind: "clip.generate", project: projectKey, input: { seq_id: s.id, ...(s.models?.length ? { models: s.models } : {}) } }));
-  const why = blocker ?? (left.length > ready.length ? `${left.length - ready.length} of them still ${left.length - ready.length === 1 ? "needs" : "need"} a line or a locked hero` : null);
+  const why = blocker ?? (left.length > ready.length ? `${left.length - ready.length} of them still ${left.length - ready.length === 1 ? "needs" : "need"} a line or an image: open the clip to see which` : null);
 
   return (
     <nav className="clip-list" aria-label="Clips">

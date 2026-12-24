@@ -84,14 +84,16 @@ function Models({ seq, catalog, ticked, wantsImages, wantsVoice }: { seq: Sequen
 }
 
 /** What a Talking Video of this clip will and will not use, said before it is paid for. */
-function TalkingNote({ seq, wires }: { seq: Sequence; wires: readonly Wire[] }) {
+function TalkingNote({ seq, wires, model, aspect }: { seq: Sequence; wires: readonly Wire[]; model: CatalogModel; aspect: string }) {
   const opening = startFrame(wires);
   const unused = wires.filter((w) => w.kind === "image" && w !== opening).map((w) => w.handle);
   const words = countSpokenWords(seq.line);
+  const shapes = model.params.aspect_ratio?.values;
   return (
     <p className="prompt-note">
       Talking Video says the line in one 10-second clip, {opening ? `opening on ${opening.handle} (${opening.label})` : "with a presenter the model makes up"}. The visual{unused.length ? ` and ${unused.join(", ")} are` : " is"} not sent.
       {words > TALKING_WORDS ? ` The line is ${words} words; about ${TALKING_WORDS} fit, so VidLab may refuse it.` : ""}
+      {shapes && !shapes.includes(aspect) ? ` It is not made in ${aspect}, only ${shapes.join(" or ")}.` : ""}
     </p>
   );
 }
@@ -103,7 +105,7 @@ export function ClipRecipe({ seq, d, isVoiceSource }: { seq: Sequence; d: Projec
   const wires = clipWiring(project, seq);
   const problems = wiringProblems(wires);
   const ticked = tickedModels(seq, catalog);
-  const talking = catalog.models.some((m) => ticked.includes(m.id) && speaksLine(m, seq));
+  const talking = catalog.models.find((m) => ticked.includes(m.id) && speaksLine(m, seq));
   const written = Boolean(seq.line.trim() || seq.visual.trim());
   const blocked = !written ? "Write this clip's line or visual first" : (problems[0] ?? (talking ? talkingProblem(wires) : null) ?? (!ticked.length ? "No video model is listed right now" : null));
   const script = hrefFor({ key: summary.key, step: "script" });
@@ -143,7 +145,7 @@ export function ClipRecipe({ seq, d, isVoiceSource }: { seq: Sequence; d: Projec
 
       <Models seq={seq} catalog={catalog} ticked={ticked} wantsImages={wires.some((w) => w.kind === "image")} wantsVoice={wires.some((w) => w.kind === "audio")} />
 
-      {talking && !blocked ? <TalkingNote seq={seq} wires={wires} /> : null}
+      {talking && !blocked ? <TalkingNote seq={seq} wires={wires} model={talking} aspect={project.aspect_ratio} /> : null}
 
       <PriceButton
         accent
