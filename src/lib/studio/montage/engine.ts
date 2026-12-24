@@ -14,6 +14,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { MontageMeasured, MontageStage, MontageStageId, VoiceStatus } from "../../../../apps/studio/src/lib/contract.ts";
 import { MONTAGE_STAGES } from "../../../../apps/studio/src/lib/contract.ts";
+import { workerEnv } from "../../../../packages/editor/src/proc.ts";
 
 export const MONTAGE_DIR = dirname(fileURLToPath(import.meta.url));
 export const MONTAGE_SCRIPT = join(MONTAGE_DIR, "montage.py");
@@ -104,14 +105,14 @@ export interface PythonMontageOptions {
 }
 
 /**
- * What the engine and its renderer inherit from Studio's environment: tool locations and
- * locale, nothing else. Provider keys loaded from `.env` never reach them, and Hugging Face
- * is told to stay offline so a missing whisper model fails instead of downloading.
+ * What the engine and its renderer inherit from Studio's environment: what an editor worker
+ * gets (tool locations, locale, caches told to stay offline) plus the display and the engine's
+ * own settings. Provider keys loaded from `.env` never reach them.
  */
-const ENGINE_ENV_KEYS = ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TZ", "XDG_RUNTIME_DIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "DISPLAY", "WAYLAND_DISPLAY", "CHROME_PATH", "NODE_PATH", "STUDIO_MONTAGE_ENGINE", "STUDIO_MONTAGE_WHISPER", "STUDIO_MONTAGE_X264_PRESET"] as const;
+const ENGINE_ENV_KEYS = ["XDG_RUNTIME_DIR", "DISPLAY", "WAYLAND_DISPLAY", "CHROME_PATH", "NODE_PATH", "STUDIO_MONTAGE_ENGINE", "STUDIO_MONTAGE_WHISPER", "STUDIO_MONTAGE_X264_PRESET"] as const;
 
 export function engineEnv(base: NodeJS.ProcessEnv = process.env, extra: Record<string, string> = {}): Record<string, string> {
-  const env: Record<string, string> = { HF_HUB_OFFLINE: "1", TRANSFORMERS_OFFLINE: "1", PYTHONUNBUFFERED: "1" };
+  const env = workerEnv(base);
   for (const key of ENGINE_ENV_KEYS) if (base[key] !== undefined) env[key] = base[key]!;
   return { ...env, ...extra };
 }

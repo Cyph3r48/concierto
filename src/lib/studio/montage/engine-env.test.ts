@@ -19,6 +19,7 @@ describe("the montage engine's environment", () => {
     expect(JSON.stringify(env)).not.toMatch(/DUMMY|proxy/);
     // Hugging Face stays offline: a missing whisper model fails instead of downloading.
     expect(env.HF_HUB_OFFLINE).toBe("1");
+    expect(env.UV_OFFLINE).toBe("1");
   });
 
   test("explicit extras (a test's fake whisper) are kept", () => {

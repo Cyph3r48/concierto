@@ -4,7 +4,7 @@
 // The template contract is two globals: window.setup(timeline) once, then window.render(t) per
 // frame, which draws time t and returns a signature of what it drew. Consecutive frames with
 // the same signature are hard-linked, not re-rendered.
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -20,14 +20,23 @@ const only = flag === '--frames' ? frameList.split(',').map(Number) : null;
 function loadPlaywright() {
   const require = createRequire(import.meta.url);
   try { return require('playwright-core'); } catch {}
-  const roots = ['/opt/homebrew/lib/node_modules', '/usr/local/lib/node_modules'];
+  const roots = ['/opt/homebrew/lib/node_modules', '/usr/local/lib/node_modules', '/usr/lib/node_modules'];
   try { roots.unshift(execSync('npm root -g', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()); } catch {}
   for (const g of roots) {
-    for (const p of ['playwright-core', '@playwright/mcp/node_modules/playwright-core', 'playwright']) {
+    for (const p of ['playwright-core', '@playwright/mcp/node_modules/playwright-core', '@playwright/cli/node_modules/playwright-core', 'playwright']) {
       try { return require(path.join(g, p)); } catch {}
     }
   }
   throw new Error('playwright-core not found (npm i -g playwright-core)');
+}
+
+// Chrome writes a fully opaque frame as RGB. ffmpeg cuts the picture short when the frames of one
+// sequence change pixel format, so every frame is kept as RGBA (PNG color type 6, byte 25).
+function keepAlpha(file) {
+  if (fs.readFileSync(file)[25] === 6) return;
+  const tmp = `${file}.rgba.png`;
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', file, '-pix_fmt', 'rgba', '-compression_level', '1', tmp]);
+  fs.renameSync(tmp, file);
 }
 
 function findChrome() {
@@ -71,6 +80,7 @@ try {
       fs.linkSync(prevFile, file);
     } else {
       await page.screenshot({ path: file, omitBackground: true, type: 'png' });
+      keepAlpha(file);
       prevSig = sig; prevFile = file; rendered++;
     }
     if (f % 30 === 0) process.stdout.write(`  frame ${f}/${total} (${rendered} unique, ${((Date.now() - t0) / 1000).toFixed(0)}s)\n`);

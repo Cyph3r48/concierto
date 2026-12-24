@@ -305,7 +305,7 @@ Where the specification was ambiguous or could not be met, the safer reading was
    the three-hook by two-CTA matrix is not built, only the pointer from a variant to a revision.
    The revision seeded for an old project is stamped with that project's own `updated_at`.
 7. **The e2e uses a Whisper stand-in** (`scripts/e2e/fake-whisper.py`): the real transcriber is
-   `mlx_whisper` (Apple silicon, downloads a model), unavailable here. Word timings come from a
+   `mlx_whisper` on Apple silicon and the editor's faster-whisper elsewhere, and both need a downloaded model. Word timings come from a
    fixture, so real transcription is not exercised. The audio, loudness, render and mux are real.
 8. **Local takes carry `provider: "vidlab"`.** The schema only allows `vidlab` or `higgsfield`;
    the take's model is `local-file` and its price is 0, which is what tells them apart.
@@ -537,7 +537,7 @@ The page lets the owner connect providers (the three API keys, how Ollama Cloud 
    `speech.fetch` job (Settings, or `bun run setup:speech`; the code is `packages/editor/setup/`, outside the editor's `src/`) is the only place a child runs without them: it takes no input,
    runs `uv run --with faster-whisper` once to fill the uv and Hugging Face caches, and gets the worker environment (tool paths, cache
    folders, the model name) with no key. A live edit that has to transcribe footage checks the caches first, offline, and refuses to start,
-   saying so, instead of failing in the Archivist.
+   saying so, instead of failing in the Archivist. A Montage build without `mlx_whisper` uses the same tool under the same rule.
 10. **Not done.** The keys are not encrypted at rest and there is no OS keychain integration. The
    `Test connections` call with a real model was exercised only against a fake server, except for the one
    live check noted below.

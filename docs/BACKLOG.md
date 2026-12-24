@@ -32,6 +32,8 @@ Known gaps and next work, by lane (see [`AGENTS.md`](../AGENTS.md)). When you fi
 - **A take keeps its old prompt text after a failed generation is edited and retried** (`onSubmitted` in `clip-generate.ts`, the `existing` branch). The clip itself is right.
 - Imported product photos drop their colour profile without converting to sRGB, so a Display P3 photo (iPhone) looks slightly dull. ffmpeg also has no time limit in `media-tools.ts`.
 
+- **Research transcripts still need `mlx_whisper`** (`research/transcribe.ts`), so they fail on Linux. Montage falls back to the editor's faster-whisper; Research should too.
+
 ## Design
 
 The design brief is [`design/BRIEF.md`](design/BRIEF.md). Unchecked so far:

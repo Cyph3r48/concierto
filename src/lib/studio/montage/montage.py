@@ -27,7 +27,7 @@ Usage:
       --adopt        record the current inputs as what the files on disk were built from
       --engine <n>   refuse to run unless this is engine <n> (the per-project shim pins it)
 
-Python standard library, ffmpeg/ffprobe, mlx_whisper, node + headless Chrome.
+Python standard library, ffmpeg/ffprobe, mlx_whisper (or uv + faster-whisper), node + headless Chrome.
 """
 from __future__ import annotations
 
@@ -453,6 +453,27 @@ def spoken(path: Path) -> list[dict]:
             for s in data["segments"] for w in s.get("words", [])]
 
 
+def hear(wav: Path, out: Path) -> None:
+    """Write whisper's word timings of one take: mlx_whisper where it is installed (Apple silicon), else the
+    editor's own faster-whisper, offline."""
+    if os.environ.get("STUDIO_MONTAGE_WHISPER") or shutil.which("mlx_whisper"):
+        run([tool("mlx_whisper", "STUDIO_MONTAGE_WHISPER"), "--model", WHISPER_MODEL, "--word-timestamps", "True",
+             "--language", "en", "--condition-on-previous-text", "False", "--output-format", "json",
+             "--output-dir", out.parent, wav])
+        return
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    editor = ENGINE_DIR.parents[3] / "packages" / "editor"
+    python = [tool("uv"), "run", "--offline", "--with", "faster-whisper", "--with", "av<16", "python"]  # speech.ts
+    try:
+        run([*python, editor / "setup" / "speech.py", "check"])
+    except Fail as err:
+        OUT.log(f"  {err}")
+        raise Fail('Speech recognition is not downloaded yet. Open Settings and press "Download speech recognition", '
+                   "then build again.") from err
+    heard = json.loads(run([*python, editor / "scripts" / "transcribe.py", wav], capture=True))
+    write_json(out, dict(segments=[dict(words=[dict(word=w["text"], start=w["start"], end=w["end"]) for w in heard])]))
+
+
 def transcribe(b: Build, clip: dict, fresh: bool, index: dict) -> list[dict]:
     """Whisper word timings of one take, cached per take content."""
     out_dir = b.work / "words"
@@ -464,9 +485,7 @@ def transcribe(b: Build, clip: dict, fresh: bool, index: dict) -> list[dict]:
     if fresh or not usable:
         out_dir.mkdir(parents=True, exist_ok=True)
         wav = extract_wav(clip["src"], b.work / "audio" / f"{clip['id']}.wav")
-        run([tool("mlx_whisper", "STUDIO_MONTAGE_WHISPER"), "--model", WHISPER_MODEL, "--word-timestamps", "True",
-             "--language", "en", "--condition-on-previous-text", "False", "--output-format", "json",
-             "--output-dir", out_dir, wav])
+        hear(wav, out)
         if not out.exists():
             raise Fail(f"whisper wrote no transcript for {clip['id']}")
     index[clip["id"]] = sha
@@ -903,8 +922,10 @@ def measure_final(b: Build) -> dict:
     a = next((s for s in info["streams"] if s["codec_type"] == "audio"), None)
     num, _, den = v["r_frame_rate"].partition("/")
     lufs, tp = measure_loudness(["-i", master])
+    # The picture's own length: the container's is the longer of picture and sound, which hides a picture cut short.
+    seconds = float(v.get("duration") or info["format"]["duration"])
     return dict(width=v["width"], height=v["height"], fps=round(float(num) / float(den or 1), 3),
-                duration=round(float(info["format"]["duration"]), 3), lufs=round(lufs, 1), tp=round(tp, 1),
+                duration=round(seconds, 3), lufs=round(lufs, 1), tp=round(tp, 1),
                 audio=f"{a['codec_name']} {a['sample_rate']}Hz {a['channels']}ch" if a else None,
                 size=master.stat().st_size)
 

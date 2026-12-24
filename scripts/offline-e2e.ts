@@ -151,6 +151,18 @@ const outcome = await buildMontage(engine, key, { projectsDir, actor: "offline-e
 console.log(`stages built: ${stages.join(", ")}`);
 check(outcome.master !== null, "Montage built a master", String(outcome.master));
 
+// An overlay that covers the whole picture for a while (a photo cutaway) must not change the frames' pixel
+// format: ffmpeg then ends the picture there while the sound plays on.
+const cutaway = join(work, "cutaway.html");
+writeFileSync(cutaway, `<body style="margin:0"><div id="d" style="position:fixed;inset:0;background:#369"></div><script>
+window.setup = () => {};
+window.render = (t) => { const on = t >= 0.1; document.getElementById("d").hidden = !on; return String(on); };
+</script>`);
+writeFileSync(join(work, "cutaway.json"), JSON.stringify({ width: 64, height: 64, fps: 30, duration: 0.2 }));
+run(["node", join(HERE, "..", "src/lib/studio/montage/render.mjs"), cutaway, join(work, "cutaway.json"), join(work, "cutaway")], "render.mjs");
+const colorTypes = [0, 5].map((i) => readFileSync(join(work, "cutaway", `0000${i}.png`))[25]);
+check(colorTypes.every((c) => c === 6), "clear and fully covered overlay frames share one pixel format", colorTypes.join(", "));
+
 // --- 5. measure the export with tools of our own --------------------------------------------------
 const master = join(projectDir, "final", "final.mp4");
 const probe = JSON.parse(run(["ffprobe", "-v", "error", "-print_format", "json", "-show_streams", "-show_format", master], "ffprobe"));
