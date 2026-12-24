@@ -4,14 +4,14 @@
  * The body is one image. Its type is read from its bytes. What is kept is a fresh encode without the original's
  * metadata, because phone photos carry GPS and this file is later uploaded to VidLab. The original is not kept.
  */
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PHOTO_KINDS } from "../../../../../apps/studio/src/lib/contract.ts";
 import { thumbOf } from "../../../../../apps/studio/src/lib/wiring.ts";
 import { placeVersion } from "../../../../lib/studio/kinds/image-common.ts";
 import { PHOTO_READERS, type PhotoExt } from "../../../../lib/studio/media-tools.ts";
 import { detectType } from "../../../../lib/studio/net/downloader.ts";
-import { EditRefusal } from "../../../../lib/studio/project-edits.ts";
 import type { StudioProject } from "../../../../lib/studio-project.ts";
 import { decodeId, HttpError, json, type RouteContext } from "../http.ts";
 import { resolveProject } from "../media.ts";
@@ -35,25 +35,28 @@ async function readPhoto(req: Request): Promise<Uint8Array> {
 
 function photoAsset(project: StudioProject, assetId: string) {
   const asset = project.assets.find((a) => a.id === assetId);
-  if (!asset) throw new EditRefusal(404, `Asset not found: ${assetId}`);
-  if (!PHOTO_KINDS.includes(asset.kind)) throw new EditRefusal(400, "Only a product or a prop can use your own photo");
+  if (!asset) throw new HttpError(404, `Asset not found: ${assetId}`);
+  if (!PHOTO_KINDS.includes(asset.kind)) throw new HttpError(400, "Only a product or a prop can use your own photo");
   return asset;
 }
 
 export async function importPhotoRoute({ req, app, params }: RouteContext): Promise<Response> {
   const key = decodeId(params.key!, "project key");
   const assetId = decodeId(params.assetId!, "asset id");
-  const { projectDir } = resolveProject(app.projectsDir, key);
+  const { projectDir, project: current } = resolveProject(app.projectsDir, key);
+  photoAsset(current, assetId);
   const bytes = await readPhoto(req);
   const type = detectType(bytes.subarray(0, 512));
   const ext = type && type !== "playlist" && type.ext in PHOTO_READERS ? (type.ext as PhotoExt) : null;
   if (!ext) throw new HttpError(400, "That file is not a JPEG, PNG or WebP photo. An iPhone HEIC photo has to be saved as JPEG first.");
 
   mkdirSync(join(projectDir, "assets"), { recursive: true });
-  const tmp = join(projectDir, "assets", `.${crypto.randomUUID()}`);
+  // The original, GPS and all, never enters the project, even if the server dies here.
+  const rawDir = mkdtempSync(join(tmpdir(), "concierto-photo-"));
+  const tmp = join(rawDir, "original");
   // A PNG or WebP cut-out keeps its transparency.
   const outExt = ext === ".jpg" ? ".jpg" : ".png";
-  const clean = `${tmp}.clean${outExt}`;
+  const clean = join(projectDir, "assets", `.${crypto.randomUUID()}${outExt}`);
   try {
     writeFileSync(tmp, bytes, { flag: "wx", mode: 0o600 });
     await app.media.photo(tmp, clean, ext).catch(() => {
@@ -74,7 +77,7 @@ export async function importPhotoRoute({ req, app, params }: RouteContext): Prom
     await app.media.thumb(join(projectDir, updated.result), join(projectDir, thumbOf(updated.result)!)).catch(() => {});
     return json(detail(updated.projectDir, updated.project), 201);
   } finally {
-    rmSync(tmp, { force: true });
+    rmSync(rawDir, { recursive: true, force: true });
     rmSync(clean, { force: true });
   }
 }

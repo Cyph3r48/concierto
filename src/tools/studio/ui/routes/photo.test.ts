@@ -1,11 +1,12 @@
 /** The product photo import, with the real ffmpeg: what is kept, what is stripped, and what is refused. */
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ProjectDetail } from "../../../../../apps/studio/src/lib/contract.ts";
 import { createStudioProject, mutateProject, type StudioAsset } from "../../../../lib/studio-project.ts";
 import { probeMedia } from "../../../../lib/studio-media.ts";
+import { localMediaTools } from "../../../../lib/studio/media-tools.ts";
 import { createStudioServer, type StudioServerHandle } from "../../ui.ts";
 import { MAX_PHOTO_BYTES } from "./photo.ts";
 
@@ -23,7 +24,7 @@ async function picture(name: string, size: string, filter = "null"): Promise<Buf
 }
 
 /** A phone's Exif block: held sideways (orientation 6), with a camera name and a GPS position. */
-function withExif(jpeg: Buffer): Buffer {
+function phoneTiff(): Buffer {
   const tiff = Buffer.alloc(110);
   tiff.write("II*\0", 0, "latin1");
   tiff.writeUInt32LE(8, 4);
@@ -41,10 +42,24 @@ function withExif(jpeg: Buffer): Buffer {
   entry(52, 0x001d, 2, 8, 102); // GPSDateStamp → "GPSHERE"
   tiff.write("PLANTEDCAM\0\0", 90, "latin1");
   tiff.write("GPSHERE\0", 102, "latin1");
-  const body = Buffer.concat([Buffer.from("Exif\0\0", "latin1"), tiff]);
+  return tiff;
+}
+
+function withExif(jpeg: Buffer): Buffer {
+  const body = Buffer.concat([Buffer.from("Exif\0\0", "latin1"), phoneTiff()]);
   const head = Buffer.from([0xff, 0xe1, 0, 0]);
   head.writeUInt16BE(body.length + 2, 2);
   return Buffer.concat([jpeg.subarray(0, 2), head, body, jpeg.subarray(2)]);
+}
+
+/** The same block in a PNG's eXIf chunk, right after its header chunk. */
+function withPngExif(png: Buffer): Buffer {
+  const body = Buffer.concat([Buffer.from("eXIf", "latin1"), phoneTiff()]);
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(body.length - 4);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(Bun.hash.crc32(body));
+  return Buffer.concat([png.subarray(0, 33), size, body, crc, png.subarray(33)]);
 }
 
 const asset = (id: string, kind: StudioAsset["kind"]): StudioAsset => ({ id, kind, prompt: "", model: null, approved: false, rejected: false, note: null, hero_version: null, seed_refs: [], versions: [] }) as StudioAsset;
@@ -75,6 +90,24 @@ test("a phone photo becomes an upright, smaller version with no location or came
   // Held sideways: 3000x1500 stands up, inside 2048.
   expect(await probeMedia(join(assets, "jar-v1.jpg"))).toMatchObject({ width: 1024, height: 2048 });
   expect(readdirSync(assets).sort()).toEqual(["jar-v1.jpg", "jar-v1.thumb.jpg"]);
+});
+
+test("a PNG's location and camera go too, and it is turned upright", async () => {
+  const photo = withPngExif(await picture("phone.png", "300x200"));
+  expect(photo.includes("GPSHERE")).toBe(true);
+  const saved = join(root, "phone-exif.png");
+  writeFileSync(saved, photo);
+  const out = join(root, "clean.png");
+  await localMediaTools.photo(saved, out, ".png");
+  const kept = readFileSync(out);
+  for (const word of ["GPSHERE", "PLANTEDCAM", "eXIf", "iCCP"]) expect(kept.includes(word)).toBe(false);
+  expect([kept.readUInt32BE(16), kept.readUInt32BE(20)]).toEqual([200, 300]);
+});
+
+test("ffmpeg is held to the reader of the type the bytes gave", async () => {
+  const png = join(root, "plain.png");
+  await picture("plain.png", "64x64");
+  await expect(localMediaTools.photo(png, join(root, "x.jpg"), ".jpg")).rejects.toThrow("ffmpeg failed");
 });
 
 test("a cut-out PNG keeps its transparency and is the next version; a small one is not enlarged", async () => {

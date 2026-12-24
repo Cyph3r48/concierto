@@ -69,8 +69,8 @@ interface StudioApi {
   saveScript: (patch: ProjectPatch) => Promise<ScriptSave>;
   createAsset: (body: AssetCreateBody) => Promise<boolean>;
   updateAsset: (assetId: string, patch: AssetPatch) => Promise<boolean>;
-  /** Add the owner's own photo to a product or prop as a new version. */
-  importPhoto: (assetId: string, photo: File) => Promise<boolean>;
+  /** Add the owner's own photo to a product or prop as a new version. Takes the project, so a batch stays in it when another one is opened. */
+  importPhoto: (key: string, assetId: string, photo: File) => Promise<boolean>;
   updateSequence: (seqId: string, patch: SequencePatch) => Promise<boolean>;
   updateTake: (seqId: string, takeId: string, patch: TakePatch) => Promise<boolean>;
   /** Save a library item onto a Moodboard board (or move it there if it is already saved). */
@@ -338,11 +338,7 @@ export function StudioProvider({ routeKey, children }: { routeKey: string | null
   );
 
   const importPhoto = useCallback(
-    (assetId: string, photo: File) => {
-      const key = keyRef.current;
-      if (!key) return Promise.resolve(false);
-      return applyMutation(() => api.importPhoto(key, assetId, photo), `Photo added to ${assetId}`);
-    },
+    (key: string, assetId: string, photo: File) => applyMutation(() => api.importPhoto(key, assetId, photo), `Photo added to ${assetId}`),
     [applyMutation],
   );
 

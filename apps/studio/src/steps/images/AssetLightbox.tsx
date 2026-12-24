@@ -44,6 +44,8 @@ export function AssetLightbox({ asset, version, onClose, onMove }: { asset: Asse
 
   const shown = before && parent ? parent : v;
   const info = file(shown?.file);
+  // The owner's photo was made by no model from no prompt: the recipe is not its story.
+  const own = v?.op === "import";
   const prompt = v?.prompt ?? asset?.prompt ?? "";
   return (
     <Lightbox open={Boolean(asset && v)} title={asset && v ? `${asset.id} · v${v.version}` : ""} onClose={onClose} onKey={onKey}>
@@ -64,7 +66,7 @@ export function AssetLightbox({ asset, version, onClose, onMove }: { asset: Asse
           </div>
           <aside className="lb-side">
             <div className="card-pills">
-              <ModelBadge model={v.model ?? asset.model} />
+              {own ? <span className="badge">Your photo</span> : <ModelBadge model={v.model ?? asset.model} />}
               {v.price_usd !== null ? <span className="badge num">{usd(v.price_usd)}</span> : null}
               <span className="badge num">
                 v{v.version} of {asset.versions.length}
@@ -99,13 +101,15 @@ export function AssetLightbox({ asset, version, onClose, onMove }: { asset: Asse
               </button>
             </div>
             <NoteField value={asset.note} onSave={(note) => updateAsset(asset.id, { note })} label={`Note for ${asset.id}`} />
-            <div className="code-box">
-              <div className="code-head">
-                <span>{v.op === "edit" ? "Instruction" : "Prompt"}</span>
-                <CopyButton text={prompt} label="Copy" />
+            {own ? null : (
+              <div className="code-box">
+                <div className="code-head">
+                  <span>{v.op === "edit" ? "Instruction" : "Prompt"}</span>
+                  <CopyButton text={prompt} label="Copy" />
+                </div>
+                <pre className="code-body">{prompt || "—"}</pre>
               </div>
-              <pre className="code-body">{prompt || "—"}</pre>
-            </div>
+            )}
             <dl className="kv">
               <div>
                 <dt>Made</dt>

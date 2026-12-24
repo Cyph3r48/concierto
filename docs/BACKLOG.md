@@ -30,6 +30,7 @@ Known gaps and next work, by lane (see [`AGENTS.md`](../AGENTS.md)). When you fi
 - **Control Room strip after a restore.** When an older draft ships, caption and cut marks from the dropped drafts stay on the strip. Only the EDL is re-announced.
 
 - **A take keeps its old prompt text after a failed generation is edited and retried** (`onSubmitted` in `clip-generate.ts`, the `existing` branch). The clip itself is right.
+- Imported product photos drop their colour profile without converting to sRGB, so a Display P3 photo (iPhone) looks slightly dull. ffmpeg also has no time limit in `media-tools.ts`.
 
 ## Design
 

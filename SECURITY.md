@@ -133,7 +133,7 @@ third-party host return in shipped source, skills, README or `.env.example`.
 - **The owner's product photos.** `POST /api/projects/:key/assets/:assetId/photo` takes one JPEG, PNG or
   WebP of at most 40 MB, for a product or a prop. The type is read from the bytes and ffmpeg is held to
   that one reader. Only a fresh encode is kept, with no metadata: phone photos carry GPS, and this file is
-  later uploaded to VidLab. The original goes to a temporary file that is removed afterwards.
+  later uploaded to VidLab. The original goes to a temporary file outside the project that is removed afterwards.
 - **Script revisions.** Each Script save that changes the text appends a revision (`r1`, `r2`, ...)
   with a content hash to `project.json`; earlier revisions are kept. A variant (`main` today)
   points at a revision and follows the latest. A project saved before this gets its script as `r1`.

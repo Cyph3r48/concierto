@@ -3,14 +3,14 @@ import { useRef, useState } from "react";
 import { useStudio } from "../../app/studio.tsx";
 import { Icon } from "../../components/Icon.tsx";
 
-export function PhotoImport({ assetId }: { assetId: string }) {
+export function PhotoImport({ projectKey, assetId }: { projectKey: string; assetId: string }) {
   const { importPhoto } = useStudio();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
 
   const add = async (files: File[]) => {
     setBusy(true);
-    for (const photo of files) await importPhoto(assetId, photo);
+    for (const photo of files) await importPhoto(projectKey, assetId, photo);
     setBusy(false);
     if (input.current) input.current.value = "";
   };

@@ -73,7 +73,7 @@ export default function ImagesStep({ detail: d, sub }: StepProps) {
               <h2>{selected.id}</h2>
               {selected.description ? <p className="stage-lead">{selected.description}</p> : null}
             </div>
-            {ownPhoto ? <PhotoImport key={selected.id} assetId={selected.id} /> : null}
+            {ownPhoto ? <PhotoImport key={selected.id} projectKey={summary.key} assetId={selected.id} /> : null}
             {selected.hero_version !== null ? (
               <div className="stage-lock">
                 <span className="badge is-ok">
