@@ -2,7 +2,23 @@ node_modules/
 apps/studio/node_modules/
 apps/studio/dist/
 .env
-.env.local
+.env.*
+!.env.example
+# Keys and credentials saved as loose files
+/[Vv]id[Ll]ab/
+
+# The owner's product photos (phone photos carry GPS)
+/Vid samples/
+*[ _-][Kk]ey.md
+*[ _-][Kk]ey.txt
+*[ _-][Kk]eys.md
+*[ _-][Kk]eys.txt
+*.pem
+*.key
+*.p12
+*.pfx
+auth.json
+credentials*.json
 data/
 projects/
 library/
