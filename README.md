@@ -32,9 +32,10 @@ You need:
 ```bash
 bun run setup            # installs with --frozen-lockfile --ignore-scripts, then builds the UI
 bun run setup:speech     # once, while online: downloads speech recognition for Maestro
-cp .env.example .env     # optional: VIDLAB_API_KEY, APIFY_TOKEN for generation and research
 bun run start            # http://127.0.0.1:7777
 ```
+
+Generation and research need a VidLab and an Apify key: paste them in Settings, under Studio services. A key in `.env` (copy `.env.example`) wins over a saved one.
 
 To work on the UI with live reload, keep `bun run start` running and run `cd apps/studio && bun run dev`, then open http://127.0.0.1:5174. Vite forwards API calls to port 7777.
 

@@ -12,6 +12,7 @@ import type { MontageEngine } from "../../../lib/studio/montage/engine.ts";
 import type { ElevenLabsClient } from "../../../lib/studio/providers/elevenlabs.ts";
 import type { VidlabClient } from "../../../lib/studio/providers/vidlab.ts";
 import type { Library } from "../../../lib/studio/research/library.ts";
+import type { EnvLookup } from "../../../lib/studio/provider-keys.ts";
 import type { SettingsStore } from "../../../lib/studio/settings.ts";
 import type { Downloader } from "../../../lib/studio/net/downloader.ts";
 import {
@@ -66,6 +67,8 @@ export interface StudioApp {
   speech: SpeechTools;
   /** The saved AI-model settings. */
   settings: SettingsStore;
+  /** Looks a provider key's variable up; undefined in a real server, which reads `.env` and the environment. */
+  keyEnv?: EnvLookup;
   /** Show an absolute path in Finder. */
   reveal: (abs: string) => Promise<void>;
   /** A downloader with a fixture resolver and transport (tests). Undefined in a real server. */

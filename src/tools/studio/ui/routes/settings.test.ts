@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Job, LLMModelList, LLMModelLists, LLMSettings, LLMTestReport, MaestroLLMStatus } from "../../../../../apps/studio/src/lib/contract.ts";
+import type { Job, LLMModelList, LLMModelLists, LLMSettings, LLMTestReport, MaestroLLMStatus, ProviderKeysStatus } from "../../../../../apps/studio/src/lib/contract.ts";
 import { LLM_ROLES, parseLLMConfig } from "../../../../../packages/editor/src/llm-config.ts";
 import { fakePi, OLLAMA_COM, routeOriginsTo } from "../../../../../packages/editor/test/fake-llm.ts";
 import { createStudioServer, guardRequest, ROUTES, type StudioServerHandle } from "../../ui.ts";
@@ -556,4 +556,57 @@ test("an error text that quotes the key is redacted before it reaches the page",
   expect(redact(`401 invalid x-api-key ${KEY}\n  for ${KEY}`, config)).toBe("401 invalid x-api-key [key] for [key]");
   expect(redact("Bearer sk-openai-route-0123456789 refused", config)).toBe("Bearer [key] refused");   // any provider's key, not just the one that failed
   expect(redact("plain", parseLLMConfig({ MAESTRO_LLM: "pi" }))).toBe("plain");
+});
+
+describe("Studio provider keys", () => {
+  const VIDLAB = "DUMMY-VIDLAB-0123456789";
+  const start = (name: string, keyEnv: (n: string) => string | undefined = () => undefined) =>
+    createStudioServer({ port: 0, projectsDir: join(root, `${name}-projects`), watch: false, libraryDir: join(root, `${name}-library`), editsDir: join(root, `${name}-edits`), settingsFile: join(root, `${name}.json`), services: { keyEnv } });
+  const put = (s: StudioServerHandle, body: unknown, origin = s.url) => fetch(`${s.url}/api/settings/providers`, { method: "PUT", headers: { "content-type": "application/json", origin }, body: JSON.stringify(body) });
+
+  test("saved, reported without the key, used by the client, and removed", async () => {
+    const s = start("providers");
+    try {
+      expect(await (await fetch(`${s.url}/api/settings/providers`)).json()).toEqual({ keys: { vidlab: null, apify: null, elevenlabs: null }, problem: null } satisfies ProviderKeysStatus);
+      const saved = await put(s, { vidlab: VIDLAB });
+      const text = await saved.text();
+      expect(saved.status).toBe(200);
+      expect(text).not.toContain(VIDLAB);
+      expect(JSON.parse(text).keys).toEqual({ vidlab: "saved", apify: null, elevenlabs: null });
+      expect(s.app.settings.providerKeys().vidlab).toBe(VIDLAB);
+      expect(statSync(join(root, "providers.json")).mode & 0o777).toBe(0o600);
+      expect((await (await put(s, { vidlab: null })).json()).keys.vidlab).toBeNull();
+    } finally {
+      await s.stop();
+    }
+  });
+
+  test("a variable the owner set wins and is said to", async () => {
+    const s = start("providers-env", (n) => (n === "APIFY_TOKEN" ? "DUMMY-APIFY-0123456789" : undefined));
+    try {
+      const text = await (await fetch(`${s.url}/api/settings/providers`)).text();
+      expect(JSON.parse(text).keys).toEqual({ vidlab: null, apify: "env", elevenlabs: null });
+      expect(text).not.toContain("DUMMY");
+    } finally {
+      await s.stop();
+    }
+  });
+
+  test("another site, an unknown field, a malformed key and an unreadable file are refused, and no answer quotes the key", async () => {
+    const s = start("providers-bad");
+    try {
+      expect((await put(s, { vidlab: VIDLAB }, "https://evil.example")).status).toBe(403);
+      expect((await put(s, { openai: VIDLAB })).status).toBe(400);
+      const bad = await put(s, { vidlab: "has a space in it" });
+      expect(bad.status).toBe(400);
+      expect(await bad.text()).not.toContain("has a space");
+      expect(s.app.settings.providerKeys()).toEqual({});
+      writeFileSync(join(root, "providers-bad.json"), "{ broken");
+      expect((await put(s, { vidlab: VIDLAB })).status).toBe(409);
+      expect(readFileSync(join(root, "providers-bad.json"), "utf8")).toBe("{ broken");
+      expect((await (await fetch(`${s.url}/api/settings/providers`)).json()).problem).toContain("not valid JSON");
+    } finally {
+      await s.stop();
+    }
+  });
 });

@@ -26,7 +26,7 @@ import { createRouter, fail, guardRequest, HttpError, type Route, type StudioApp
 import { serveProjectMedia } from "./ui/media.ts";
 import { listModelsRoute, listVoicesRoute, voicePreviewRoute } from "./ui/routes/catalog.ts";
 import { getCostsRoute, putCapsRoute } from "./ui/routes/costs.ts";
-import { getLLMSettingsRoute, llmModelsRoute, putLLMSettingsRoute, speechStatusRoute, testLLMRoute } from "./ui/routes/settings.ts";
+import { getLLMSettingsRoute, getProviderKeysRoute, putProviderKeysRoute, llmModelsRoute, putLLMSettingsRoute, speechStatusRoute, testLLMRoute } from "./ui/routes/settings.ts";
 import {
   cancelJobRoute,
   createJobRoute,
@@ -124,6 +124,8 @@ export const ROUTES: readonly Route[] = [
   ["GET", "/api/settings/llm/models", llmModelsRoute],
   ["POST", "/api/settings/llm/test", testLLMRoute],
   ["GET", "/api/settings/speech", speechStatusRoute],
+  ["GET", "/api/settings/providers", getProviderKeysRoute],
+  ["PUT", "/api/settings/providers", putProviderKeysRoute],
 
   // Costs and the model catalogue
   ["GET", "/api/costs", getCostsRoute],
@@ -202,6 +204,7 @@ export function createStudioServer(options: StudioServerOptions = {}): StudioSer
     montage: runtime.montage,
     speech: runtime.speech,
     settings,
+    keyEnv: options.services?.keyEnv,
     reveal: options.reveal ?? revealInFinder,
     downloader: runtime.downloader,
     heartbeatMs: options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS,

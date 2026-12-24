@@ -964,6 +964,17 @@ export interface SpeechStatus {
   detail: string | null;
 }
 
+/** The Studio's providers whose key can be saved in Settings. */
+export const PROVIDER_KEY_IDS = ["vidlab", "apify", "elevenlabs"] as const;
+export type ProviderKeyId = (typeof PROVIDER_KEY_IDS)[number];
+
+/** `GET|PUT /api/settings/providers`. Carries no key: only whether each is set, and where it came from. */
+export interface ProviderKeysStatus {
+  keys: Record<ProviderKeyId, "env" | "saved" | null>;
+  /** Why the settings file cannot be read or saved to, in words; null when it can. */
+  problem: string | null;
+}
+
 export interface EditJobBody {
   brief: string;
   pack?: StylePackId;

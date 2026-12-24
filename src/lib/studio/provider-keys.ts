@@ -6,6 +6,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { PROVIDER_KEY_IDS, type ProviderKeyId } from "../../../apps/studio/src/lib/contract.ts";
 import { parseEnvContent, PROJECT_ROOT } from "../env.ts";
 import { KEY_RE, parseKey, SettingsError } from "./settings-input.ts";
 
@@ -13,16 +14,16 @@ export const PROVIDER_KEYS = {
   vidlab: { label: "VidLab", env: "VIDLAB_API_KEY" },
   apify: { label: "Apify", env: "APIFY_TOKEN" },
   elevenlabs: { label: "ElevenLabs", env: "ELEVENLABS_API_KEY" },
-} as const;
+} as const satisfies Record<ProviderKeyId, { label: string; env: string }>;
 
-export type ProviderKeyId = keyof typeof PROVIDER_KEYS;
+export type { ProviderKeyId };
 export type SavedProviderKeys = Partial<Record<ProviderKeyId, string>>;
 /** What a PUT may change: a string saves, `null` clears. */
 export type ProviderKeyPatch = Partial<Record<ProviderKeyId, string | null>>;
 /** Looks a variable up where the owner sets them. */
 export type EnvLookup = (name: string) => string | undefined;
 
-const IDS = Object.keys(PROVIDER_KEYS) as ProviderKeyId[];
+const IDS = PROVIDER_KEY_IDS;
 
 /** The repo's `.env` (read on demand), then the environment. Empty counts as unset. */
 export function ownerEnv(name: string): string | undefined {

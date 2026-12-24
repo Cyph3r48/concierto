@@ -6,7 +6,7 @@
  * is the `ollama.pull` job (`POST /api/jobs`), so its progress rides the existing live stream.
  */
 import { relative } from "node:path";
-import type { SpeechStatus, LLMModelList, LLMModelLists, LLMModelOption, LLMReadiness, LLMSettings, LLMTestReport, LLMTestResult } from "../../../../../apps/studio/src/lib/contract.ts";
+import type { SpeechStatus, LLMModelList, LLMModelLists, LLMModelOption, LLMReadiness, LLMSettings, LLMTestReport, LLMTestResult, ProviderKeysStatus } from "../../../../../apps/studio/src/lib/contract.ts";
 import { checkLLM, liveLLM, notReady } from "../../../../../packages/editor/src/llm.ts";
 import { DEFAULT_OLLAMA_HOST, LLM_ROLES, ollamaConnection, parseLLMConfig, PROVIDER_TABLE, PROVIDERS, resolveRole } from "../../../../../packages/editor/src/llm-config.ts";
 import type { LLMConfig, Provider } from "../../../../../packages/editor/src/llm-config.ts";
@@ -15,6 +15,7 @@ import { whisperModel } from "../../../../../packages/editor/src/speech.ts";
 import { run } from "../../../../../packages/editor/src/proc.ts";
 import { PROJECT_ROOT } from "../../../../lib/env.ts";
 import { listOllama, listOllamaCloud, ollamaRoot } from "../../../../lib/studio/ollama.ts";
+import { describeProviderKeys, parseProviderKeyPatch } from "../../../../lib/studio/provider-keys.ts";
 import { describeLLM, parsePatch, SettingsError } from "../../../../lib/studio/settings.ts";
 import { HttpError, json, optBool, readJsonBody, type RouteContext } from "../http.ts";
 
@@ -72,6 +73,24 @@ export async function putLLMSettingsRoute({ req, app }: RouteContext): Promise<R
     refused(err);
   }
   return json(await view(app));
+}
+
+const providerView = (app: App): ProviderKeysStatus => ({ keys: describeProviderKeys(app.settings.providerKeys(), app.keyEnv), problem: app.settings.read().problem });
+
+/** `GET /api/settings/providers`: which Studio provider keys are set, and by what. */
+export async function getProviderKeysRoute({ app }: RouteContext): Promise<Response> {
+  return json(providerView(app));
+}
+
+/** `PUT /api/settings/providers`: save any of the provider keys, or `null` to remove one. */
+export async function putProviderKeysRoute({ req, app }: RouteContext): Promise<Response> {
+  const body = await readJsonBody(req);
+  try {
+    app.settings.updateProviderKeys(parseProviderKeyPatch(body));
+  } catch (err) {
+    refused(err);
+  }
+  return json(providerView(app));
 }
 
 const PI_LIST_MS = 8000;

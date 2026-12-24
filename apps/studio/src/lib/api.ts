@@ -32,6 +32,8 @@ import type {
   LLMTestReport,
   SceneHistory,
   SequencePatch,
+  ProviderKeyId,
+  ProviderKeysStatus,
   SpeechStatus,
   TakePatch,
   VoicePatch,
@@ -158,6 +160,9 @@ export const api = {
 
   /** Is speech recognition downloaded, so an edit of footage can be transcribed offline? Reads the caches only. */
   speechStatus: () => request<SpeechStatus>("/api/settings/speech"),
+  providerKeys: () => request<ProviderKeysStatus>("/api/settings/providers"),
+  /** Write-only, like the model keys: a string saves, `null` removes. */
+  saveProviderKeys: (body: Partial<Record<ProviderKeyId, string | null>>) => send<ProviderKeysStatus>("PUT", "/api/settings/providers", body),
   llmSettings: () => request<LLMSettings>("/api/settings/llm"),
   /** Keys are write-only: pass one to save it, `null` to remove it. The answer never carries a key. */
   saveLLMSettings: (body: Record<string, unknown>) => send<LLMSettings>("PUT", "/api/settings/llm", body),

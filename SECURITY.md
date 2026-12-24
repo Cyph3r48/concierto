@@ -539,7 +539,7 @@ The page lets the owner connect providers (the three API keys, how Ollama Cloud 
    live check noted below.
 11. **The Studio's provider keys** (VidLab, Apify, ElevenLabs; `src/lib/studio/provider-keys.ts`) are saved
     in the same file, under `studio`, with the same mode, atomic write and refusal to overwrite bad JSON.
-    They are write-only too: a description says only `"saved" | "env" | null`. They are not part of
+    They are write-only too: `GET|PUT /api/settings/providers` says only `"saved" | "env" | null` for each. They are not part of
     `llmEnv`, so no child process is given them from the file. A variable in `.env` or the environment
     wins over the saved key, and each key still goes only to its own provider's origin, with redirects
     refused. A saved key is used by the next call, with no restart.
