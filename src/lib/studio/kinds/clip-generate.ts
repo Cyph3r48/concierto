@@ -5,7 +5,8 @@
  * The clip's handles are wired here: `@Image1`, `@Image2` (the locked heroes, in the clip's
  * order) and `@Audio1` (the voice reference) are resolved to upload links by `handles.ts`
  * and sent as `images` / `audios` with `image_mode: "reference"`. What a model takes is read
- * from the live catalogue, so a model without `audios` simply is not sent the voice.
+ * from the live catalogue, so a model without `audios` simply is not sent the voice. A model that
+ * takes `text` speaks the clip's line itself (Talking Video) and is sent another shape: `talkingInput`.
  *
  * A take row appears in the project the moment VidLab accepts it (so the Clips step shows it
  * generating), and is completed with its file, its 540p proxy and the exact `price_usd`, or
@@ -14,7 +15,7 @@
 import { join } from "node:path";
 import type { CatalogModel } from "../../../../apps/studio/src/lib/contract.ts";
 import { DEFAULT_MODELS } from "../../../../apps/studio/src/lib/contract.ts";
-import { buildClipPrompt, clipWiring, MAX_BAKEOFF_MODELS, pickResolution } from "../../../../apps/studio/src/lib/wiring.ts";
+import { buildClipPrompt, clipWiring, MAX_BAKEOFF_MODELS, pickResolution, speaksLine, startFrame, talkingProblem } from "../../../../apps/studio/src/lib/wiring.ts";
 import { mutateProject, type StudioSequence, type StudioTake } from "../../studio-project.ts";
 import { linksOf, peekHandles, type ResolvedHandle, resolveHandles, type Wire } from "../handles.ts";
 import { JobError, JobFailure, type JobKind } from "../jobs.ts";
@@ -59,6 +60,16 @@ export function clipInput(model: CatalogModel, clip: { prompt: string; duration_
   });
 }
 
+/** What a Talking Video is sent: the exact script, one opening picture and one voice. */
+export function talkingInput(model: CatalogModel, clip: { line: string; aspect_ratio: string }, links: { start: string | null; voice: string | null }): Record<string, unknown> {
+  return fitInput(model, {
+    text: clip.line.trim(),
+    images: links.start ? [links.start] : [],
+    audio: links.voice,
+    aspect_ratio: clip.aspect_ratio,
+  });
+}
+
 const slug = (model: string) => model.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
 
 /** The take a job makes for one model. Stable for the life of the job, so a re-run finds it. */
@@ -84,21 +95,32 @@ export function createClipGenerateKind(services: GenerateServices): JobKind<Clip
     });
 
     const wires: Wire[] = clipWiring(project, seq);
+    const unspeakable = models.some((m) => speaksLine(m, seq)) ? talkingProblem(wires) : null;
+    if (unspeakable) throw new JobError("invalid_input", unspeakable);
     const resolved: ResolvedHandle[] | null = mode === "run" ? await resolveHandles(projectDir, wires, vidlab, { signal }) : await peekHandles(projectDir, wires, vidlab);
     const links = { images: resolved ? linksOf(resolved, "image") : [], audios: resolved ? linksOf(resolved, "audio") : [] };
+    const opening = startFrame(wires);
+    const start = resolved?.find((r) => r.handle === opening?.handle)?.url ?? null;
     const prompt = buildClipPrompt(seq, wires);
     const slots: Slot[] = models.map((model) => ({
       name: model.id,
       model: model.id,
-      input: clipInput(model, { prompt, duration_s: seq.duration_s, aspect_ratio: project.aspect_ratio }, links),
+      input: speaksLine(model, seq)
+        ? talkingInput(model, { line: seq.line, aspect_ratio: project.aspect_ratio }, { start, voice: links.audios[0] ?? null })
+        : clipInput(model, { prompt, duration_s: seq.duration_s, aspect_ratio: project.aspect_ratio }, links),
     }));
     return { key, projectDir, seq, wires, prompt, models, slots };
   };
 
   /** A slot's input as it is kept on the take: handles by name, never the signed links. */
   const paramsOf = (slot: Slot, wires: readonly Wire[]): Record<string, unknown> => {
-    const named = (kind: "image" | "audio") => wires.filter((w) => w.kind === kind).map((w) => `${w.handle}=${w.label}${w.version === null ? "" : `@v${w.version}`}`);
-    const { prompt: _prompt, ...rest } = slot.input;
+    const name = (w: Wire) => `${w.handle}=${w.label}${w.version === null ? "" : `@v${w.version}`}`;
+    const named = (kind: "image" | "audio") => wires.filter((w) => w.kind === kind).map(name);
+    const { prompt: _prompt, text, ...rest } = slot.input;
+    if (text !== undefined) {
+      const opening = startFrame(wires);
+      return { ...rest, talking: true, ...(rest.images && opening ? { images: [name(opening)] } : {}), ...(rest.audio ? { audio: named("audio")[0] } : {}) };
+    }
     return { ...rest, ...(rest.images ? { images: named("image") } : {}), ...(rest.audios ? { audios: named("audio") } : {}) };
   };
 
@@ -144,7 +166,7 @@ export function createClipGenerateKind(services: GenerateServices): JobKind<Clip
               take_id: takeId(slot),
               model: slot.model,
               job_id: generationId,
-              prompt,
+              prompt: typeof slot.input.text === "string" ? slot.input.text : prompt,
               params: paramsOf(slot, wires),
               file: null,
               proxy_file: null,

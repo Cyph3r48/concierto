@@ -95,6 +95,27 @@ export function wiringProblems(wires: readonly Wire[]): string[] {
   return wires.flatMap((w) => (w.problem ? [w.problem] : []));
 }
 
+/**
+ * Talking Video: a model that lists `text` speaks the clip's line itself. It is sent the script, one picture to
+ * open on and at most one voice, and no visual prompt.
+ */
+export function speaksLine(model: Pick<CatalogModel, "params">, seq: Pick<Sequence, "line">): boolean {
+  return Boolean(model.params.text) && seq.line.trim() !== "";
+}
+
+/** The picture a Talking Video opens on: the wired scene (creator and product together), else the creator. Null when neither is wired. */
+export function startFrame(wires: readonly Wire[]): Wire | null {
+  return wires.find((w) => w.role === ROLE.keyframe) ?? wires.find((w) => w.role === ROLE.character) ?? null;
+}
+
+/** Why a Talking Video of this clip cannot be made as wired; null when it can. With no picture at all, the model invents a presenter. */
+export function talkingProblem(wires: readonly Wire[]): string | null {
+  return wires.some((w) => w.kind === "image") && !startFrame(wires) ? "Talking Video opens on a person: wire a scene or a creator" : null;
+}
+
+/** About what fits in a Talking Video's 10 seconds; VidLab refuses a longer script before charging. */
+export const TALKING_WORDS = 25;
+
 /** Every `@Image<n>` / `@Audio<n>` handle written in a prompt, in order, once each. */
 export function handlesIn(text: string): string[] {
   const found: string[] = [];
@@ -175,6 +196,9 @@ export function pickResolution(model: Pick<CatalogModel, "params" | "prices">): 
   return priced.length ? priced.reduce((best, v) => (model.prices[v]! < model.prices[best]! ? v : best)) : values[0];
 }
 
+/** Models that always make one length and list no `duration`, so the catalogue cannot say it. */
+const FIXED_SECONDS: Readonly<Record<string, number>> = { "vidlab-video-flash": 10 };
+
 const cents = (usd: number) => Math.round(usd * 100) / 100;
 
 /**
@@ -182,12 +206,12 @@ const cents = (usd: number) => Math.round(usd * 100) / 100;
  * for, times the seconds the model will make (a length outside its range is brought inside).
  * Null when the catalogue does not say. The button's own price is always VidLab's quote.
  */
-export function clipPriceUsd(model: Pick<CatalogModel, "params" | "prices" | "unit">, durationS: number): number | null {
+export function clipPriceUsd(model: Pick<CatalogModel, "id" | "params" | "prices" | "unit">, durationS: number): number | null {
   const rate = model.prices[pickResolution(model) ?? "*"] ?? model.prices["*"];
   if (typeof rate !== "number") return null;
   if (model.unit !== "per_second") return cents(rate);
   const range = model.params.duration;
-  let seconds = range?.integer ? Math.round(durationS) : durationS;
+  let seconds = FIXED_SECONDS[model.id] ?? (range?.integer ? Math.round(durationS) : durationS);
   if (range && range.min !== null) seconds = Math.max(range.min, seconds);
   if (range && range.max !== null) seconds = Math.min(range.max, seconds);
   return seconds > 0 ? cents(rate * seconds) : null;

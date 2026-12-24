@@ -14,7 +14,8 @@ import { type CatalogState, chosenModel, useCatalog } from "../../lib/catalog.ts
 import type { CatalogModel, ProjectDetail, Sequence } from "../../lib/contract.ts";
 import { secs, usd } from "../../lib/format.ts";
 import { hrefFor, linkClick } from "../../lib/router.ts";
-import { clipPriceUsd, clipWiring, MAX_BAKEOFF_MODELS, wiringProblems } from "../../lib/wiring.ts";
+import { countSpokenWords } from "../../lib/pace.ts";
+import { clipPriceUsd, clipWiring, MAX_BAKEOFF_MODELS, speaksLine, startFrame, TALKING_WORDS, talkingProblem, type Wire, wiringProblems } from "../../lib/wiring.ts";
 import { WiringChips } from "./WiringChips.tsx";
 
 /** Models shown before "All models": the ticked ones, the default, then VidLab's featured ones. */
@@ -55,7 +56,8 @@ function Models({ seq, catalog, ticked, wantsImages, wantsVoice }: { seq: Sequen
         {shown.map((m) => {
           const on = ticked.includes(m.id);
           const price = clipPriceUsd(m, seq.duration_s);
-          const gaps = [wantsImages && !m.params.images ? "takes no reference images" : null, wantsVoice && !m.params.audios ? "takes no voice reference" : null].filter(Boolean);
+          const talks = speaksLine(m, seq);
+          const gaps = [talks ? "Talking Video: speaks the line" : null, wantsImages && !m.params.images ? "takes no reference images" : null, wantsVoice && !(talks ? m.params.audio : m.params.audios) ? "takes no voice reference" : null].filter(Boolean);
           return (
             <li key={m.id}>
               <label className={`model-row${on ? " is-on" : ""}`}>
@@ -81,6 +83,19 @@ function Models({ seq, catalog, ticked, wantsImages, wantsVoice }: { seq: Sequen
   );
 }
 
+/** What a Talking Video of this clip will and will not use, said before it is paid for. */
+function TalkingNote({ seq, wires }: { seq: Sequence; wires: readonly Wire[] }) {
+  const opening = startFrame(wires);
+  const unused = wires.filter((w) => w.kind === "image" && w !== opening).map((w) => w.handle);
+  const words = countSpokenWords(seq.line);
+  return (
+    <p className="prompt-note">
+      Talking Video says the line in one 10-second clip, {opening ? `opening on ${opening.handle} (${opening.label})` : "with a presenter the model makes up"}. The visual{unused.length ? ` and ${unused.join(", ")} are` : " is"} not sent.
+      {words > TALKING_WORDS ? ` The line is ${words} words; about ${TALKING_WORDS} fit, so VidLab may refuse it.` : ""}
+    </p>
+  );
+}
+
 export function ClipRecipe({ seq, d, isVoiceSource }: { seq: Sequence; d: ProjectDetail; isVoiceSource: boolean }) {
   const { updateSequence } = useStudio();
   const { project, summary } = d;
@@ -88,8 +103,9 @@ export function ClipRecipe({ seq, d, isVoiceSource }: { seq: Sequence; d: Projec
   const wires = clipWiring(project, seq);
   const problems = wiringProblems(wires);
   const ticked = tickedModels(seq, catalog);
+  const talking = catalog.models.some((m) => ticked.includes(m.id) && speaksLine(m, seq));
   const written = Boolean(seq.line.trim() || seq.visual.trim());
-  const blocked = !written ? "Write this clip's line or visual first" : (problems[0] ?? (!ticked.length ? "No video model is listed right now" : null));
+  const blocked = !written ? "Write this clip's line or visual first" : (problems[0] ?? (talking ? talkingProblem(wires) : null) ?? (!ticked.length ? "No video model is listed right now" : null));
   const script = hrefFor({ key: summary.key, step: "script" });
 
   return (
@@ -126,6 +142,8 @@ export function ClipRecipe({ seq, d, isVoiceSource }: { seq: Sequence; d: Projec
       <WiringChips seq={seq} project={project} isVoiceSource={isVoiceSource} />
 
       <Models seq={seq} catalog={catalog} ticked={ticked} wantsImages={wires.some((w) => w.kind === "image")} wantsVoice={wires.some((w) => w.kind === "audio")} />
+
+      {talking && !blocked ? <TalkingNote seq={seq} wires={wires} /> : null}
 
       <PriceButton
         accent
