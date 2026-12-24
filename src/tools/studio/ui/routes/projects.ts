@@ -346,7 +346,7 @@ export function parseProjectPatch(body: JsonBody): ProjectPatch {
 }
 
 export function parseSequencePatch(body: JsonBody): SequencePatch {
-  onlyKeys(body, ["visual", "image_refs", "audio_ref", "models"]);
+  onlyKeys(body, ["visual", "image_refs", "audio_ref", "models", "accent"]);
   const patch: SequencePatch = {};
   const visual = optText(body, "visual");
   if (visual !== undefined) patch.visual = visual;
@@ -358,6 +358,8 @@ export function parseSequencePatch(body: JsonBody): SequencePatch {
   }
   const models = optIds(body, "models", 4, MODEL_ID_RE);
   if (models !== undefined) patch.models = models;
+  const accent = optText(body, "accent", 80);
+  if (accent !== undefined) patch.accent = accent.trim();
   return patch;
 }
 
@@ -519,7 +521,7 @@ export async function patchAssetRoute({ req, app, params }: RouteContext): Promi
   return json(detail(updated.projectDir, updated.project));
 }
 
-/** `PATCH /api/projects/:key/sequences/:seqId` — a clip's wiring: `{visual?, image_refs?, audio_ref?, models?}`. */
+/** `PATCH /api/projects/:key/sequences/:seqId` — a clip's wiring: `{visual?, image_refs?, audio_ref?, models?, accent?}`. */
 export async function patchSequenceRoute({ req, app, params }: RouteContext): Promise<Response> {
   const key = decodeId(params.key!, "project key");
   const seqId = decodeId(params.seqId!, "sequence id");

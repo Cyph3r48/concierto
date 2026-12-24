@@ -14,7 +14,7 @@ import type { MediaTools } from "../media-tools.ts";
 const param = (over: Partial<CatalogParam> = {}): CatalogParam => ({ required: false, values: null, min: null, max: null, integer: false, file: false, keys: null, ...over });
 const model = (id: string, params: Record<string, CatalogParam>): CatalogModel => ({ id, name: id, kind: "video", maker: null, unit: "per_second", description: "", prices: { "*": 0.04 }, params, featured: true, status: "operational" });
 /** As VidLab listed it on 2026-12-24. */
-const TALKER = model("vidlab-video-flash", { prompt: param({ max: 2000 }), images: param({ max: 15, file: true }), audio: param({ file: true }), text: param({ max: 400 }), aspect_ratio: param({ values: ["9:16", "16:9"] }), image_mode: param({ values: ["first_frame", "reference"] }) });
+const TALKER = model("vidlab-video-flash", { prompt: param({ max: 2000 }), images: param({ max: 15, file: true }), audio: param({ file: true }), text: param({ max: 400 }), accent: param({ max: 80 }), aspect_ratio: param({ values: ["9:16", "16:9"] }), image_mode: param({ values: ["first_frame", "reference"] }) });
 const OTHER = model("vidra-3.0", { prompt: param({ required: true, max: 5000 }), images: param({ max: 4, file: true }), audios: param({ max: 1, file: true }), image_mode: param({ values: ["reference"] }), aspect_ratio: param({ values: ["9:16"] }), duration: param({ min: 4, max: 15 }) });
 
 const root = mkdtempSync(join(tmpdir(), "clip-generate-"));
@@ -96,6 +96,23 @@ test("Talking Video is sent the script, the scene to open on and the voice, and 
   expect(takes[0]).toMatchObject({ status: "completed", prompt: "This is the softest cream I own.", price_usd: 0.4, params: { talking: true, images: ["@Image3=scene@v1"], audio: "@Audio1=voice-ref" } });
   // A signed link is a credential for six hours: it must not be kept in project.json.
   expect(JSON.stringify(takes)).not.toContain("SIGNED");
+});
+
+test("a clip's accent is saved, sent to Talking Video only, kept by the next clip, and can be cleared", async () => {
+  const c = await clip("accent", ["creator"]);
+  const patch = (accent: string) => fetch(`${server.url}/api/projects/${c.key}/sequences/${c.seq_id}`, { method: "PATCH", headers: { "content-type": "application/json", origin: server.url }, body: JSON.stringify({ accent }) });
+  expect((await patch("x".repeat(81))).status).toBe(400);
+  expect((await patch(" Slight Southern American ")).status).toBe(200);
+  const { takes } = await generate(c, [TALKER.id, OTHER.id]);
+  expect(sent.find((s) => s.model === TALKER.id)!.input.accent).toBe("Slight Southern American");
+  expect(sent.find((s) => s.model === OTHER.id)!.input.accent).toBeUndefined();
+  expect(takes.find((t) => t.model === TALKER.id)!.params!.accent).toBe("Slight Southern American");
+
+  const next = { title: "Next", line: "Two", caption: null, visual: "", duration_s: 6 };
+  await mutateProject(c.key, (p) => applyScript(p, [{ ...next, id: c.seq_id }, next]), { projectsDir });
+  expect(readProject(c.key, { projectsDir }).project.sequences.map((s) => s.accent)).toEqual(["Slight Southern American", "Slight Southern American"]);
+  expect((await patch("")).status).toBe(200);
+  expect(readProject(c.key, { projectsDir }).project.sequences[0]!.accent).toBeUndefined();
 });
 
 test("without a scene it opens on the creator, wherever they are wired", async () => {

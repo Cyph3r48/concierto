@@ -8,6 +8,7 @@
 import { Icon } from "../../components/Icon.tsx";
 import { useState } from "react";
 import { useStudio } from "../../app/studio.tsx";
+import { NoteField } from "../../components/NoteField.tsx";
 import { PriceButton } from "../../components/PriceButton.tsx";
 import { PromptField } from "../../components/PromptField.tsx";
 import { type CatalogState, chosenModel, useCatalog } from "../../lib/catalog.ts";
@@ -144,6 +145,16 @@ export function ClipRecipe({ seq, d, isVoiceSource }: { seq: Sequence; d: Projec
       <WiringChips seq={seq} project={project} isVoiceSource={isVoiceSource} />
 
       <Models seq={seq} catalog={catalog} ticked={ticked} wantsImages={wires.some((w) => w.kind === "image")} wantsVoice={wires.some((w) => w.kind === "audio")} />
+
+      {talking?.params.accent ? (
+        <div>
+          <div className="prompt-head">
+            <span className="seeds-title">Accent</span>
+          </div>
+          <NoteField key={seq.id} label="Accent" placeholder="Slight Southern American" value={seq.accent ?? null} onSave={(accent) => updateSequence(seq.id, { accent: accent ?? "" })} />
+          <p className="prompt-note">{seq.accent ? "A hint for the model, not a guarantee." : "None set: the model picks one."}</p>
+        </div>
+      ) : null}
 
       {talking && !blocked ? <TalkingNote seq={seq} wires={wires} model={talking} aspect={project.aspect_ratio} /> : null}
 

@@ -48,10 +48,10 @@ export function applyScript(project: StudioProject, clips: readonly ScriptClip[]
     if (!seq) {
       const id = nextClipId(taken);
       taken.add(id);
-      // A new clip is wired like the one before it: same creator, same product.
+      // A new clip is wired like the one before it: same creator, same accent, same product.
       const before = next.at(-1) ?? project.sequences.at(-1) ?? null;
       const refs = before ? [...(before.image_refs.length ? before.image_refs : before.asset_refs)] : [];
-      seq = { id, duration_s: clip.duration_s, beats: [], asset_refs: [...refs], takes: [], line: "", caption: null, visual: "", image_refs: refs, audio_ref: null };
+      seq = { id, duration_s: clip.duration_s, beats: [], asset_refs: [...refs], takes: [], line: "", caption: null, visual: "", image_refs: refs, audio_ref: null, ...(before?.accent ? { accent: before.accent } : {}) };
     }
     seq.title = clip.title;
     seq.line = clip.line;
@@ -172,6 +172,10 @@ export function applySequencePatch(project: StudioProject, seqId: string, patch:
   if (patch.models !== undefined) {
     if (patch.models.length) seq.models = [...patch.models];
     else delete seq.models;
+  }
+  if (patch.accent !== undefined) {
+    if (patch.accent) seq.accent = patch.accent;
+    else delete seq.accent;
   }
 }
 

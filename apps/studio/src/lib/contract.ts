@@ -169,6 +169,8 @@ export interface Sequence {
   audio_ref: "voice" | null;
   /** Video models ticked for this clip's next generation; more than one is a bake-off. */
   models?: string[];
+  /** How a Talking Video speaks the line, in a few words ("Slight Southern American"). */
+  accent?: string;
 }
 
 export interface Final {
@@ -576,6 +578,8 @@ export interface SequencePatch {
   image_refs?: string[];
   audio_ref?: "voice" | null;
   models?: string[];
+  /** Empty clears it. */
+  accent?: string;
 }
 
 export interface TakePatch {

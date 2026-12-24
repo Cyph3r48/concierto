@@ -61,11 +61,12 @@ export function clipInput(model: CatalogModel, clip: { prompt: string; duration_
 }
 
 /** What a Talking Video is sent: the exact script, one opening picture and one voice. */
-export function talkingInput(model: CatalogModel, clip: { line: string; aspect_ratio: string }, links: { start: string | null; voice: string | null }): Record<string, unknown> {
+export function talkingInput(model: CatalogModel, clip: { line: string; accent?: string; aspect_ratio: string }, links: { start: string | null; voice: string | null }): Record<string, unknown> {
   return fitInput(model, {
     text: clip.line.trim(),
     images: links.start ? [links.start] : [],
     audio: links.voice,
+    accent: clip.accent,
     aspect_ratio: clip.aspect_ratio,
   });
 }
@@ -107,7 +108,7 @@ export function createClipGenerateKind(services: GenerateServices): JobKind<Clip
       model: model.id,
       problem: speaksLine(model, seq) ? talkingProblem(wires) : null,
       input: speaksLine(model, seq)
-        ? talkingInput(model, { line: seq.line, aspect_ratio: project.aspect_ratio }, { start, voice: links.audios[0] ?? null })
+        ? talkingInput(model, { line: seq.line, accent: seq.accent, aspect_ratio: project.aspect_ratio }, { start, voice: links.audios[0] ?? null })
         : clipInput(model, { prompt, duration_s: seq.duration_s, aspect_ratio: project.aspect_ratio }, links),
     }));
     return { key, projectDir, seq, wires, prompt, models, slots };
