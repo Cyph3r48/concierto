@@ -69,6 +69,8 @@ interface StudioApi {
   saveScript: (patch: ProjectPatch) => Promise<ScriptSave>;
   createAsset: (body: AssetCreateBody) => Promise<boolean>;
   updateAsset: (assetId: string, patch: AssetPatch) => Promise<boolean>;
+  /** Add the owner's own photo to a product or prop as a new version. */
+  importPhoto: (assetId: string, photo: File) => Promise<boolean>;
   updateSequence: (seqId: string, patch: SequencePatch) => Promise<boolean>;
   updateTake: (seqId: string, takeId: string, patch: TakePatch) => Promise<boolean>;
   /** Save a library item onto a Moodboard board (or move it there if it is already saved). */
@@ -335,6 +337,15 @@ export function StudioProvider({ routeKey, children }: { routeKey: string | null
     [applyMutation],
   );
 
+  const importPhoto = useCallback(
+    (assetId: string, photo: File) => {
+      const key = keyRef.current;
+      if (!key) return Promise.resolve(false);
+      return applyMutation(() => api.importPhoto(key, assetId, photo), `Photo added to ${assetId}`);
+    },
+    [applyMutation],
+  );
+
   const saveReference = useCallback(
     (itemId: string, board: Board) => {
       const key = keyRef.current;
@@ -423,6 +434,7 @@ export function StudioProvider({ routeKey, children }: { routeKey: string | null
       saveScript,
       createAsset,
       updateAsset,
+      importPhoto,
       updateSequence,
       updateTake,
       saveReference,
@@ -436,7 +448,7 @@ export function StudioProvider({ routeKey, children }: { routeKey: string | null
       toast,
       notify,
     }),
-    [projects, projectsDir, activeKey, scopedDetail, detailMissing, live, lastSync, holdEditing, saveScript, createAsset, updateAsset, updateSequence, updateTake, saveReference, updateReference, removeReference, updateVoice, updateMusic, updateEdit, reveal, file, toast, notify],
+    [projects, projectsDir, activeKey, scopedDetail, detailMissing, live, lastSync, holdEditing, saveScript, createAsset, updateAsset, importPhoto, updateSequence, updateTake, saveReference, updateReference, removeReference, updateVoice, updateMusic, updateEdit, reveal, file, toast, notify],
   );
 
   return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>;

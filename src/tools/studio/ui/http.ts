@@ -13,6 +13,7 @@ import type { ElevenLabsClient } from "../../../lib/studio/providers/elevenlabs.
 import type { VidlabClient } from "../../../lib/studio/providers/vidlab.ts";
 import type { Library } from "../../../lib/studio/research/library.ts";
 import type { EnvLookup } from "../../../lib/studio/provider-keys.ts";
+import type { MediaTools } from "../../../lib/studio/media-tools.ts";
 import type { SettingsStore } from "../../../lib/studio/settings.ts";
 import type { Downloader } from "../../../lib/studio/net/downloader.ts";
 import {
@@ -63,6 +64,8 @@ export interface StudioApp {
   elevenlabs: ElevenLabsClient;
   /** The montage engine: what is built, what is stale. */
   montage: MontageEngine;
+  /** ffmpeg, for an imported photo. */
+  media: MediaTools;
   /** Speech recognition: whether it is downloaded (the download is the `speech.fetch` job). */
   speech: SpeechTools;
   /** The saved AI-model settings. */

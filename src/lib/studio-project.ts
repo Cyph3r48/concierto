@@ -132,7 +132,7 @@ export interface StudioAssetVersion {
   params?: Record<string, unknown>;
   created_at: string;
   /** v2 */
-  op: "generate" | "edit";
+  op: "generate" | "edit" | "import";
   /** The version an edit was made from. */
   parent: number | null;
   /** The edit sentence ("Remove ghost hand"). */

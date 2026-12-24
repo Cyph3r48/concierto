@@ -11,6 +11,7 @@ import { useStudio, type StepProps } from "../../app/studio.tsx";
 import { Empty, PageHead } from "../../components/bits.tsx";
 import { STEP_ICON } from "../../components/glyphs.ts";
 import { Icon } from "../../components/Icon.tsx";
+import { PHOTO_KINDS } from "../../lib/contract.ts";
 import { KIND_ORDER } from "../../lib/format.ts";
 import { hrefFor, linkClick, navigate } from "../../lib/router.ts";
 import { useActiveJobs } from "../../lib/store.ts";
@@ -19,6 +20,7 @@ import { shownVersion } from "./asset.ts";
 import { AssetLightbox } from "./AssetLightbox.tsx";
 import { AssetList } from "./AssetList.tsx";
 import { Lineage } from "./Lineage.tsx";
+import { PhotoImport } from "./PhotoImport.tsx";
 import { RecipePanel } from "./RecipePanel.tsx";
 import { VariationGrid } from "./VariationGrid.tsx";
 
@@ -55,6 +57,7 @@ export default function ImagesStep({ detail: d, sub }: StepProps) {
 
   const model = models[selected.id] ?? selected.model;
   const shown = shownVersion(selected);
+  const ownPhoto = PHOTO_KINDS.includes(selected.kind);
   const clipsHref = hrefFor({ key: summary.key, step: "clips" });
   return (
     <>
@@ -70,6 +73,7 @@ export default function ImagesStep({ detail: d, sub }: StepProps) {
               <h2>{selected.id}</h2>
               {selected.description ? <p className="stage-lead">{selected.description}</p> : null}
             </div>
+            {ownPhoto ? <PhotoImport key={selected.id} assetId={selected.id} /> : null}
             {selected.hero_version !== null ? (
               <div className="stage-lock">
                 <span className="badge is-ok">
@@ -95,6 +99,7 @@ export default function ImagesStep({ detail: d, sub }: StepProps) {
             <VariationGrid asset={selected} aspect={selected.kind === "product" || selected.kind === "prop" ? "1:1" : project.aspect_ratio} projectKey={summary.key} model={model} jobs={running} onInspect={setInspect} />
           ) : (
             <Empty icon="image" title="No versions yet">
+              {ownPhoto ? <p>Is it a real product? Add your own photos, so its shape and label are right.</p> : null}
               <p>Write the prompt in the Recipe (or draft it from seed pins), then generate four variations to choose from.</p>
             </Empty>
           )}

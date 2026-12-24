@@ -4,7 +4,7 @@
  * frames for a model that reads images.
  */
 import { mkdirSync, renameSync, rmSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, extname } from "node:path";
 import { type MediaProbeResult, probeMedia, resolveMediaBinary } from "../studio-media.ts";
 import { sampleFrames, scaleImage } from "./research/download.ts";
 
@@ -15,12 +15,23 @@ export const THUMB_WIDTH = 540;
 /** Width of a Moodboard pin as a text model is shown it. */
 export const PIN_WIDTH = 512;
 
+/** Longest side of an imported photo. */
+export const PHOTO_MAX_SIDE = 2048;
+/**
+ * The photo types an import takes, and the reader ffmpeg is held to for each. Naming it matters twice: the file
+ * cannot pick a stranger one, and a phone's two-picture HDR JPEG otherwise decodes with a green strip.
+ */
+export const PHOTO_READERS = { ".jpg": "jpeg_pipe", ".png": "png_pipe", ".webp": "webp_pipe" } as const;
+export type PhotoExt = keyof typeof PHOTO_READERS;
+
 export interface MediaTools {
   probe(file: string): Promise<MediaProbeResult>;
   /** H.264 + AAC, faststart, short side at most 540 px: what the browser scrubs. */
   clipProxy(input: string, output: string): Promise<void>;
   /** A JPEG no wider than 540 px: what a grid of versions loads. */
   thumb(input: string, output: string): Promise<void>;
+  /** The owner's photo, re-encoded upright and at most 2048 px, with its metadata (GPS, camera) gone. `ext` is the type its bytes say. */
+  photo(input: string, output: string, ext: PhotoExt): Promise<void>;
   /** The spoken track of a clip as mono 44.1 kHz WAV: the voice reference. */
   extractVoice(input: string, output: string): Promise<void>;
   /** Evenly spaced JPEG frames, as base64. */
@@ -84,6 +95,11 @@ export const localMediaTools: MediaTools = {
   },
 
   thumb: (input, output) => scaleImage(input, output, THUMB_WIDTH),
+
+  async photo(input, output, ext) {
+    const fit = `scale='min(iw,${PHOTO_MAX_SIDE})':'min(ih,${PHOTO_MAX_SIDE})':force_original_aspect_ratio=decrease,sidedata=mode=delete`;
+    await atomically(output, extname(output), (tmp) => ffmpeg(["-max_pixels", "120000000", "-f", PHOTO_READERS[ext], "-i", input, "-map", "0:v:0", "-frames:v", "1", "-vf", fit, "-map_metadata", "-1", "-q:v", "2", tmp]));
+  },
 
   async extractVoice(input, output) {
     const probe = await probeMedia(input);

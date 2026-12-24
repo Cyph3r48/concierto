@@ -53,6 +53,15 @@ export interface NewVersion {
   params: Record<string, unknown>;
 }
 
+/** Move a finished image to its asset's next version name. Call it inside the project lock. */
+export function placeVersion(projectDir: string, asset: Pick<StudioAsset, "id" | "versions">, file: string, ext: string): { n: number; rel: string } {
+  const n = asset.versions.reduce((max, v) => Math.max(max, v.version), 0) + 1;
+  let rel = `assets/${asset.id}-v${n}${ext}`;
+  for (let i = 2; existsSync(join(projectDir, rel)); i++) rel = `assets/${asset.id}-v${n}-${i}${ext}`;
+  renameSync(file, join(projectDir, rel));
+  return { n, rel };
+}
+
 /**
  * Append finished images to an asset as versions. Each downloaded file is renamed to
  * `assets/<asset>-v<N>.<ext>` inside the project lock, where N is decided, and gets a
@@ -72,12 +81,7 @@ export async function appendVersions(services: Pick<GenerateServices, "projectsD
           rmSync(result.file, { force: true });
           continue;
         }
-        const n = asset.versions.reduce((max, v) => Math.max(max, v.version), 0) + 1;
-        const ext = extname(result.file) || extOf(result.mime, ".png");
-        const projectDir = join(services.projectsDir, key);
-        let rel = `assets/${assetId}-v${n}${ext}`;
-        for (let i = 2; existsSync(join(projectDir, rel)); i++) rel = `assets/${assetId}-v${n}-${i}${ext}`;
-        renameSync(result.file, join(projectDir, rel));
+        const { n, rel } = placeVersion(join(services.projectsDir, key), asset, result.file, extname(result.file) || extOf(result.mime, ".png"));
         const version: StudioAssetVersion = {
           version: n,
           file: rel,

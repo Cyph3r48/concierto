@@ -46,6 +46,7 @@ function Tile({
       <div className="variant-meta">
         <span className="variant-v num">v{v.version}</span>
         {v.op === "edit" ? <span className="kind" title={v.instruction ?? undefined}>{v.parent === null ? "Fix" : `Fix of v${v.parent}`}</span> : null}
+        {v.op === "import" ? <span className="kind">Your photo</span> : null}
         {v.price_usd !== null ? <span className="muted num">{usd(v.price_usd)}</span> : null}
         {hero ? (
           <span className="badge is-ok">

@@ -134,6 +134,9 @@ export const api = {
   /** Put a local file in place of media that could not be fetched. The bytes go to this server only. */
   importMedia: (id: string, file: File) =>
     request<{ item: LibraryItem }>(`/api/library/items/${seg(id)}/media`, { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file }),
+  /** The owner's own photo of a product or prop, as a new version. The server keeps a copy without its metadata. */
+  importPhoto: (key: string, assetId: string, file: File) =>
+    request<ProjectDetail>(`/api/projects/${seg(key)}/assets/${seg(assetId)}/photo`, { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file }),
   libraryScrapes: (project: string | null, platform: Platform) => request<LibraryScrapesResponse>(`/api/library/scrapes${query({ project, platform })}`),
   saveReference: (key: string, body: ReferenceSaveBody) => send<ProjectDetail>("POST", `/api/projects/${seg(key)}/references`, body),
   patchReference: (key: string, refId: string, body: ReferencePatch) => send<ProjectDetail>("PATCH", `/api/projects/${seg(key)}/references/${seg(refId)}`, body),

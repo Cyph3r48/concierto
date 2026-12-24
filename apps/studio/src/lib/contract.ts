@@ -95,7 +95,8 @@ export interface AssetVersion {
   prompt: string | null;
   params?: Record<string, unknown>;
   created_at: string;
-  op: "generate" | "edit";
+  /** `import`: the owner's own photo. */
+  op: "generate" | "edit" | "import";
   parent: number | null;
   instruction: string | null;
   price_usd: number | null;
@@ -114,6 +115,9 @@ export interface Asset {
   hero_version: number | null;
   seed_refs: string[];
 }
+
+/** Kinds whose picture can be the owner's own photo: things, not people or places. */
+export const PHOTO_KINDS: readonly AssetKind[] = ["product", "prop"];
 
 export interface Beat {
   at_s: number;

@@ -26,6 +26,8 @@ import { createRouter, fail, guardRequest, HttpError, type Route, type StudioApp
 import { serveProjectMedia } from "./ui/media.ts";
 import { listModelsRoute, listVoicesRoute, voicePreviewRoute } from "./ui/routes/catalog.ts";
 import { getCostsRoute, putCapsRoute } from "./ui/routes/costs.ts";
+import { importPhotoRoute } from "./ui/routes/photo.ts";
+import { localMediaTools } from "../../lib/studio/media-tools.ts";
 import { getLLMSettingsRoute, getProviderKeysRoute, putProviderKeysRoute, llmModelsRoute, putLLMSettingsRoute, speechStatusRoute, testLLMRoute } from "./ui/routes/settings.ts";
 import {
   cancelJobRoute,
@@ -78,6 +80,7 @@ export const ROUTES: readonly Route[] = [
   ["PATCH", "/api/projects/:key", patchProjectRoute],
   ["POST", "/api/projects/:key/assets", createAssetRoute],
   ["PATCH", "/api/projects/:key/assets/:assetId", patchAssetRoute],
+  ["POST", "/api/projects/:key/assets/:assetId/photo", importPhotoRoute],
   ["PATCH", "/api/projects/:key/sequences/:seqId", patchSequenceRoute],
   ["PATCH", "/api/projects/:key/sequences/:seqId/takes/:takeId", patchTakeRoute],
   ["POST", "/api/projects/:key/references", saveReferenceRoute],
@@ -202,6 +205,7 @@ export function createStudioServer(options: StudioServerOptions = {}): StudioSer
     vidlab: runtime.vidlab,
     elevenlabs: runtime.elevenlabs,
     montage: runtime.montage,
+    media: options.services?.media ?? localMediaTools,
     speech: runtime.speech,
     settings,
     keyEnv: options.services?.keyEnv,
