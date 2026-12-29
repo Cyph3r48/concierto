@@ -1,7 +1,7 @@
 /**
  * Step 6 — Montage & Export.
  *
- *   the 9:16 preview  |  Captions · Overlay · Export, and the build
+ *   the 9:16 preview  |  Captions · Overlay · Ending · Export, and the build
  *   the cut on a time axis: clips, captions, sound, beat keyframes
  *
  * The preview plays the winners end to end with the captions drawn live by the real overlay
@@ -24,16 +24,18 @@ import "../../styles/steps/montage.css";
 import { BuildPanel, ExportPanel } from "./BuildPanel.tsx";
 import { CaptionEditor, OverlayCards } from "./CaptionEditor.tsx";
 import { FromMaestro } from "./FromMaestro.tsx";
+import { EndingPanel } from "./EndingPanel.tsx";
 import { CutPreview, type PlayerHandle } from "./OverlayPreview.tsx";
 import { Timeline } from "./Timeline.tsx";
 
-type Tab = "captions" | "overlay" | "export";
+type Tab = "captions" | "overlay" | "ending" | "export";
 type View = "preview" | "final";
 type VoiceTrack = "elevenlabs" | "default";
 
 const TABS: ReadonlyArray<{ value: Tab; label: string; icon: IconName }> = [
   { value: "captions", label: "Captions", icon: "captions" },
   { value: "overlay", label: "Overlay", icon: "layers" },
+  { value: "ending", label: "Ending", icon: "text" },
   { value: "export", label: "Export", icon: "upload" },
 ];
 
@@ -154,9 +156,9 @@ export default function MontageStep({ detail: d }: StepProps) {
         ? previewTimeline(montage.timeline, captions, (clipId) => {
             const seq = project.sequences.find((s) => s.id === clipId);
             return seq ? (seq.caption ?? seq.line) : null;
-          })
+          }, project.edit.end_text)
         : null,
-    [montage?.timeline, captions, project.sequences],
+    [montage?.timeline, captions, project.sequences, project.edit.end_text],
   );
 
   // One playable file per cut: the clip's winner as it stands now, proxy first.
@@ -218,6 +220,8 @@ export default function MontageStep({ detail: d }: StepProps) {
               <CaptionEditor project={project} timeline={timeline} time={time} onSeek={seek} guides={guides} onGuides={setGuides} onStyle={setStyle} />
             ) : tab === "overlay" ? (
               <OverlayCards edit={project.edit} template={montage?.overlay.template ?? null} />
+            ) : tab === "ending" ? (
+              <EndingPanel edit={project.edit} template={montage?.overlay.template ?? null} />
             ) : (
               <ExportPanel d={d} montage={montage} />
             )}
