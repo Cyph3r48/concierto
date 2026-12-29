@@ -9,7 +9,7 @@
  *   ui/media.ts           contained file resolution and 206 range streaming
  *   ui/static.ts          the built SPA, its fallback and its CSP
  *   ui/sse.ts             GET /api/events
- *   ui/routes/*.ts        projects, montage, maestro, library, jobs, costs, catalog
+ *   ui/routes/*.ts        projects, montage, maestro, library, jobs, costs, catalog, formats
  */
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -26,6 +26,7 @@ import { createRouter, fail, guardRequest, HttpError, type Route, type StudioApp
 import { serveProjectMedia } from "./ui/media.ts";
 import { listModelsRoute, listVoicesRoute, voicePreviewRoute } from "./ui/routes/catalog.ts";
 import { getCostsRoute, putCapsRoute } from "./ui/routes/costs.ts";
+import { formatCoverRoute, formatScriptRoute, searchFormatsRoute } from "./ui/routes/formats.ts";
 import { importPhotoRoute } from "./ui/routes/photo.ts";
 import { localMediaTools } from "../../lib/studio/media-tools.ts";
 import { getLLMSettingsRoute, getProviderKeysRoute, putProviderKeysRoute, llmModelsRoute, putLLMSettingsRoute, speechStatusRoute, testLLMRoute } from "./ui/routes/settings.ts";
@@ -111,6 +112,11 @@ export const ROUTES: readonly Route[] = [
   ["GET", "/api/library/scrapes", listLibraryScrapesRoute],
   ["GET", "/api/library/media/:platform/:file", serveLibraryMedia],
 
+  // UGC Formats: public example posts, read live
+  ["GET", "/api/formats", searchFormatsRoute],
+  ["GET", "/api/formats/covers/:name", formatCoverRoute],
+  ["GET", "/api/formats/:slug/script", formatScriptRoute],
+
   // Jobs and events
   ["POST", "/api/jobs/quote", quoteJobRoute],
   ["GET", "/api/jobs/kinds", listJobKindsRoute],
@@ -163,7 +169,7 @@ export interface StudioServerOptions {
    */
   settingsFile?: string | null;
   /** Stand-ins for the providers and local tools the jobs call (tests). */
-  services?: Pick<StudioRuntimeOptions, "keyEnv" | "apify" | "assist" | "vidlab" | "elevenlabs" | "montage" | "editor" | "speech" | "models" | "media" | "transcriber" | "downloader" | "scrapePollMs" | "autoDownload">;
+  services?: Pick<StudioRuntimeOptions, "keyEnv" | "apify" | "assist" | "vidlab" | "elevenlabs" | "ugcFormats" | "montage" | "editor" | "speech" | "models" | "media" | "transcriber" | "downloader" | "scrapePollMs" | "autoDownload">;
   /** Shows a file in Finder. Tests pass a stand-in; the default runs `open -R`. */
   reveal?: (abs: string) => Promise<void>;
   /** Publish a `project` event when a project.json changes on disk. Default true. */
@@ -204,6 +210,7 @@ export function createStudioServer(options: StudioServerOptions = {}): StudioSer
     library,
     vidlab: runtime.vidlab,
     elevenlabs: runtime.elevenlabs,
+    ugcFormats: runtime.ugcFormats,
     montage: runtime.montage,
     media: options.services?.media ?? localMediaTools,
     speech: runtime.speech,

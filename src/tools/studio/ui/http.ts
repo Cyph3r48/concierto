@@ -10,6 +10,7 @@ import type { Ledger } from "../../../lib/studio/ledger.ts";
 import type { SpeechTools } from "../../../../packages/editor/src/speech.ts";
 import type { MontageEngine } from "../../../lib/studio/montage/engine.ts";
 import type { ElevenLabsClient } from "../../../lib/studio/providers/elevenlabs.ts";
+import type { UgcFormats } from "../../../lib/studio/providers/ugc-formats.ts";
 import type { VidlabClient } from "../../../lib/studio/providers/vidlab.ts";
 import type { Library } from "../../../lib/studio/research/library.ts";
 import type { EnvLookup } from "../../../lib/studio/provider-keys.ts";
@@ -62,6 +63,8 @@ export interface StudioApp {
   vidlab: VidlabClient;
   /** The voice provider: voices, samples, credits. */
   elevenlabs: ElevenLabsClient;
+  /** Public example posts from ugcformats.com. */
+  ugcFormats: UgcFormats;
   /** The montage engine: what is built, what is stale. */
   montage: MontageEngine;
   /** ffmpeg, for an imported photo. */

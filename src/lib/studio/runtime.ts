@@ -26,6 +26,7 @@ import { createPythonMontage, type MontageEngine } from "./montage/engine.ts";
 import { type ApifyClient, createApifyClient } from "./providers/apify.ts";
 import { type AssistClient, createAssist } from "./providers/assist.ts";
 import { createElevenLabs, type ElevenLabsClient, resolveCreditRate } from "./providers/elevenlabs.ts";
+import { createUgcFormats, type UgcFormats } from "./providers/ugc-formats.ts";
 import { createVidlab, type VidlabClient } from "./providers/vidlab.ts";
 import { type EnvLookup, ownerEnv, type ProviderKeyId, resolveProviderKey, type SavedProviderKeys } from "./provider-keys.ts";
 import { createLibrary, type Library } from "./research/library.ts";
@@ -71,6 +72,8 @@ export interface StudioRuntimeOptions {
    * the folder voice samples are kept in.
    */
   elevenlabs?: ElevenLabsClient | ((previewDir: string) => ElevenLabsClient);
+  /** UGC Formats. Tests pass a stand-in. */
+  ugcFormats?: UgcFormats;
   /** The montage engine. Tests pass a stand-in. */
   montage?: MontageEngine;
   transcriber?: Transcriber;
@@ -89,6 +92,8 @@ export interface StudioRuntime {
   vidlab: VidlabClient;
   /** Voices, their samples, credits and Speech-to-Speech. */
   elevenlabs: ElevenLabsClient;
+  /** Public example posts from ugcformats.com. */
+  ugcFormats: UgcFormats;
   /** The montage engine: plans and builds. */
   montage: MontageEngine;
   /** Speech recognition: whether it is downloaded, and the download. */
@@ -151,6 +156,7 @@ export function createStudioRuntime(options: StudioRuntimeOptions = {}): StudioR
     runner,
     vidlab,
     elevenlabs,
+    ugcFormats: options.ugcFormats ?? createUgcFormats({ downloader: options.downloader }),
     montage,
     speech,
     projectsDir,
