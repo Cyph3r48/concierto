@@ -47,6 +47,16 @@ describe("export-bundle", () => {
     expect(result.unsupported.join("\n")).toMatch(/ducked|ducking/);
   });
 
+  test("says that the end text exists only in the render", async () => {
+    const { projectsDir, key } = await builtProject(root, "ending");
+    await mutateProject(key, (p) => {
+      p.edit.end_text = { text: "Example.shop", detail: "", seconds: 5 };
+      p.edit.built_from = hashEditInputs(p);
+    }, { projectsDir });
+    const out = await exportBundle(key, { projectsDir, probeDuration: probe });
+    expect(out.bundle.unsupported.join("\n")).toContain("end text");
+  });
+
   test("the manifest holds no key, signed link, job id, prompt or absolute path", async () => {
     process.env.VIDLAB_API_KEY = SECRET;
     try {

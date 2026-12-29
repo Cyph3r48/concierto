@@ -296,6 +296,8 @@ export interface StudioEdit {
     chunks?: Record<string, StudioCaptionChunks>;
   };
   overlay: { enabled: boolean; file: string; events: StudioOverlayEvent[] };
+  /** The closing line near the top; absent when off. */
+  end_text?: { text: string; detail: string; seconds: number };
   /** `hashEditInputs()` of the project when the final was last built. */
   built_from: string | null;
 }

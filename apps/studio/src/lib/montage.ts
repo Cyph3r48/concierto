@@ -218,11 +218,12 @@ export function retime(timeline: MontageTimeline, clipId: string, lines: readonl
 
 /**
  * The timeline the preview draws: the last built one, with the project's caption size and
- * height as they are now and every clip's hand-set chunks applied. `captionOf` gives a clip's
+ * height and end text as they are now and every clip's hand-set chunks applied. `captionOf` gives a clip's
  * caption text, which decides whether its hand-set chunks still belong to it.
  */
-export function previewTimeline(timeline: MontageTimeline, captions: Edit["captions"], captionOf: (clipId: string) => string | null): MontageTimeline {
-  let next: MontageTimeline = { ...timeline, style: { ...timeline.style, font_px: captions.font_px, y_px: captions.y_px } };
+export function previewTimeline(timeline: MontageTimeline, captions: Edit["captions"], captionOf: (clipId: string) => string | null, endText?: Edit["end_text"]): MontageTimeline {
+  const end_text = endText && { start: round3(Math.max(0, timeline.duration - endText.seconds)), text: endText.text, detail: endText.detail };
+  let next: MontageTimeline = { ...timeline, end_text, style: { ...timeline.style, font_px: captions.font_px, y_px: captions.y_px } };
   for (const clip of timeline.clips) {
     const text = captionOf(clip.id);
     const lines = text === null ? null : liveChunks(captions.chunks, clip.id, text);

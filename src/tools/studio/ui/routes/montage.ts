@@ -8,7 +8,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
 import type { CaptionPreset, EditPatch, MontageCut, MontageState, MontageTimeline, MusicPatch, RevealBody, VoicePatch } from "../../../../../apps/studio/src/lib/contract.ts";
-import { CAPTION_PRESETS, MONTAGE_STAGES } from "../../../../../apps/studio/src/lib/contract.ts";
+import { CAPTION_PRESETS, END_TEXT_MAX_CHARS, END_TEXT_MAX_SECONDS, MONTAGE_STAGES } from "../../../../../apps/studio/src/lib/contract.ts";
 import { MontageError, overlayTemplate, readBuildLog } from "../../../../lib/studio/montage/engine.ts";
 import { ExportRefusal, exportBundle } from "../../../../lib/studio/montage/export-bundle.ts";
 import { applyEditPatch, applyMusicPatch, applyVoicePatch, MAX_CHUNK_CHARS, MAX_CHUNKS } from "../../../../lib/studio/project-edits.ts";
@@ -238,8 +238,17 @@ function parseChunks(raw: JsonBody): Record<string, string[] | null> {
   return chunks;
 }
 
+/** One line of the end text, trimmed. */
+function endLine(body: JsonBody, key: "text" | "detail"): string {
+  const value = body[key];
+  if (typeof value !== "string" || /\p{Cc}/u.test(value) || value.trim().length > END_TEXT_MAX_CHARS) {
+    throw new HttpError(400, `end_text.${key} must be one line of at most ${END_TEXT_MAX_CHARS} characters`);
+  }
+  return value.trim();
+}
+
 export function parseEditPatch(body: JsonBody): EditPatch {
-  onlyKeys(body, ["voice_lufs", "final_lufs", "final_tp", "captions", "overlay"]);
+  onlyKeys(body, ["voice_lufs", "final_lufs", "final_tp", "captions", "overlay", "end_text"]);
   const patch: EditPatch = defined({ voice_lufs: optRange(body, "voice_lufs", -24, -8), final_lufs: optRange(body, "final_lufs", -24, -8), final_tp: optRange(body, "final_tp", -6, -0.5) });
 
   const captions = optObject(body, "captions");
@@ -267,6 +276,16 @@ export function parseEditPatch(body: JsonBody): EditPatch {
     exactKeys(overlay, ["enabled"]);
     patch.overlay = { enabled: optBool(overlay, "enabled") };
   }
+
+  const end = optObject(body, "end_text");
+  if (end) {
+    onlyKeys(end, ["text", "detail", "seconds"]);
+    patch.end_text = defined({
+      text: endLine(end, "text"),
+      detail: end.detail === undefined ? undefined : endLine(end, "detail"),
+      seconds: optRange(end, "seconds", 1, END_TEXT_MAX_SECONDS),
+    });
+  }
   return patch;
 }
 
@@ -292,7 +311,7 @@ export async function patchMusicRoute({ req, app, params }: RouteContext): Promi
   return json(detail(updated.projectDir, updated.project));
 }
 
-/** `PATCH /api/projects/:key/edit` — loudness targets, caption style and chunks, the overlay switch. */
+/** `PATCH /api/projects/:key/edit` — loudness targets, caption style and chunks, the overlay switch, the end text. */
 export async function patchEditRoute({ req, app, params }: RouteContext): Promise<Response> {
   const key = decodeId(params.key!, "project key");
   resolveProject(app.projectsDir, key);

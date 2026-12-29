@@ -170,6 +170,8 @@ export async function exportBundle(projectRef: string, options: ExportOptions = 
   }
   if (project.edit.overlay.enabled && project.edit.overlay.events.length) unsupported.push(`overlay: ${project.edit.overlay.events.length} motion overlay event(s) exist only in the render`);
 
+  if (project.edit.end_text) unsupported.push("end text: the closing line near the top exists only in the render");
+
   // Captions, from the same timeline the master was built from (montage/cues.ts).
   const cues = readCues(projectDir);
   const style = timeline.style ?? { font_px: project.edit.captions.font_px, y_px: project.edit.captions.y_px, preset: project.edit.captions.preset };

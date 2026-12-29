@@ -5,6 +5,7 @@
  * the edit is not allowed. Parsing request bodies is the routes' job; nothing here knows HTTP.
  */
 import type { AssetCreateBody, AssetPatch, Brief, EditPatch, MusicPatch, ScriptClip, SequencePatch, TakePatch, VoicePatch } from "../../../apps/studio/src/lib/contract.ts";
+import { END_TEXT_DEFAULT_SECONDS } from "../../../apps/studio/src/lib/contract.ts";
 import { MAX_IMAGE_REFS, nextClipId } from "../../../apps/studio/src/lib/wiring.ts";
 import { hashScript, scriptSnapshot, type StudioAsset, type StudioProject, type StudioSequence, type StudioTake } from "../studio-project.ts";
 
@@ -253,6 +254,11 @@ export function applyEditPatch(project: StudioProject, patch: EditPatch): void {
   if (patch.final_lufs !== undefined) edit.final_lufs = patch.final_lufs;
   if (patch.final_tp !== undefined) edit.final_tp = patch.final_tp;
   if (patch.overlay?.enabled !== undefined) edit.overlay.enabled = patch.overlay.enabled;
+  if (patch.end_text) {
+    const { text, detail = "", seconds = END_TEXT_DEFAULT_SECONDS } = patch.end_text;
+    if (text) edit.end_text = { text, detail, seconds };
+    else delete edit.end_text;
+  }
 
   if (patch.captions) {
     const { chunks, ...style } = patch.captions;
