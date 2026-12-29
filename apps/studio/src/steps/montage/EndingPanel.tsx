@@ -17,13 +17,17 @@ const LASTS: ReadonlyArray<[number, string]> = [
 export function EndingPanel({ edit, template }: { edit: Edit; template: MontageState["overlay"]["template"] | null }) {
   const { updateEdit, holdEditing } = useStudio();
   const saved = edit.end_text;
-  const [text, setText] = useState(saved?.text ?? "");
-  const [detail, setDetail] = useState(saved?.detail ?? "");
-  const [seconds, setSeconds] = useState(saved?.seconds ?? END_TEXT_DEFAULT_SECONDS);
+  // Defaults applied here, so that the first save (absent -> "") does not wipe what is being typed.
+  const savedText = saved?.text ?? "";
+  const savedDetail = saved?.detail ?? "";
+  const savedSeconds = saved?.seconds ?? END_TEXT_DEFAULT_SECONDS;
+  const [text, setText] = useState(savedText);
+  const [detail, setDetail] = useState(savedDetail);
+  const [seconds, setSeconds] = useState(savedSeconds);
   const release = useRef<(() => void) | null>(null);
-  useEffect(() => setText(saved?.text ?? ""), [saved?.text]);
-  useEffect(() => setDetail(saved?.detail ?? ""), [saved?.detail]);
-  useEffect(() => setSeconds(saved?.seconds ?? END_TEXT_DEFAULT_SECONDS), [saved?.seconds]);
+  useEffect(() => setText(savedText), [savedText]);
+  useEffect(() => setDetail(savedDetail), [savedDetail]);
+  useEffect(() => setSeconds(savedSeconds), [savedSeconds]);
   useEffect(() => () => release.current?.(), []);
   const own = template === "project";
 

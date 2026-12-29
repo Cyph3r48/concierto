@@ -152,3 +152,6 @@
 .chunk:focus-within { background: var(--aiops-accent-tint); }
 .chunk-text, .chunk-time { min-height: 44px; border-radius: var(--aiops-radius-control); }
 .stage-pill { border-radius: var(--studio-tile); }
+/* Four tabs wrap on a narrow phone rather than widening the panel. */
+.montage-side { grid-template-columns: minmax(0, 1fr); }
+.montage-tabs .seg { flex: 0 1 auto; flex-wrap: wrap; }
