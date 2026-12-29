@@ -91,3 +91,11 @@ describe("redactUrl", () => {
     expect(redactUrl("https://cdn.example/a.mp4")).toBe("https://cdn.example/a.mp4");
   });
 });
+
+test("UGC Formats covers: its two paths, and nothing else", () => {
+  const ugc = SOURCES.ugcformats;
+  expect(() => checkDestination("https://ugcformatsmedia.com/covers/1.jpg", ugc)).not.toThrow();
+  expect(() => checkDestination("https://ugcformatsmedia.com/slides/1/1.webp", ugc)).not.toThrow();
+  expect(() => checkDestination("https://ugcformatsmedia.com/videos/1.mp4", ugc)).toThrow(PolicyError);
+  expect(() => checkDestination("https://ugcformatsmedia.com.evil.example/covers/1.jpg", ugc)).toThrow(PolicyError);
+});

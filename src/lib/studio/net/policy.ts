@@ -24,7 +24,7 @@ export interface SourcePolicy {
 }
 
 export type MediaKind = "image" | "video" | "audio";
-export type SourceName = "tiktok" | "ig" | "pinterest" | "vidlab" | "elevenlabs-sample";
+export type SourceName = "tiktok" | "ig" | "pinterest" | "vidlab" | "elevenlabs-sample" | "ugcformats";
 
 const MB = 1024 * 1024;
 
@@ -69,6 +69,13 @@ export const SOURCES: Readonly<Record<SourceName, SourcePolicy>> = {
     name: "elevenlabs-sample",
     hosts: ["storage.googleapis.com/eleven-public-prod/", "storage.googleapis.com/eleven-public-cdn/"],
     kinds: ["audio"],
+    maxBytes: 5 * MB,
+    signed: false,
+  },
+  ugcformats: {
+    name: "ugcformats",
+    hosts: ["ugcformatsmedia.com/covers/", "ugcformatsmedia.com/slides/"],
+    kinds: ["image"],
     maxBytes: 5 * MB,
     signed: false,
   },

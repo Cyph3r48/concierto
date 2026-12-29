@@ -1143,3 +1143,56 @@ export interface ReferencePatch {
 export interface ApiError {
   error: string;
 }
+
+// ---------------------------------------------------------------------------
+// UGC Formats: real brand posts from ugcformats.com, for ideas. Nothing is stored.
+// ---------------------------------------------------------------------------
+
+export type FormatSort = "reach" | "views" | "saves" | "newest";
+export const FORMAT_SORTS: readonly FormatSort[] = ["reach", "views", "saves", "newest"];
+
+/** Empty fields are not filtered on. */
+export interface FormatQuery {
+  q?: string;
+  topic?: string;
+  hook_type?: string;
+  style?: string;
+  sort?: FormatSort;
+}
+
+export interface FormatPost {
+  slug: string;
+  brand: string;
+  topic: string;
+  platform: string;
+  hook_type: string;
+  style: string;
+  creator_handle: string;
+  creator_size: string;
+  followers: number | null;
+  kind: "video" | "carousel";
+  duration_s: number | null;
+  slides: number | null;
+  views: number | null;
+  /** Views per follower. */
+  reach: number | null;
+  published_at: string | null;
+  opening_line: string;
+  /** Served by Studio, or null when there is none. */
+  cover_url: string | null;
+  /** The post's page on ugcformats.com. */
+  page_url: string;
+}
+
+export interface FormatsResponse {
+  posts: FormatPost[];
+  /** How many posts match; only the first 24 are returned. */
+  total: number;
+  options: { topics: string[]; hook_types: string[]; styles: string[] };
+}
+
+export interface FormatScript {
+  slug: string;
+  /** The transcript, or a carousel's slide text with `t` null. */
+  lines: { t: number | null; text: string }[];
+}
