@@ -26,12 +26,12 @@ You need:
 
 - [Bun](https://bun.sh) 1.2 or later
 - `ffmpeg` and `ffprobe`
-- [`uv`](https://docs.astral.sh/uv/), which Maestro uses to transcribe speech
+- [`uv`](https://docs.astral.sh/uv/), which Maestro and Research use to transcribe speech
 - Chromium (for the end-to-end checks only). Set `CHROME_PATH=/usr/bin/chromium`.
 
 ```bash
 bun run setup            # installs with --frozen-lockfile --ignore-scripts, then builds the UI
-bun run setup:speech     # once, while online: downloads speech recognition for Maestro
+bun run setup:speech     # once, while online: downloads speech recognition for Maestro and Research
 bun run start            # http://127.0.0.1:7777
 ```
 

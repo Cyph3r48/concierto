@@ -543,7 +543,7 @@ The page lets the owner connect providers (the three API keys, how Ollama Cloud 
    `speech.fetch` job (Settings, or `bun run setup:speech`; the code is `packages/editor/setup/`, outside the editor's `src/`) is the only place a child runs without them: it takes no input,
    runs `uv run --with faster-whisper` once to fill the uv and Hugging Face caches, and gets the worker environment (tool paths, cache
    folders, the model name) with no key. A live edit that has to transcribe footage checks the caches first, offline, and refuses to start,
-   saying so, instead of failing in the Archivist. A Montage build without `mlx_whisper` uses the same tool under the same rule.
+   saying so, instead of failing in the Archivist. A Montage build or a Research transcript without `mlx_whisper` uses the same tool under the same rule.
 10. **Not done.** The keys are not encrypted at rest and there is no OS keychain integration. The
    `Test connections` call with a real model was exercised only against a fake server, except for the one
    live check noted below.

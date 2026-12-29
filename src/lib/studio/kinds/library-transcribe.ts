@@ -1,5 +1,5 @@
 /**
- * `library.transcribe`: the spoken words of one video, with timestamps, from mlx-whisper
+ * `library.transcribe`: the spoken words of one video, with timestamps, from Whisper
  * on this machine. Free. Downloads the video first when it is not local yet.
  */
 import { JobFailure, type JobKind } from "../jobs.ts";

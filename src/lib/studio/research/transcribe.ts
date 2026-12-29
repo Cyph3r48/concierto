@@ -1,11 +1,14 @@
 /**
- * Local transcripts with mlx-whisper (the same model the montage aligns captions with), so
- * they cost nothing. A transcript is text written by a stranger: it is stored and shown as
+ * Local transcripts, so they cost nothing: mlx-whisper where it is installed (the same model the
+ * montage aligns captions with), else the editor's offline faster-whisper. A transcript is text written by a stranger: it is stored and shown as
  * data, never interpreted.
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { run, workerEnv } from "../../../../packages/editor/src/proc.ts";
+import { speechProblem, WHISPER_DEPS } from "../../../../packages/editor/src/speech.ts";
 import type { Transcript, TranscriptSegment } from "../../../../apps/studio/src/lib/contract.ts";
 import type { Library } from "./library.ts";
 
@@ -42,9 +45,7 @@ export function whisperSkipReason(stderr: string): string | null {
   return null;
 }
 
-export const mlxWhisper: Transcriber = async (mediaPath, { signal }) => {
-  const bin = whisperBinary();
-  if (!bin) throw new Error("mlx_whisper is not installed (pip install mlx-whisper)");
+const mlxWhisper = async (bin: string, mediaPath: string, signal?: AbortSignal): Promise<Transcript> => {
   const outDir = mkdtempSync(join(tmpdir(), "studio-whisper-"));
   try {
     const proc = Bun.spawn([bin, mediaPath, "--model", WHISPER_MODEL, "--output-format", "json", "--output-dir", outDir, "--verbose", "False"], {
@@ -62,6 +63,37 @@ export const mlxWhisper: Transcriber = async (mediaPath, { signal }) => {
     rmSync(outDir, { recursive: true, force: true });
   }
 };
+
+const script = fileURLToPath(new URL("../../../../packages/editor/scripts/transcribe.py", import.meta.url));
+
+/** Word timings → lines: a new one after a sentence ends, after a pause of 0.8 s or more, or at 14 words. */
+export function wordsToSegments(words: TranscriptSegment[]): TranscriptSegment[] {
+  const lines: TranscriptSegment[][] = [];
+  for (const word of words) {
+    const line = lines.at(-1);
+    const last = line?.at(-1);
+    // The pause is compared in whole milliseconds, so float error cannot move the 0.8 s line.
+    if (!line || !last || /[.!?…。！？]["'”’)\]]*$/.test(last.text) || Math.round((word.start - last.end) * 1000) >= 800 || line.length >= 14) lines.push([word]);
+    else line.push(word);
+  }
+  return lines.map((line) => ({ start: line[0]!.start, end: line.at(-1)!.end, text: line.map((w) => w.text).join(" ") }));
+}
+
+/** The editor's speech reader, under its rules: offline, and no key in the child's environment. */
+async function fasterWhisper(mediaPath: string, env: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<Transcript> {
+  const problem = await speechProblem(env);
+  if (problem) throw new Error(problem);
+  const { stdout } = await run("uv", ["run", ...WHISPER_DEPS, "python", script, mediaPath, "--vad"], { env: workerEnv(env), signal });
+  return parseWhisperJson({ segments: wordsToSegments(JSON.parse(stdout) as TranscriptSegment[]) });
+}
+
+/** mlx_whisper when this computer has it, else faster-whisper. The options are for tests. */
+export function createTranscriber({ mlx = whisperBinary, env = process.env }: { mlx?: () => string | null; env?: NodeJS.ProcessEnv } = {}): Transcriber {
+  return (mediaPath, { signal }) => {
+    const bin = mlx();
+    return bin ? mlxWhisper(bin, mediaPath, signal) : fasterWhisper(mediaPath, env, signal);
+  };
+}
 
 /** The item's transcript, made now if it has none. The video must already be local. */
 export async function ensureTranscript(library: Library, id: string, transcriber: Transcriber, options: { signal?: AbortSignal } = {}): Promise<Transcript> {

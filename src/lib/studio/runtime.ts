@@ -31,7 +31,7 @@ import { createVidlab, type VidlabClient } from "./providers/vidlab.ts";
 import { type EnvLookup, ownerEnv, type ProviderKeyId, resolveProviderKey, type SavedProviderKeys } from "./provider-keys.ts";
 import { createLibrary, type Library } from "./research/library.ts";
 import type { Downloader } from "./net/downloader.ts";
-import { mlxWhisper, type Transcriber } from "./research/transcribe.ts";
+import { createTranscriber, type Transcriber } from "./research/transcribe.ts";
 
 export interface StudioRuntimeOptions {
   /** Jobs, ledger and library index. Defaults to an in-memory database. */
@@ -119,7 +119,7 @@ export function createStudioRuntime(options: StudioRuntimeOptions = {}): StudioR
   const keyEnv = options.keyEnv ?? ownerEnv;
   const keyOf = (id: ProviderKeyId) => () => resolveProviderKey(id, providerKeys(), keyEnv);
   const assist = options.assist ?? createAssist({ apiKey: keyOf("vidlab") });
-  const transcriber = options.transcriber ?? mlxWhisper;
+  const transcriber = options.transcriber ?? createTranscriber();
   // The upload cache lives in this database, so a hero is sent to VidLab once per content.
   const vidlab = typeof options.vidlab === "function" ? options.vidlab(db) : (options.vidlab ?? createVidlab({ apiKey: keyOf("vidlab"), db }));
   const generate: GenerateServices = { db, bus, projectsDir, vidlab, assist, transcriber, media: options.media ?? localMediaTools, runner: () => runner };
