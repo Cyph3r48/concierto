@@ -83,6 +83,9 @@ export function wordsToSegments(words: TranscriptSegment[]): TranscriptSegment[]
 async function fasterWhisper(mediaPath: string, env: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<Transcript> {
   const problem = await speechProblem(env);
   if (problem) throw new Error(problem);
+  // The speech reader crashes on a file with no sound track, and such a file has no words.
+  const audio = await run("ffprobe", ["-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", mediaPath], { env: workerEnv(env), signal });
+  if (!audio.stdout.trim()) return parseWhisperJson({ segments: [] });
   const { stdout } = await run("uv", ["run", ...WHISPER_DEPS, "python", script, mediaPath, "--vad"], { env: workerEnv(env), signal });
   return parseWhisperJson({ segments: wordsToSegments(JSON.parse(stdout) as TranscriptSegment[]) });
 }

@@ -34,6 +34,11 @@ describe("the transcriber", () => {
   const fakeUv = (check: string, transcribe: string) => {
     writeFileSync(join(bin, "uv"), `#!/bin/sh\ncase "$*" in\n*"speech.py check") ${check};;\n*transcribe.py*--vad) ${transcribe};;\nesac\n`);
     chmodSync(join(bin, "uv"), 0o755);
+    fakeProbe("echo 1");
+  };
+  const fakeProbe = (body: string) => {
+    writeFileSync(join(bin, "ffprobe"), `#!/bin/sh\n${body}\n`);
+    chmodSync(join(bin, "ffprobe"), 0o755);
   };
   const words = `echo '[{"text":"Hello","start":0.204,"end":0.5},{"text":"there.","start":0.5,"end":0.9}]'`;
   const offline = () => createTranscriber({ mlx: () => null, env: env() });
@@ -53,6 +58,12 @@ describe("the transcriber", () => {
 
   test("a video with no speech is an empty transcript", async () => {
     fakeUv("exit 0", "echo '[]'");
+    expect(await offline()("video.mp4", {})).toMatchObject({ text: "", segments: [] });
+  });
+
+  test("a video with no sound track is an empty transcript, without starting the speech reader", async () => {
+    fakeUv("exit 0", "exit 1");
+    fakeProbe(":");
     expect(await offline()("video.mp4", {})).toMatchObject({ text: "", segments: [] });
   });
 
