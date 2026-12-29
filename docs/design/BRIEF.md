@@ -31,7 +31,7 @@ The full route list is at the top of `apps/studio/src/lib/router.ts`.
 | Screen | Route | Main files | Notes |
 |---|---|---|---|
 | Projects home | `/` | `steps/home/`, `styles/steps/home.css` | Campaign list and progress across the six steps. |
-| Research | `/p/<key>/research` | `steps/research/`, `styles/steps/research.css` (the largest file) | TikTok, Instagram and Pinterest feeds, teardowns, moodboard. |
+| Research | `/p/<key>/research` | `steps/research/`, `styles/steps/research.css` (the largest file) | TikTok, Instagram and Pinterest feeds, teardowns, moodboard, UGC Formats examples. |
 | Script | `/p/<key>/script` | `steps/script/` | Brief and three script variants. |
 | Images | `/p/<key>/images` | `steps/images/` | Generated presenter and product images, with locking. |
 | Clips | `/p/<key>/clips` | `steps/clips/` | Generated video takes and comparison. |

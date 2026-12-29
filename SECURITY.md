@@ -25,6 +25,8 @@ Everything below is a call the server or a skill script makes.
 | Fetch a finished VidLab file | `vidlab.ai`, `*.vidlab.ai` | **None** | Signed output link, or the link the API's `/content` redirect names | Controlled downloader, source `vidlab` |
 | Research covers, images, videos | `*.tiktokcdn.com`, `*.tiktokcdn-us.com` (TikTok); `*.cdninstagram.com`, `*.fbcdn.net` (Instagram); `*.pinimg.com` (Pinterest) | **None** | Public media of an item the operator scraped, shown in the library | Controlled downloader, sources `tiktok`, `ig`, `pinterest` |
 | ElevenLabs voice samples | `storage.googleapis.com` under `/eleven-public-prod/` and `/eleven-public-cdn/` only, audio only, 5 MB | **None** | Play a voice before choosing it | Controlled downloader, source `elevenlabs-sample` |
+| UGC Formats search and scripts | `https://www.ugcformats.com` (`/api/formats`) | **None** (public, signed out) | Example posts in Research; the search words and pickers are sent | `createAuthedFetch`: one origin, a redirect is an error; 10 s timeout, 2 MB answer limit |
+| UGC Formats covers | `ugcformatsmedia.com` under `/covers/` and `/slides/` only, images only, 5 MB | **None** | Show a post's cover; read from a temp folder that is removed, not stored. No video is fetched | Controlled downloader, source `ugcformats` |
 | Skill script `ref_to_prompt.py` | `https://vidlab.ai/v1/` | VidLab key | Vision call that turns a reference image into a prompt | `https://vidlab.ai/v1/`-only check, no-redirect opener, no base-URL override |
 | Skill script `teardown.py` | `https://vidlab.ai/v1/` | VidLab key | Vision call that breaks a local reference video down | Same |
 | Montage (engine, renderer, ffmpeg) | **none** | none | Local files only | Minimal environment (no keys, no proxies, Hugging Face offline); the renderer resolves no host names and aborts every request that is not `file:`, `data:` or `blob:` |
@@ -50,6 +52,10 @@ Where each host came from, and how well it is verified:
   `storage.googleapis.com/eleven-public-prod/premade/voices/...`; ElevenLabs' own docs were not
   checked. The allowlist is pinned to those two bucket paths so the shared Google host does not
   open the whole of Google Cloud Storage.
+- `www.ugcformats.com` and `ugcformatsmedia.com` were checked against the live API on 2026-12-29
+  (**measured**): search, one post and its cover answered signed out. The API is the site's own, not a
+  documented contract, so it can change; a post that no longer parses is left out. Their terms: watch
+  there and link back, do not download or reuse videos.
 
 ## 2. The controlled downloader
 
