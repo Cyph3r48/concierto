@@ -26,12 +26,13 @@ function declutter(items) {
 }
 
 // options: reduced (no gait, fixed camera), shells (fur layers, 1..48), botpx (how tall a bot stands in CSS px, 32..160, adaptive default),
+// patience and onGone (tell the caller when a lost canvas has not come back after that many ms, so it can mount a new room),
 // capture (keep the drawing buffer so a screenshot tool can read the canvas), speed (clock multiplier, 1 = real time).
-export function mountRoom(host, { reduced = false, botpx, capture = false, speed = 1 } = {}) {
+export function mountRoom(host, { reduced = false, botpx, capture = false, speed = 1, patience, onGone } = {}) {
   const px = botpx == null ? undefined : clampBotPx(Number(botpx));
   host.classList.add('cr-root');
   host.innerHTML = `<canvas class="cr-stage"></canvas><div class="cr-tags"></div>
-    <div class="cr-recovery" role="status" hidden>Waiting for graphics to recover…</div>
+    <div class="cr-recovery" role="status" hidden>The picture stopped, but your edit is not affected. Bringing it back…</div>
     <div class="cr-hud cr-top">
       <div class="cr-line"><span class="cr-phase">waiting</span><span class="cr-clock">00:00.0</span><span class="cr-panel"></span></div>
       <div class="cr-stations">${stations.map(([actor,label]) =>
@@ -46,7 +47,7 @@ export function mountRoom(host, { reduced = false, botpx, capture = false, speed
 
   const state = createState();
   const view = createScene(canvas, { reduced, capture, botpx: px });
-  const context = watchContext(canvas, view);
+  const context = watchContext(canvas, view, { patience, onGone });
   context.resize();
   const observer = new ResizeObserver(context.resize);
   observer.observe(canvas);
@@ -103,10 +104,11 @@ export function mountRoom(host, { reduced = false, botpx, capture = false, speed
     if (gone) return;
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     tick(state, dt * speed);
-    const ready = context.ready();
+    const ready = context.ready(now);
     if (ready !== recovery.hidden) {
       recovery.hidden = ready;
       tags.hidden = !ready;
+      canvas.style.opacity = ready ? '' : '0'; // a lost canvas can turn white
     }
     if (ready) {
       view.update(state, dt * speed);

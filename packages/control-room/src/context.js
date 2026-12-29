@@ -1,13 +1,15 @@
 // Three.js restores its renderer first. Rebuild our GPU-only resources on the
 // next visible frame, even if the canvas was hidden during restoration.
-export function watchContext(canvas, view) {
-  let lost = false, rebuild = false, sized = false;
+// After a crash the browser may never restore this canvas: `onGone` is called once when it has been lost for `patience` ms.
+export function watchContext(canvas, view, { patience = Infinity, onGone } = {}) {
+  let lostAt = null, lost = false, rebuild = false, sized = false;
   function onLoss(event) {
     event.preventDefault();
     lost = true;
   }
   function onRestore() {
     lost = false;
+    lostAt = null;
     rebuild = true;
   }
   canvas.addEventListener('webglcontextlost', onLoss);
@@ -18,7 +20,14 @@ export function watchContext(canvas, view) {
       sized = !lost && !rebuild && visible();
       if (sized) view.resize();
     },
-    ready() {
+    ready(now = 0) {
+      if (lost && lostAt !== Infinity) {
+        lostAt ??= now;
+        if (now - lostAt >= patience) {
+          lostAt = Infinity;
+          onGone?.();
+        }
+      }
       if (lost || !visible()) return false;
       if (rebuild) {
         view.restore();

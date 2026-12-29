@@ -10,7 +10,7 @@
  * `botpx` CSS px (32 to 160, adaptive default), or `?botpx=` in the page's URL when the prop is left out,
  * as in the prototype. `?calm` uses the reduced-motion setting.
  */
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import "./control-room.css";
 import { mountRoom, type Room, type SceneEvent } from "./room.js";
 
@@ -42,14 +42,28 @@ export function ControlRoom({ events, ending, botpx, reduced, className, onReady
   const sentEnding = useRef<SceneEvent | null>(null);
   const ready = useRef(onReady);
   ready.current = onReady;
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const el = host.current;
     if (!el) return;
-    const next = mountRoom(el, {
-      botpx: botpx ?? (param("botpx") ? Number(param("botpx")) : undefined),
-      reduced: reduced ?? (window.matchMedia("(prefers-reduced-motion: reduce)").matches || window.location.search.includes("calm")),
-    });
+    // Each new try waits longer, so a graphics card that keeps failing is not hammered.
+    const patience = Math.min(60_000, 3_000 * 2 ** attempt);
+    const retry = () => setAttempt((n) => n + 1);
+    let next: Room;
+    try {
+      next = mountRoom(el, {
+        patience,
+        onGone: retry,
+        botpx: botpx ?? (param("botpx") ? Number(param("botpx")) : undefined),
+        reduced: reduced ?? (window.matchMedia("(prefers-reduced-motion: reduce)").matches || window.location.search.includes("calm")),
+      });
+    } catch (error) {
+      console.warn("The Control Room could not start its graphics", error);
+      el.querySelector<HTMLElement>(".cr-recovery")!.hidden = false;
+      const timer = setTimeout(retry, patience);
+      return () => clearTimeout(timer);
+    }
     room.current = next;
     fed.current = 0;
     // A scene that mounts late (or again, in strict mode) is caught up with everything so far.
@@ -62,8 +76,8 @@ export function ControlRoom({ events, ending, botpx, reduced, className, onReady
       next.dispose();
       room.current = null;
     };
-    // The scene is rebuilt only when how it is drawn changes, never for new events.
-  }, [botpx, reduced]);
+    // The scene is rebuilt only when how it is drawn changes or its canvas is gone, never for new events.
+  }, [botpx, reduced, attempt]);
 
   useEffect(() => {
     const r = room.current;

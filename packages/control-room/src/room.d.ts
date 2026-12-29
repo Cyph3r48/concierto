@@ -28,6 +28,10 @@ export interface Room {
 }
 
 export interface RoomOptions {
+  /** How long a lost canvas may stay lost before `onGone`, in ms. Default: for ever. */
+  patience?: number;
+  /** The canvas was lost and did not come back: dispose this room and mount a new one. */
+  onGone?: () => void;
   reduced?: boolean;
   shells?: number;
   botpx?: number;

@@ -41,3 +41,23 @@ test('a room mounted hidden sizes its first visible frame before drawing', () =>
   assert.equal(sizes, 1);
   context.dispose();
 });
+
+test('a canvas that stays lost is reported gone once, and one that returns in time is not', () => {
+  const canvas = Object.assign(new EventTarget(), { clientWidth: 800, clientHeight: 450 });
+  let gone = 0;
+  const context = watchContext(canvas, { resize() {}, restore() {} }, { patience: 3000, onGone: () => gone++ });
+  const lose = () => canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+  lose();
+  context.ready(1000);
+  context.ready(3900);
+  canvas.dispatchEvent(new Event('webglcontextrestored'));
+  assert.equal(context.ready(5000), true);
+  assert.equal(gone, 0);
+  lose();
+  context.ready(6000);
+  assert.equal(gone, 0);
+  context.ready(9000);
+  context.ready(20000);
+  assert.equal(gone, 1);
+  context.dispose();
+});

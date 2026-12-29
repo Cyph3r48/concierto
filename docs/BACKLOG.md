@@ -43,8 +43,6 @@ The design brief is [`design/BRIEF.md`](design/BRIEF.md). Unchecked so far:
 
 ## Tests
 
-- **Verify Control Room recovery in a browser.** During a replay, use WEBGL_lose_context to lose and restore the canvas twice, including once while hidden. Verify the clock, station labels and final result continue during loss and the lit room returns in both themes. The cause of the original blackout is unconfirmed.
-
 - Some tests leave small folders in `/tmp` (`vidlab-test-*`, cue dirs). The editor tests clean up after themselves (`packages/editor/test/helpers.ts`), and the others should too.
 
 ## Requests between lanes
