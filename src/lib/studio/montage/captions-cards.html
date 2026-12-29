@@ -377,5 +377,43 @@
   };
 })();
 </script>
+<!-- end-text:begin (the same block in both shared templates; montage.py leaves it out of the template's hash while a project has no end text) -->
+<style>
+  #end { display: none; position: absolute; left: 100px; top: 200px; width: 880px; color: #fff; font-family: var(--cap); -webkit-text-stroke: 9px #000; paint-order: stroke fill; }
+  #end div { width: max-content; margin: 0 auto; white-space: nowrap; line-height: 1.25; }
+</style>
+<script>
+(() => {
+  const box = document.body.appendChild(document.createElement('div'));
+  box.id = 'end';
+  const lines = [[68, 700], [48, 600]].map(([size, weight]) => {
+    const el = box.appendChild(document.createElement('div'));
+    el.style.fontWeight = weight;
+    return { el, size };
+  });
+  const { setup, render } = window;
+  let end = null;
+  window.setup = timeline => {
+    setup(timeline);
+    end = timeline.end_text || null;
+    lines[0].el.textContent = end ? end.text : '';
+    lines[1].el.textContent = end ? end.detail : '';
+  };
+  window.render = t => {
+    const drawn = render(t);
+    const on = !!end && t >= end.start;
+    box.style.display = on ? 'block' : 'none';
+    if (!on) return drawn;
+    // fit inside the 880px centre safe area (measurable only once shown)
+    for (const { el, size } of lines) {
+      let px = size;
+      el.style.fontSize = px + 'px';
+      while (el.offsetWidth > 880 && px > 12) el.style.fontSize = --px + 'px';
+    }
+    return drawn + '+end';
+  };
+})();
+</script>
+<!-- end-text:end -->
 </body>
 </html>

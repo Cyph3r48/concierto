@@ -56,6 +56,8 @@ FPS = 30
 SIZES = {"9:16": (1080, 1920)}
 WHISPER_MODEL = "mlx-community/whisper-large-v3-turbo"
 STS_MODEL = "eleven_multilingual_sts_v2"
+# The block a shared template draws the end text with.
+END_TEXT_BLOCK = re.compile(rb"<!-- end-text:begin.*?<!-- end-text:end -->\n", re.S)
 BGM_FADE_IN, BGM_FADE_OUT = 0.6, 1.6
 AUDIO_FADE_IN, AUDIO_FADE_OUT = 0.012, 0.012
 ONSET_PAD, TAIL_PAD = 0.12, 0.22  # used only for a take without explicit trims
@@ -259,6 +261,10 @@ class Build:
         self.overlay = {**DEFAULT_EDIT["overlay"], **(edit.get("overlay") or {})}
         if self.captions["preset"] not in PRESETS:
             raise Fail(f"Unknown caption preset: {self.captions['preset']}")
+        end = edit.get("end_text") or {}
+        # None when off, so that a project without one hashes as it did before end text existed.
+        self.end_text = dict(text=str(end["text"]), detail=str(end.get("detail") or ""),
+                             seconds=float(end.get("seconds") or 5)) if end.get("text") else None
         self.voice_lufs = float(edit["voice_lufs"])
         self.final_lufs = float(edit["final_lufs"])
         self.final_tp = float(edit["final_tp"])
@@ -352,6 +358,15 @@ class Build:
                 pass
         return ENGINE_DIR / ("captions-cards.html" if self.overlay.get("enabled") else "captions-native.html")
 
+    def template_sha(self) -> str:
+        path = self.template()
+        if not self.end_text:
+            source = path.read_bytes()
+            plain = END_TEXT_BLOCK.sub(b"", source)
+            if plain != source:
+                return hashlib.sha256(plain).hexdigest()
+        return self.sha(path)
+
     def converted(self) -> Path:
         return self.work / "voice_elevenlabs.mp3"
 
@@ -369,8 +384,8 @@ class Build:
             events = self.overlay.get("events", []) if self.overlay.get("enabled") else []
             h["timeline"] = digest("timeline.1", h["words"], h["cuts"], self.w, self.h, FPS, cap["preset"], cap["max_words"],
                                    cap["max_chars"], cap["font_px"], cap["y_px"], sorted(cap.get("emphasis") or []),
-                                   events)
-            h["overlay"] = digest("overlay.1", h["timeline"], self.sha(self.template()),
+                                   events, *([self.end_text] if self.end_text else []))
+            h["overlay"] = digest("overlay.1", h["timeline"], self.template_sha(),
                                   self.sha(ENGINE_DIR / "render.mjs"))
             h["voice"] = digest("voice.1", h["cuts"], self.voice_lufs)
             sts = self.sts
@@ -740,6 +755,9 @@ def stage_timeline(b: Build) -> None:
                     style=dict(font_px=cap["font_px"], y_px=cap["y_px"], preset=cap["preset"]),
                     clips=[dict(id=c["id"], start=round(c["start"], 3), dur=round(c["dur"], 3)) for c in cuts],
                     captions=captions, overlays=overlays)
+    if b.end_text:
+        e = b.end_text
+        timeline["end_text"] = dict(start=round(max(0.0, total - e["seconds"]), 3), text=e["text"], detail=e["detail"])
     write_json(b.work / "timeline.json", timeline)
     OUT.log(f"  {len(captions)} caption chunks, {len(overlays)} overlay events, {total:.2f}s")
     for o in overlays:

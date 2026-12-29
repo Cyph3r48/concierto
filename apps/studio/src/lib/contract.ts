@@ -240,7 +240,22 @@ export interface CaptionChunks {
   lines: string[];
 }
 
+/** A closing line (a website or shop name) drawn near the top until the end of the video. */
+export interface EndText {
+  text: string;
+  /** A smaller second line; may be empty. */
+  detail: string;
+  /** How long before the end it appears; longer than the video means all of it. */
+  seconds: number;
+}
+
+export const END_TEXT_MAX_CHARS = 40;
+export const END_TEXT_DEFAULT_SECONDS = 5;
+export const END_TEXT_MAX_SECONDS = 60;
+
 export interface Edit {
+  /** Absent when off. */
+  end_text?: EndText;
   engine: "1";
   voice_lufs: number;
   final_lufs: number;
@@ -427,6 +442,7 @@ export interface MontageTimeline {
   style: { font_px: number; y_px: number; preset: CaptionPreset };
   clips: Array<{ id: string; start: number; dur: number }>;
   captions: TimelineCaption[];
+  end_text?: { start: number; text: string; detail: string };
   overlays: Array<{ kind: string; start: number; end: number; marks?: Record<string, number>; slots?: Record<string, string>; top?: number }>;
 }
 
@@ -507,6 +523,8 @@ export interface EditPatch {
     chunks?: Record<string, string[] | null>;
   };
   overlay?: { enabled?: boolean };
+  /** Replaces the whole end text; an empty `text` removes it. */
+  end_text?: { text: string; detail?: string; seconds?: number };
 }
 
 /** `POST /api/projects/:key/reveal` */
