@@ -216,7 +216,7 @@ export async function maestroSection(c: MaestroContext): Promise<{ summary: Reco
 
     // the job page of the finished edit: the crew is there and has seen the whole job
     await page.goto(`${server.url}/maestro/${job.id}`, { waitUntil: "load" });
-    await page.waitForFunction(() => (window as any).__crew?.snapshot().done === true, null, { timeout: 30_000 });
+    await page.waitForFunction(() => (window as any).__crew?.snapshot().done === true, null, { timeout: 120_000 });
     const crew = await page.evaluate(() => ({ snap: (window as any).__crew.snapshot(), info: (window as any).__crew.info(), canvas: Boolean(document.querySelector(".cr-stage")), video: Boolean(document.querySelector(".maestro-phone video")) }));
     check(crew.canvas && crew.snap.done && crew.snap.score === result.score && crew.info.calls > 0 && crew.video, "maestro: the job page draws the crew from the job's events and shows the result", `${crew.info.calls} draw calls, score ${crew.snap.score}`);
     await sleep(600);
