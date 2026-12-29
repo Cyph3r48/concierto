@@ -6,6 +6,9 @@ import type {
   Costs,
   EditJobBody,
   EditPatch,
+  FormatQuery,
+  FormatScript,
+  FormatsResponse,
   Job,
   JobKindInfo,
   JobSpecBody,
@@ -137,6 +140,8 @@ export const api = {
   /** The owner's own photo of a product or prop, as a new version. The server keeps a copy without its metadata. */
   importPhoto: (key: string, assetId: string, file: File) =>
     request<ProjectDetail>(`/api/projects/${seg(key)}/assets/${seg(assetId)}/photo`, { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file }),
+  formats: (search: FormatQuery, signal?: AbortSignal) => request<FormatsResponse>(`/api/formats${query({ ...search })}`, { signal }),
+  formatScript: (slug: string) => request<FormatScript>(`/api/formats/${seg(slug)}/script`),
   libraryScrapes: (project: string | null, platform: Platform) => request<LibraryScrapesResponse>(`/api/library/scrapes${query({ project, platform })}`),
   saveReference: (key: string, body: ReferenceSaveBody) => send<ProjectDetail>("POST", `/api/projects/${seg(key)}/references`, body),
   patchReference: (key: string, refId: string, body: ReferencePatch) => send<ProjectDetail>("PATCH", `/api/projects/${seg(key)}/references/${seg(refId)}`, body),

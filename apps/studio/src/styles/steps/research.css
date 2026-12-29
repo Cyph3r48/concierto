@@ -1250,3 +1250,23 @@
 .rtab[aria-current="page"] { background: var(--aiops-accent-tint); color: var(--aiops-accent-ink); box-shadow: inset 0 0 0 1px var(--aiops-accent-line); }
 .composer-box { border-radius: var(--aiops-radius); background: var(--aiops-surface); box-shadow: var(--studio-panel-shadow); }
 .composer-ideas .q-idea { min-height: 44px; border-radius: var(--aiops-radius-control); }
+
+/* ---------- UGC Formats ---------- */
+
+.grid.formats { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); align-items: start; margin-top: 16px; }
+.format-cover {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  border-radius: var(--aiops-radius-control);
+  background: var(--aiops-subtle);
+}
+.format-cover img { width: 100%; height: 100%; object-fit: cover; }
+.format-script { display: grid; justify-items: start; gap: 8px; }
+.format-lines { display: grid; gap: 6px; max-height: 260px; margin: 0 0 8px; padding: 0; overflow-y: auto; list-style: none; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.format-lines .num { margin-right: 8px; color: var(--aiops-text-muted); }
+.grid.formats .card-note { overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .grid.formats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+}

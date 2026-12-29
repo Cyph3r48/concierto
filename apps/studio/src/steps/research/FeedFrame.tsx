@@ -14,7 +14,7 @@ import { ResultTabs } from "./ResultTabs.tsx";
 import { useFeed, useScrapes } from "./useFeed.ts";
 import { VideoFeed } from "./video/VideoFeed.tsx";
 
-type Option<T> = { value: T; label: string };
+export type Option<T> = { value: T; label: string };
 
 const VIDEO_SORTS: ReadonlyArray<Option<LibrarySort>> = [
   { value: "outlier", label: "Top outliers" },
@@ -46,7 +46,7 @@ const MIN_LIFT: ReadonlyArray<Option<number>> = [
   { value: 100, label: "100× lift" },
 ];
 
-function Choice<T extends string | number>({ label, icon, value, options, onChange }: { label: string; icon: IconName; value: T; options: ReadonlyArray<Option<T>>; onChange: (value: T) => void }) {
+export function Choice<T extends string | number>({ label, icon, value, options, onChange }: { label: string; icon: IconName; value: T; options: ReadonlyArray<Option<T>>; onChange: (value: T) => void }) {
   return (
     <label className={`fpick${value === options[0]!.value ? "" : " is-set"}`}>
       <Icon name={icon} />

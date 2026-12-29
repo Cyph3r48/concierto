@@ -1,6 +1,6 @@
 /**
  * Step 1 — Research: what this ad is built from. Three live feeds (Pinterest, TikTok,
- * Instagram) and the project Moodboard they save into.
+ * Instagram), the project Moodboard they save into, and the UGC Formats library for ideas.
  */
 import type { StepProps } from "../../app/studio.tsx";
 import { PageHead } from "../../components/bits.tsx";
@@ -11,12 +11,14 @@ import { PLATFORM_LABEL } from "../../lib/format.ts";
 import { hrefFor, linkClick } from "../../lib/router.ts";
 import "../../styles/steps/research.css";
 import { FeedFrame } from "./FeedFrame.tsx";
+import { FormatsView } from "./FormatsView.tsx";
 import { MoodboardView } from "./MoodboardView.tsx";
 
-export type ResearchTab = "moodboard" | Platform;
+export type ResearchTab = "moodboard" | "formats" | Platform;
 
 /** The tab a path segment names; anything else is the Moodboard. */
 export function researchTab(sub: string | null): ResearchTab {
+  if (sub === "formats") return sub;
   return PLATFORMS.find((p) => p === sub) ?? "moodboard";
 }
 
@@ -28,6 +30,7 @@ export default function ResearchStep({ detail, sub }: StepProps) {
   const tabs: ReadonlyArray<{ id: ResearchTab; label: string; icon: IconName; count?: number }> = [
     { id: "moodboard", label: "Moodboard", icon: "bookmark", count: refs.length },
     ...PLATFORMS.map((p) => ({ id: p, label: PLATFORM_LABEL[p], icon: PLATFORM_ICON[p] })),
+    { id: "formats", label: "UGC Formats", icon: "bulb" },
   ];
 
   return (
@@ -46,7 +49,7 @@ export default function ResearchStep({ detail, sub }: StepProps) {
           })}
         </nav>
       </PageHead>
-      {tab === "moodboard" ? <MoodboardView detail={detail} /> : <FeedFrame key={tab} detail={detail} platform={tab} />}
+      {tab === "moodboard" ? <MoodboardView detail={detail} /> : tab === "formats" ? <FormatsView /> : <FeedFrame key={tab} detail={detail} platform={tab} />}
     </>
   );
 }
