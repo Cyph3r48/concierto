@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTranscriber, wordsToSegments } from "./transcribe.ts";
 
-const word = (text: string, start: number, end = start + 0.2) => ({ text, start, end });
+const word = (text: string, start: number, end = start + 0.2) => ({ text: ` ${text}`, start, end });
 
 describe("wordsToSegments", () => {
   const texts = (words: ReturnType<typeof word>[]) => wordsToSegments(words).map((s) => s.text);
@@ -21,6 +21,11 @@ describe("wordsToSegments", () => {
   test("holds at most 14 words and keeps the first start and last end", () => {
     const lines = wordsToSegments(Array.from({ length: 15 }, (_, i) => word("w", i * 0.25)));
     expect(lines.map((l) => [l.text.split(" ").length, l.start, l.end])).toEqual([[14, 0, 3.45], [1, 3.5, 3.7]]);
+  });
+
+  test("joins the pieces of one word, even after a full stop", () => {
+    const piece = (text: string, start: number) => ({ text, start, end: start + 0.1 });
+    expect(texts([word("grass", 0), piece("-fed", 0.2), word("at", 0.4), word("1.", 0.6), piece("5", 0.8)])).toEqual(["grass-fed at 1.5"]);
   });
 
   test("no words, no lines", () => expect(wordsToSegments([])).toEqual([]));
@@ -40,7 +45,7 @@ describe("the transcriber", () => {
     writeFileSync(join(bin, "ffprobe"), `#!/bin/sh\n${body}\n`);
     chmodSync(join(bin, "ffprobe"), 0o755);
   };
-  const words = `echo '[{"text":"Hello","start":0.204,"end":0.5},{"text":"there.","start":0.5,"end":0.9}]'`;
+  const words = `echo '[{"text":" Hello","start":0.204,"end":0.5},{"text":" there.","start":0.5,"end":0.9}]'`;
   const offline = () => createTranscriber({ mlx: () => null, env: env() });
 
   beforeAll(() => {

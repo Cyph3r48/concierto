@@ -66,17 +66,20 @@ const mlxWhisper = async (bin: string, mediaPath: string, signal?: AbortSignal):
 
 const script = fileURLToPath(new URL("../../../../packages/editor/scripts/transcribe.py", import.meta.url));
 
-/** Word timings → lines: a new one after a sentence ends, after a pause of 0.8 s or more, or at 14 words. */
+/** Word timings → lines: a new one after a sentence ends, after a pause of 0.8 s or more, or at 14 words.
+ * A text with no space before it continues the word before ("grass" + "-fed") and stays on its line. */
 export function wordsToSegments(words: TranscriptSegment[]): TranscriptSegment[] {
   const lines: TranscriptSegment[][] = [];
   for (const word of words) {
     const line = lines.at(-1);
     const last = line?.at(-1);
     // The pause is compared in whole milliseconds, so float error cannot move the 0.8 s line.
-    if (!line || !last || /[.!?…。！？]["'”’)\]]*$/.test(last.text) || Math.round((word.start - last.end) * 1000) >= 800 || line.length >= 14) lines.push([word]);
+    if (!line || !last) lines.push([word]);
+    else if (!/^\s/.test(word.text)) line.push(word);
+    else if (/[.!?…。！？]["'”’)\]]*$/.test(last.text) || Math.round((word.start - last.end) * 1000) >= 800 || line.length >= 14) lines.push([word]);
     else line.push(word);
   }
-  return lines.map((line) => ({ start: line[0]!.start, end: line.at(-1)!.end, text: line.map((w) => w.text).join(" ") }));
+  return lines.map((line) => ({ start: line[0]!.start, end: line.at(-1)!.end, text: line.map((w) => w.text).join("").trim() }));
 }
 
 /** The editor's speech reader, under its rules: offline, and no key in the child's environment. */
