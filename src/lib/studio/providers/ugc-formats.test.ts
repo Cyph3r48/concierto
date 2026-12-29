@@ -45,6 +45,14 @@ test("search maps a post and builds its links itself", async () => {
   });
 });
 
+test("every filter goes out under its own name, with a time limit", async () => {
+  let sent: [string, RequestInit | undefined] | undefined;
+  const client = createUgcFormats({ fetch: (async (url: string, init?: RequestInit) => ((sent = [url, init]), Response.json({ formats: [] }))) as unknown as typeof fetch });
+  await client.search({ q: "a&b", topic: "Nails", hook_type: "POV", style: "Skit", sort: "saves" });
+  expect(Object.fromEntries(new URL(sent![0]).searchParams)).toEqual({ q: "a&b", topic: "Nails", hookType: "POV", style: "Skit", sort: "saves", limit: "24" });
+  expect(sent![1]?.signal).toBeInstanceOf(AbortSignal);
+});
+
 test("a malformed post is dropped, and a hostile slug or cover gives no post or no cover", async () => {
   const formats = [
     null,
@@ -86,8 +94,10 @@ test.each([
 
 test("a cover is fetched from its own path and leaves nothing on disk", async () => {
   const calls: [string, string][] = [];
+  const limits: unknown[] = [];
   const downloader = {
-    async download(url: string, opts: { source: string; dest: string }) {
+    async download(url: string, opts: { source: string; dest: string; kinds: string[]; signal?: AbortSignal }) {
+      limits.push([opts.source, opts.kinds, opts.signal instanceof AbortSignal]);
       calls.push([url, opts.dest]);
       writeFileSync(opts.dest, "img");
       return { path: opts.dest, bytes: 3, hops: 0, type: { kind: "image", mime: "image/webp", ext: ".webp" } };
@@ -98,6 +108,9 @@ test("a cover is fetched from its own path and leaves nothing on disk", async ()
   expect(new TextDecoder().decode(got.bytes)).toBe("img");
   expect(calls[0]![0]).toBe("https://ugcformatsmedia.com/slides/123/1.webp");
   expect(existsSync(dirname(calls[0]![1]))).toBe(false);
+  expect(limits[0]).toEqual(["ugcformats", ["image"], true]);
+  await createUgcFormats({ downloader }).cover("9.jpg");
+  expect(calls[1]![0]).toBe("https://ugcformatsmedia.com/covers/9.jpg");
 
   const limited = { download: async () => Promise.reject(new DownloadError("rate_limited", "x", 429)) } as unknown as Downloader;
   expect((await createUgcFormats({ downloader: limited }).cover("1.jpg").catch((e: unknown) => e) as UgcFormatsError).status).toBe(429);

@@ -35,8 +35,8 @@ export async function formatScriptRoute({ app, params }: RouteContext): Promise<
 }
 
 /** `GET /api/formats/covers/:name`. Not stored here; the browser keeps it for a day. */
-export async function formatCoverRoute({ app, params }: RouteContext): Promise<Response> {
+export async function formatCoverRoute({ req, app, params }: RouteContext): Promise<Response> {
   if (!isCoverName(params.name!)) throw new HttpError(400, "Invalid cover name");
-  const { bytes, mime } = await upstream(app.ugcFormats.cover(params.name!));
+  const { bytes, mime } = await upstream(app.ugcFormats.cover(params.name!, req.signal));
   return new Response(bytes, { headers: baseHeaders({ "Content-Type": mime, "Cache-Control": "private, max-age=86400" }) });
 }

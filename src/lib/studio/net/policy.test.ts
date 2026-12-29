@@ -94,6 +94,7 @@ describe("redactUrl", () => {
 
 test("UGC Formats covers: its two paths, and nothing else", () => {
   const ugc = SOURCES.ugcformats;
+  expect(ugc.kinds).toEqual(["image"]);
   expect(() => checkDestination("https://ugcformatsmedia.com/covers/1.jpg", ugc)).not.toThrow();
   expect(() => checkDestination("https://ugcformatsmedia.com/slides/1/1.webp", ugc)).not.toThrow();
   expect(() => checkDestination("https://ugcformatsmedia.com/videos/1.mp4", ugc)).toThrow(PolicyError);

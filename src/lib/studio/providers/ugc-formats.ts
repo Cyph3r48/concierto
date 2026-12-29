@@ -34,7 +34,7 @@ export class UgcFormatsError extends Error {
 export interface UgcFormats {
   search(query: FormatQuery, signal?: AbortSignal): Promise<FormatsResponse>;
   script(slug: string): Promise<FormatScript>;
-  cover(name: string): Promise<{ bytes: Uint8Array<ArrayBuffer>; mime: string }>;
+  cover(name: string, signal?: AbortSignal): Promise<{ bytes: Uint8Array<ArrayBuffer>; mime: string }>;
 }
 
 type Loose = Record<string, unknown>;
@@ -83,10 +83,10 @@ export function createUgcFormats(options: { fetch?: typeof fetch; downloader?: D
   const doFetch = createAuthedFetch({ origin: UGC_FORMATS_ORIGIN, fetch: options.fetch });
   const downloads = options.downloader ?? defaultDownloader;
 
+  const within = (signal?: AbortSignal): AbortSignal => (signal ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]) : AbortSignal.timeout(TIMEOUT_MS));
   const get = async (path: string, signal?: AbortSignal): Promise<Loose> => {
-    const timeout = AbortSignal.timeout(TIMEOUT_MS);
     try {
-      const res = await doFetch(`${UGC_FORMATS_ORIGIN}${path}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+      const res = await doFetch(`${UGC_FORMATS_ORIGIN}${path}`, { signal: within(signal) });
       if (!res.ok || !res.body) {
         await res.body?.cancel().catch(() => {});
         throw new UgcFormatsError(res.status);
@@ -125,14 +125,14 @@ export function createUgcFormats(options: { fetch?: typeof fetch; downloader?: D
       return { slug, lines };
     },
 
-    async cover(name) {
+    async cover(name, signal) {
       const match = COVER_NAME.exec(name);
       if (!match) throw new UgcFormatsError(0);
       const [, id, ext] = match;
       const url = ext === "jpg" ? `https://ugcformatsmedia.com/covers/${id}.jpg` : `https://ugcformatsmedia.com/slides/${id}/1.webp`;
       const dir = mkdtempSync(join(tmpdir(), "concierto-cover-"));
       try {
-        const got = await downloads.download(url, { source: "ugcformats", dest: join(dir, "cover"), kinds: ["image"] });
+        const got = await downloads.download(url, { source: "ugcformats", dest: join(dir, "cover"), kinds: ["image"], signal: within(signal) });
         return { bytes: new Uint8Array(readFileSync(got.path)), mime: got.type.mime };
       } catch (err) {
         throw new UgcFormatsError(err instanceof DownloadError ? (err.status ?? 0) : 0);

@@ -2,7 +2,7 @@
  * UGC Formats: real brand posts from ugcformats.com, to get ideas and hooks from. Read live,
  * nothing is saved, and every post links back to its page there.
  */
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CopyButton, Empty } from "../../components/bits.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { api, describeError } from "../../lib/api.ts";
@@ -23,7 +23,8 @@ function choices(any: string, values: readonly string[], picked: string): Option
   return [{ value: "", label: any }, ...all.map((v) => ({ value: v, label: v }))];
 }
 
-function Script({ slug }: { slug: string }) {
+function Script({ slug, brand }: { slug: string; brand: string }) {
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [script, setScript] = useState<FormatScript | null>(null);
@@ -47,23 +48,32 @@ function Script({ slug }: { slug: string }) {
 
   return (
     <div className="format-script">
-      <button type="button" className="btn-ghost" aria-expanded={open} onClick={toggle}>
+      <button ref={toggleRef} type="button" className="btn-ghost" aria-expanded={open} aria-label={`${open ? "Hide script" : "Show script"}, ${brand}`} onClick={toggle}>
         <Icon name="text" />
         {open ? "Hide script" : "Show script"}
       </button>
       {open ? (
-        <div role="status">
-          {busy ? <p className="card-meta">Loading</p> : null}
+        <div>
+          <p className="card-meta" role="status">
+            {busy ? "Loading" : script && !script.lines.length ? "No words in this post." : ""}
+          </p>
           {problem ? (
             <>
-              <p className="feed-error">{problem}</p>
-              <button type="button" className="btn-ghost" onClick={() => void load()}>
+              <p className="feed-error" role="alert">{problem}</p>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => {
+                  // This button goes away while it loads; focus must not go with it.
+                  toggleRef.current?.focus();
+                  void load();
+                }}
+              >
                 <Icon name="restart" />
                 Try again
               </button>
             </>
           ) : null}
-          {script && !script.lines.length ? <p className="card-meta">No words in this post.</p> : null}
           {script?.lines.length ? (
             <>
               <ol className="format-lines">
@@ -105,11 +115,11 @@ function Card({ post }: { post: FormatPost }) {
         {post.opening_line ? <p className="card-note">{post.opening_line}</p> : null}
         <span className="card-meta">{[post.hook_type, post.style].filter(Boolean).join(" · ")}</span>
         <span className="card-meta num">{[post.views === null ? null : `${compact(post.views)} views`, reach, length].filter(Boolean).join(" · ")}</span>
-        <a className="ext" href={post.page_url} target="_blank" rel="noopener noreferrer">
+        <a className="ext" href={post.page_url} target="_blank" rel="noopener noreferrer" aria-label={`Watch on UGC Formats, ${post.brand}`}>
           <span>Watch on UGC Formats</span>
           <Icon name="external" />
         </a>
-        <Script slug={post.slug} />
+        <Script slug={post.slug} brand={post.brand} />
       </div>
     </article>
   );
@@ -117,6 +127,7 @@ function Card({ post }: { post: FormatPost }) {
 
 export function FormatsView() {
   const [text, setText] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   // A new object is a new search, so Search and Try again run even when nothing changed.
   const [query, setQuery] = useState<FormatQuery>({ q: "", topic: "", hook_type: "", style: "", sort: "reach" });
   const [found, setFound] = useState<FormatsResponse | null>(null);
@@ -148,7 +159,8 @@ export function FormatsView() {
     e.preventDefault();
     setQuery({ ...query, q: text.trim() });
   };
-  const pick = (patch: FormatQuery) => setQuery({ ...query, ...patch });
+  // The words in the box count too, submitted or not.
+  const pick = (patch: FormatQuery) => setQuery({ ...query, q: text.trim(), ...patch });
   const posts = loading || problem ? [] : (found?.posts ?? []);
 
   return (
@@ -156,7 +168,7 @@ export function FormatsView() {
       <form className="feed-bar" role="search" onSubmit={submit}>
         <label className="feed-search">
           <Icon name="search" />
-          <input type="search" value={text} maxLength={100} placeholder="Search UGC Formats" aria-label="Search UGC Formats" onChange={(e) => setText(e.target.value)} />
+          <input ref={searchRef} type="search" value={text} maxLength={100} placeholder="Search UGC Formats" aria-label="Search UGC Formats" onChange={(e) => setText(e.target.value)} />
         </label>
         <button type="submit" className="btn-plain">
           Search
@@ -175,7 +187,14 @@ export function FormatsView() {
       {problem ? (
         <Empty icon="x" title="UGC Formats is not available">
           <p role="alert">{problem}</p>
-          <button type="button" className="btn-plain" onClick={() => setQuery({ ...query })}>
+          <button
+            type="button"
+            className="btn-plain"
+            onClick={() => {
+              searchRef.current?.focus();
+              setQuery({ ...query });
+            }}
+          >
             <Icon name="restart" />
             Try again
           </button>
