@@ -42,14 +42,15 @@ export function ControlRoom({ events, ending, botpx, reduced, className, onReady
   const sentEnding = useRef<SceneEvent | null>(null);
   const ready = useRef(onReady);
   ready.current = onReady;
-  const [attempt, setAttempt] = useState(0);
+  const [mount, setMount] = useState({ patience: 3_000 });
 
   useEffect(() => {
     const el = host.current;
     if (!el) return;
-    // Each new try waits longer, so a graphics card that keeps failing is not hammered.
-    const patience = Math.min(60_000, 3_000 * 2 ** attempt);
-    const retry = () => setAttempt((n) => n + 1);
+    // A room lost soon after it started makes the next try wait longer, so a failing graphics card is not hammered.
+    const { patience } = mount;
+    const started = performance.now();
+    const retry = () => setMount({ patience: performance.now() - started > patience + 60_000 ? 3_000 : Math.min(60_000, patience * 2) });
     let next: Room;
     try {
       next = mountRoom(el, {
@@ -77,7 +78,7 @@ export function ControlRoom({ events, ending, botpx, reduced, className, onReady
       room.current = null;
     };
     // The scene is rebuilt only when how it is drawn changes or its canvas is gone, never for new events.
-  }, [botpx, reduced, attempt]);
+  }, [botpx, reduced, mount]);
 
   useEffect(() => {
     const r = room.current;

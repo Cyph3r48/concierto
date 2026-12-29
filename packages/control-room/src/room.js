@@ -32,7 +32,7 @@ export function mountRoom(host, { reduced = false, botpx, capture = false, speed
   const px = botpx == null ? undefined : clampBotPx(Number(botpx));
   host.classList.add('cr-root');
   host.innerHTML = `<canvas class="cr-stage"></canvas><div class="cr-tags"></div>
-    <div class="cr-recovery" role="status" hidden>The picture stopped, but your edit is not affected. Bringing it back…</div>
+    <div class="cr-recovery" role="status" hidden>The picture stopped, but your edit is not affected. Trying to bring it back…</div>
     <div class="cr-hud cr-top">
       <div class="cr-line"><span class="cr-phase">waiting</span><span class="cr-clock">00:00.0</span><span class="cr-panel"></span></div>
       <div class="cr-stations">${stations.map(([actor,label]) =>
