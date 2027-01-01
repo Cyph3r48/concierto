@@ -3,12 +3,12 @@ import { fileURLToPath } from 'node:url';
 import { run, workerEnv } from './proc.ts';
 import { checkShape } from './schema.ts';
 import type { Schema } from './schema.ts';
-import { WHISPER_DEPS } from './speech.ts';
+import { joinPieces, WHISPER_DEPS } from './speech.ts';
+import type { Spoken } from './speech.ts';
 import { utterances } from './storyEditor.ts';
 import type { LLM } from './types.ts';
 
 export interface Moment { title: string; hook: string; why: string; score: number; start: number; end: number }   // seconds into the video
-type Spoken = { text: string; start: number; end: number };
 
 const LENGTH = [15, 75] as const;   // seconds; the edit that follows tightens a moment further
 export const MAX_MOMENTS = 10;
@@ -33,16 +33,6 @@ const schema = {
     },
   },
 };
-
-// With --vad the script keeps the space before each new word, so a piece without one belongs to the word before it.
-export function joinPieces(pieces: Spoken[]): Spoken[] {
-  const out: Spoken[] = [];
-  for (const p of pieces) {
-    const last = out.at(-1);
-    if (last && !/^\s/.test(p.text)) { last.text += p.text; last.end = p.end; } else out.push({ ...p, text: p.text.trim() });
-  }
-  return out;
-}
 
 export async function listen(source: string, onProgress: (share: number) => void): Promise<Spoken[]> {
   const script = fileURLToPath(new URL('../scripts/transcribe.py', import.meta.url));

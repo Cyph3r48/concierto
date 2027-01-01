@@ -2,7 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import { detectFocus } from './focus.ts';
 import { run } from './proc.ts';
-import { WHISPER_DEPS } from './speech.ts';
+import { joinPieces, WHISPER_DEPS } from './speech.ts';
 import { buildReel, reelDuration } from './reel.ts';
 import { log } from './state.ts';
 import type { Agent, Asset, FocusPoint, Frame, MediaIndex, Word } from './types.ts';
@@ -50,7 +50,7 @@ export async function detectScenes(source: string, threshold = 0.3): Promise<num
 export async function transcribe(source: string): Promise<Word[]> {
   const script = fileURLToPath(new URL('../scripts/transcribe.py', import.meta.url));
   const { stdout } = await run('uv', ['run', ...WHISPER_DEPS, 'python', script, source]);
-  return flagFillers(JSON.parse(stdout));
+  return flagFillers(joinPieces(JSON.parse(stdout)));
 }
 
 // Describe one local file as an asset (the standalone CLI path; a bundle declares its assets itself).

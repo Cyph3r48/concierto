@@ -29,3 +29,15 @@ export interface SpeechTools {
   problem(env: NodeJS.ProcessEnv): Promise<string | null>;
   download(env: NodeJS.ProcessEnv, onLine: (line: string) => void, signal?: AbortSignal): Promise<void>;
 }
+
+export type Spoken = { text: string; start: number; end: number };
+
+// Whisper puts the space before each new word, so a piece without one ("t", "-shirt") belongs to the word before it.
+export function joinPieces(pieces: Spoken[]): Spoken[] {
+  const out: Spoken[] = [];
+  for (const p of pieces) {
+    const last = out.at(-1);
+    if (last && !/^\s/.test(p.text)) { last.text += p.text; last.end = p.end; } else out.push({ ...p, text: p.text.trim() });
+  }
+  return out;
+}

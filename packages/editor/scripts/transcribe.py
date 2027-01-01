@@ -1,5 +1,6 @@
 """Word-timed ASR (run with: uv run --with faster-whisper --with "av<16", since newer av breaks faster-whisper). Usage: transcribe.py <media> [--vad] [--progress] ; prints JSON [{text,start,end}] to stdout.
---vad skips what is not speech: without it, a silent track can take minutes or be heard as words. It also keeps the space before each new word, so "grass" + "-fed" can be joined.
+--vad skips what is not speech: without it, a silent track can take minutes or be heard as words.
+Each word keeps the space Whisper puts before it, so a caller can join "grass" + "-fed".
 --progress writes "progress <0..1>" lines to stderr."""
 import json, os, sys
 from faster_whisper import WhisperModel
@@ -9,7 +10,7 @@ vad = "--vad" in sys.argv[2:]
 segments, info = model.transcribe(sys.argv[1], word_timestamps=True, vad_filter=vad)
 words = []
 for seg in segments:   # recognised one by one as they are read
-    words += [{"text": w.word if vad else w.word.strip(), "start": w.start, "end": w.end} for w in seg.words]
+    words += [{"text": w.word, "start": w.start, "end": w.end} for w in seg.words]
     if "--progress" in sys.argv[2:]:
         print(f"progress {min(1, seg.end / info.duration):.3f}", file=sys.stderr)
 json.dump(words, sys.stdout)

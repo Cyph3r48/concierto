@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findMoments, joinPieces, scriptedMoments, tidy } from '../src/moments.ts';
+import { findMoments, scriptedMoments, tidy } from '../src/moments.ts';
+import { joinPieces } from '../src/speech.ts';
 import type { Moment } from '../src/moments.ts';
 import type { LLMRequest } from '../src/types.ts';
 
