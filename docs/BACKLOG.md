@@ -12,6 +12,8 @@ Known gaps and next work, by lane (see [`AGENTS.md`](../AGENTS.md)). When you fi
 - **No panning inside a clip.** The crop has one horizontal position per clip and no vertical position. A clip is cut where the speaker changes, but one person who walks across the shot is not followed inside a clip.
 - **A simulated edit of caption-less footage still runs real speech recognition.** Simulate is meant to need nothing. Either skip it in simulate or accept that it needs `setup:speech`.
 
+- **Find clips has no progress for the upload** of a large file, and each clip is a full edit, made one at a time.
+
 ### Providers
 
 - **Unchecked model names.** The OpenAI model IDs in `PROVIDER_TABLE` (`llm-config.ts`) are guesses. Check them against the live model list when someone has a key.
@@ -19,6 +21,8 @@ Known gaps and next work, by lane (see [`AGENTS.md`](../AGENTS.md)). When you fi
 - **Ollama Cloud free-tier limits** are unknown. A long edit makes about 15-25 calls.
 
 ### Studio and security
+
+- **YouTube search has never run with a real key.** Check one search, the thumbnails and the Creative Commons filter when the owner adds one.
 
 
 - **VidLab generation has never run live.** It needs paid credit. Before going live, add the VidLab storage host and the media CDN hosts to the downloader allowlist, and finish the open items in `SECURITY.md`.

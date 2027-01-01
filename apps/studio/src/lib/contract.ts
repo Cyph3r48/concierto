@@ -1012,7 +1012,7 @@ export interface SpeechStatus {
 }
 
 /** The Studio's providers whose key can be saved in Settings. */
-export const PROVIDER_KEY_IDS = ["vidlab", "apify", "elevenlabs"] as const;
+export const PROVIDER_KEY_IDS = ["vidlab", "apify", "elevenlabs", "youtube"] as const;
 export type ProviderKeyId = (typeof PROVIDER_KEY_IDS)[number];
 
 /** `GET|PUT /api/settings/providers`. Carries no key: only whether each is set, and where it came from. */
@@ -1181,6 +1181,36 @@ export interface ReferencePatch {
 
 export interface ApiError {
   error: string;
+}
+
+// ---------------------------------------------------------------------------
+// YouTube: videos to clip, from its official search. Nothing is stored, and no video is fetched.
+// ---------------------------------------------------------------------------
+
+export const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+export const YOUTUBE_SORTS = ["views", "relevance", "newest"] as const;
+export type YouTubeSort = (typeof YOUTUBE_SORTS)[number];
+/** YouTube's own two bands: 4 to 20 minutes, and longer. */
+export const YOUTUBE_LENGTHS = ["medium", "long"] as const;
+export type YouTubeLength = (typeof YOUTUBE_LENGTHS)[number];
+
+export interface YouTubeQuery {
+  q: string;
+  sort?: YouTubeSort;
+  length?: YouTubeLength | "";
+  /** Only videos their owner published under Creative Commons. */
+  reusable?: boolean;
+}
+
+export interface YouTubeVideo {
+  id: string;
+  title: string;
+  channel: string;
+  /** Null when the owner hides them. */
+  views: number | null;
+  duration_s: number | null;
+  published_at: string | null;
+  reusable: boolean;
 }
 
 // ---------------------------------------------------------------------------

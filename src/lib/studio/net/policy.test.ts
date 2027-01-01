@@ -100,3 +100,9 @@ test("UGC Formats covers: its two paths, and nothing else", () => {
   expect(() => checkDestination("https://ugcformatsmedia.com/videos/1.mp4", ugc)).toThrow(PolicyError);
   expect(() => checkDestination("https://ugcformatsmedia.com.evil.example/covers/1.jpg", ugc)).toThrow(PolicyError);
 });
+
+test("YouTube: thumbnails, and never a video host", () => {
+  expect(SOURCES.youtube.kinds).toEqual(["image"]);
+  expect(() => checkDestination("https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg", SOURCES.youtube)).not.toThrow();
+  for (const url of ["https://rr1---sn-abc.googlevideo.com/videoplayback", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://i.ytimg.com/other/x.jpg"]) expect(() => checkDestination(url, SOURCES.youtube)).toThrow(PolicyError);
+});

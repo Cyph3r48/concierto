@@ -9,7 +9,7 @@
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "./api.ts";
-import { type ClipFindResult, type ClipMoment, JOB_KIND_CLIP_FIND, JOB_KIND_EDIT_RUN, type EditRunResult, type Job, type LLMBilling, MAESTRO_LIVE_ESTIMATE_USD, type SceneEventWire, type SceneFrame, type SceneHistory } from "./contract.ts";
+import { type ClipFindResult, type ClipMoment, JOB_KIND_CLIP_FIND, JOB_KIND_EDIT_RUN, type EditRunResult, type Job, type LLMBilling, MAESTRO_LIVE_ESTIMATE_USD, type SceneEventWire, type SceneFrame, type SceneHistory, YOUTUBE_ID_RE } from "./contract.ts";
 import { usd } from "./format.ts";
 import { createStore, jobsStore, useStore, type Store } from "./store.ts";
 
@@ -192,6 +192,18 @@ export const briefOf = (job: Job): string => {
   const name = job.input.title || job.input.brief;
   return typeof name === "string" && name ? name : isFindJob(job) ? "Find clips" : "Edit";
 };
+
+export const youtubeUrl = (id: string): string => `https://www.youtube.com/watch?v=${id}`;
+
+/** Maestro, ready to look for clips in a video found in Research. The user still adds the file. */
+export const clipHref = (video: { id: string; title: string; channel: string }): string => `/maestro?${new URLSearchParams({ clip: video.id, title: `${video.title} (${video.channel})`.slice(0, 120) })}`;
+
+/** What `clipHref` put in the address, or null. */
+export function clipSource(search: string): { id: string; title: string } | null {
+  const params = new URLSearchParams(search);
+  const id = params.get("clip") ?? "";
+  return YOUTUBE_ID_RE.test(id) ? { id, title: (params.get("title") ?? "").trim().slice(0, 120) || "YouTube video" } : null;
+}
 
 /** Where the edit came from: the project, or footage imported on the Maestro tab. */
 export const sourceOf = (job: Job): string => (job.project_key ? job.project_key : "imported footage");

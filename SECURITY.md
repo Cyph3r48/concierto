@@ -27,6 +27,8 @@ Everything below is a call the server or a skill script makes.
 | ElevenLabs voice samples | `storage.googleapis.com` under `/eleven-public-prod/` and `/eleven-public-cdn/` only, audio only, 5 MB | **None** | Play a voice before choosing it | Controlled downloader, source `elevenlabs-sample` |
 | UGC Formats search and scripts | `https://www.ugcformats.com` (`/api/formats`) | **None** (public, signed out) | Example posts in Research; the search words and pickers are sent | `createAuthedFetch`: one origin, a redirect is an error; 10 s timeout, 2 MB answer limit |
 | UGC Formats covers | `ugcformatsmedia.com` under `/covers/` and `/slides/` only, images only, 5 MB | **None** | Show a post's cover; read from a temp folder that is removed, not stored. No video is fetched | Controlled downloader, source `ugcformats` |
+| YouTube search | `https://www.googleapis.com` (`/youtube/v3/search`, `/youtube/v3/videos`) | YouTube Data API key, in a header | Find videos to clip in Research; the search words and pickers are sent | `createAuthedFetch`: one origin, a redirect is an error; 10 s timeout, 2 MB answer limit |
+| YouTube thumbnails | `i.ytimg.com` under `/vi/` only, images only, 5 MB | **None** | Show a result's picture; not stored | Controlled downloader, source `youtube`. **No video is fetched, and no YouTube video host may be added:** its terms do not allow downloading. The user imports a file they have the right to use |
 | Skill script `ref_to_prompt.py` | `https://vidlab.ai/v1/` | VidLab key | Vision call that turns a reference image into a prompt | `https://vidlab.ai/v1/`-only check, no-redirect opener, no base-URL override |
 | Skill script `teardown.py` | `https://vidlab.ai/v1/` | VidLab key | Vision call that breaks a local reference video down | Same |
 | Montage (engine, renderer, ffmpeg) | **none** | none | Local files only | Minimal environment (no keys, no proxies, Hugging Face offline); the renderer resolves no host names and aborts every request that is not `file:`, `data:` or `blob:` |
@@ -56,6 +58,9 @@ Where each host came from, and how well it is verified:
   (**measured**): search, one post and its cover answered signed out. The API is the site's own, not a
   documented contract, so it can change; a post that no longer parses is left out. Their terms: watch
   there and link back, do not download or reuse videos.
+
+- `www.googleapis.com/youtube/v3` is Google's documented API (**documented**; not yet run with a real key).
+  `i.ytimg.com` is where its answers say thumbnails are (**inferred**).
 
 ## 2. The controlled downloader
 
@@ -364,7 +369,7 @@ Where the specification was ambiguous or could not be met, the safer reading was
 - The `.env` file is read on demand, for the provider keys (`ownerEnv` in `src/lib/studio/provider-keys.ts`); a real key file is outside this review.
 - **Unverified:** the Pinterest lightbox's unavailable state was type-checked and built but not
   driven in a browser; the tile and the vertical player were.
-- **Unverified:** the 500 MB streaming cap of the import route (a test would need a 500 MB body).
+- **Unverified:** the 500 MB streaming cap of the import route, and the 4 GB one of Maestro's footage (a test would need a 500 MB body).
 - **Bundle:** a local attacker who swaps a folder for a link inside the bundle between the walk and
   the open is not stopped (`O_NOFOLLOW` covers only the last path segment); durations are not
   checked against the media; the importer's durations are declared, not measured, and the editor trusts the clip trims it

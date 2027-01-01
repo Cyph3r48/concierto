@@ -1,6 +1,6 @@
 /**
  * Step 1 — Research: what this ad is built from. Three live feeds (Pinterest, TikTok,
- * Instagram), the project Moodboard they save into, and the UGC Formats library for ideas.
+ * Instagram), the project Moodboard they save into, the UGC Formats library for ideas, and YouTube for videos to clip.
  */
 import type { StepProps } from "../../app/studio.tsx";
 import { PageHead } from "../../components/bits.tsx";
@@ -13,12 +13,13 @@ import "../../styles/steps/research.css";
 import { FeedFrame } from "./FeedFrame.tsx";
 import { FormatsView } from "./FormatsView.tsx";
 import { MoodboardView } from "./MoodboardView.tsx";
+import { YouTubeView } from "./YouTubeView.tsx";
 
-export type ResearchTab = "moodboard" | "formats" | Platform;
+export type ResearchTab = "moodboard" | "formats" | "youtube" | Platform;
 
 /** The tab a path segment names; anything else is the Moodboard. */
 export function researchTab(sub: string | null): ResearchTab {
-  if (sub === "formats") return sub;
+  if (sub === "formats" || sub === "youtube") return sub;
   return PLATFORMS.find((p) => p === sub) ?? "moodboard";
 }
 
@@ -31,6 +32,7 @@ export default function ResearchStep({ detail, sub }: StepProps) {
     { id: "moodboard", label: "Moodboard", icon: "bookmark", count: refs.length },
     ...PLATFORMS.map((p) => ({ id: p, label: PLATFORM_LABEL[p], icon: PLATFORM_ICON[p] })),
     { id: "formats", label: "UGC Formats", icon: "bulb" },
+    { id: "youtube", label: "YouTube", icon: "film" },
   ];
 
   return (
@@ -49,7 +51,7 @@ export default function ResearchStep({ detail, sub }: StepProps) {
           })}
         </nav>
       </PageHead>
-      {tab === "moodboard" ? <MoodboardView detail={detail} /> : tab === "formats" ? <FormatsView /> : <FeedFrame key={tab} detail={detail} platform={tab} />}
+      {tab === "moodboard" ? <MoodboardView detail={detail} /> : tab === "formats" ? <FormatsView /> : tab === "youtube" ? <YouTubeView /> : <FeedFrame key={tab} detail={detail} platform={tab} />}
     </>
   );
 }

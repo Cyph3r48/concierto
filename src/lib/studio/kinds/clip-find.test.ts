@@ -15,7 +15,9 @@ const MOMENT: ClipMoment = { title: "The turn", hook: "We were wrong.", why: "It
 describe("clip-find", () => {
   test("takes footage only, is simulated by default, and a paid model needs an approval", () => {
     const kind = createClipFindKind({ bus: undefined as never, projectsDir: root, editsDir: root, env: () => ({ MAESTRO_LLM: "anthropic" }) });
-    expect(kind.parse({ footage: FOOTAGE })).toEqual({ footage: FOOTAGE, brief: "", simulate: true, approved_usd: null });
+    expect(kind.parse({ footage: FOOTAGE })).toEqual({ footage: FOOTAGE, brief: "", simulate: true, approved_usd: null, title: null, youtube: null });
+    expect(kind.parse({ footage: FOOTAGE, title: "A talk", youtube: "dQw4w9WgXcQ" })).toMatchObject({ title: "A talk", youtube: "dQw4w9WgXcQ" });
+    expect(() => kind.parse({ footage: FOOTAGE, youtube: "https://evil.example" })).toThrow(/YouTube video id/);
     expect(() => kind.parse({ footage: "../x" })).toThrow(/footage must be an id/);
     expect(() => kind.parse({ footage: FOOTAGE, bundle: "export/bundle-r1" })).toThrow(/Unknown field/);
     expect(() => kind.parse({ footage: FOOTAGE, simulate: false })).toThrow(/paid model/);

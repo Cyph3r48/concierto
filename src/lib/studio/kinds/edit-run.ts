@@ -81,6 +81,12 @@ export const MAX_BRIEF = 2000;
 const MAX_RANGE_S = 600;
 const MAX_TITLE = 120;
 
+/** A job's name for the lists, or null. */
+export function parseTitle(title: unknown = null): string | null {
+  if (title !== null && (typeof title !== "string" || !title.trim() || title.length > MAX_TITLE || title.includes("\0"))) throw new Error(`title must be text of at most ${MAX_TITLE} characters`);
+  return title;
+}
+
 /** Where the editor job runs inside its folder: `<job>/project/run/{events.ndjson,result/}`. */
 const EDITOR_JOB_NAME = "run";
 export const EDITOR_CLI = resolve(PROJECT_ROOT, "packages/editor/src/cli.ts");
@@ -418,9 +424,8 @@ export function createEditRunKind(services: EditServices): JobKind<EditRunInput>
         if (footage === null) throw new Error("range needs footage");
         if (!Array.isArray(range) || range.length !== 2 || !range.every((t) => typeof t === "number" && Number.isFinite(t)) || range[0] < 0 || range[1] - range[0] < 1 || range[1] - range[0] > MAX_RANGE_S) throw new Error(`range must be [start, end] in seconds, 1 to ${MAX_RANGE_S} s long`);
       }
-      const title = input.title ?? null;
-      if (title !== null && (typeof title !== "string" || !title.trim() || title.length > MAX_TITLE || title.includes("\0"))) throw new Error(`title must be text of at most ${MAX_TITLE} characters`);
-      return { brief, pack: pack as StylePackId, simulate, approved_usd: typeof approved === "number" ? approved : null, bundle: bundle as string | null, footage: footage as string | null, range: range as [number, number] | null, title: title as string | null };
+      const title = parseTitle(input.title);
+      return { brief, pack: pack as StylePackId, simulate, approved_usd: typeof approved === "number" ? approved : null, bundle: bundle as string | null, footage: footage as string | null, range: range as [number, number] | null, title };
     },
 
     quote(input) {

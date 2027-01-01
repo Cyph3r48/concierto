@@ -9,6 +9,7 @@ const PROVIDERS: Record<ProviderKeyId, { label: string; does: string; env: strin
   vidlab: { label: "VidLab", does: "Makes images, clips, voices and music. Uses your VidLab credit.", env: "VIDLAB_API_KEY", url: "https://vidlab.ai/api-keys", where: "vidlab.ai" },
   apify: { label: "Apify", does: "Finds TikTok, Instagram and Pinterest posts for Research.", env: "APIFY_TOKEN", url: "https://console.apify.com/account/integrations", where: "console.apify.com" },
   elevenlabs: { label: "ElevenLabs", does: "Optional: changes the voice in Voice & Music.", env: "ELEVENLABS_API_KEY", url: "https://elevenlabs.io/app/settings/api-keys", where: "elevenlabs.io" },
+  youtube: { label: "YouTube", does: "Free: searches YouTube in Research for videos to clip. Turn on YouTube Data API v3 there, then create an API key.", env: "YOUTUBE_API_KEY", url: "https://console.cloud.google.com/apis/library/youtube.googleapis.com", where: "console.cloud.google.com" },
 };
 
 function ProviderKey({ id, state, onSave }: { id: ProviderKeyId; state: "env" | "saved" | null; onSave: (key: string | null) => Promise<void> }) {

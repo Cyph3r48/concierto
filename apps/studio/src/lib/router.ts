@@ -3,7 +3,7 @@
  *
  *   /                                 Projects home
  *   /p/<key>                          the project's first step that is not done
- *   /p/<key>/research/<tab?>          Research (tabs: moodboard, pinterest, tiktok, ig, formats)
+ *   /p/<key>/research/<tab?>          Research (tabs: moodboard, pinterest, tiktok, ig, formats, youtube)
  *   /p/<key>/script                   Brief & Script
  *   /p/<key>/images/<assetId?>        Reference Images
  *   /p/<key>/clips/<clipId?>          Clips

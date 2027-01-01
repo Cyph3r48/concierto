@@ -24,7 +24,7 @@ export interface SourcePolicy {
 }
 
 export type MediaKind = "image" | "video" | "audio";
-export type SourceName = "tiktok" | "ig" | "pinterest" | "vidlab" | "elevenlabs-sample" | "ugcformats";
+export type SourceName = "tiktok" | "ig" | "pinterest" | "vidlab" | "elevenlabs-sample" | "ugcformats" | "youtube";
 
 const MB = 1024 * 1024;
 
@@ -75,6 +75,14 @@ export const SOURCES: Readonly<Record<SourceName, SourcePolicy>> = {
   ugcformats: {
     name: "ugcformats",
     hosts: ["ugcformatsmedia.com/covers/", "ugcformatsmedia.com/slides/"],
+    kinds: ["image"],
+    maxBytes: 5 * MB,
+    signed: false,
+  },
+  // Thumbnails only. YouTube's video hosts must never be added: its terms do not allow downloading.
+  youtube: {
+    name: "youtube",
+    hosts: ["i.ytimg.com/vi/"],
     kinds: ["image"],
     maxBytes: 5 * MB,
     signed: false,

@@ -1262,6 +1262,7 @@
   border-radius: var(--aiops-radius-control);
   background: var(--aiops-subtle);
 }
+.yt-cover { aspect-ratio: 16 / 9; }
 .format-cover img { width: 100%; height: 100%; object-fit: cover; }
 .format-script { display: grid; justify-items: start; gap: 8px; }
 .format-lines { display: grid; gap: 6px; max-height: 260px; margin: 0 0 8px; padding: 0; overflow-y: auto; list-style: none; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }

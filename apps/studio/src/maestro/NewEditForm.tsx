@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { Icon } from "../components/Icon.tsx";
 import { api, describeError } from "../lib/api.ts";
 import { JOB_KIND_CLIP_FIND, STYLE_PACKS, type StylePackId } from "../lib/contract.ts";
-import { liveCost, useLiveBilling } from "../lib/maestro.ts";
+import { clipSource, liveCost, useLiveBilling, youtubeUrl } from "../lib/maestro.ts";
 import { navigate, maestroHref } from "../lib/router.ts";
 import { jobsStore, upsertJob } from "../lib/store.ts";
 
@@ -12,7 +12,8 @@ const PACK_LABEL: Record<StylePackId, string> = { "ugc-vertical": "UGC vertical 
 export function NewEditForm() {
   const file = useRef<HTMLInputElement>(null);
   const [name, setName] = useState<string | null>(null);
-  const [many, setMany] = useState(false);
+  const [source] = useState(() => clipSource(window.location.search));
+  const [many, setMany] = useState(source !== null);
   const [brief, setBrief] = useState("");
   const [pack, setPack] = useState<StylePackId>("ugc-vertical");
   const [simulate, setSimulate] = useState(true);
@@ -31,7 +32,7 @@ export function NewEditForm() {
       const { footage } = await api.importFootage(video);
       const { job } = await api.enqueueJob({
         kind: many ? JOB_KIND_CLIP_FIND : "edit-run",
-        input: { brief: brief.trim(), ...(many ? {} : { pack }), footage, simulate, ...(simulate || cost.approved_usd === null ? {} : { approved_usd: cost.approved_usd }) },
+        input: { brief: brief.trim(), ...(many ? (source ? { title: source.title, youtube: source.id } : {}) : { pack }), footage, simulate, ...(simulate || cost.approved_usd === null ? {} : { approved_usd: cost.approved_usd }) },
       });
       jobsStore.update((jobs) => upsertJob(jobs, job));
       navigate(maestroHref(job.id));
@@ -58,6 +59,15 @@ export function NewEditForm() {
           </label>
         ))}
       </fieldset>
+      {many && source ? (
+        <p className="cap-note">
+          Clipping{" "}
+          <a href={youtubeUrl(source.id)} target="_blank" rel="noopener noreferrer">
+            {source.title}
+          </a>
+          . Concierto does not download from YouTube. Choose the video file you have the right to use.
+        </p>
+      ) : null}
       <div className="field">
         <label className="field-label" htmlFor="m-footage">
           Footage

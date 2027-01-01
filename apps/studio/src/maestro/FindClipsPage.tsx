@@ -4,7 +4,7 @@ import { Empty, PageHead } from "../components/bits.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { api, describeError } from "../lib/api.ts";
 import { type ClipMoment, type Job, JOB_KIND_EDIT_RUN } from "../lib/contract.ts";
-import { briefOf, clipBrief, clipOf, findResult, liveCost, useMaestroJobs, useLiveBilling } from "../lib/maestro.ts";
+import { briefOf, clipBrief, clipOf, findResult, liveCost, useMaestroJobs, useLiveBilling, youtubeUrl } from "../lib/maestro.ts";
 import { linkClick, maestroHref } from "../lib/router.ts";
 import { isActive, jobsStore, upsertJob } from "../lib/store.ts";
 import { EditActions, EditBadge, EditBar } from "./EditJobStatus.tsx";
@@ -138,6 +138,12 @@ export function FindClipsPage({ job }: { job: Job }) {
   return (
     <>
       <PageHead icon="baton" title={briefOf(job)} lead={`Find clips · ${job.input.simulate === false ? "live model" : "simulated"}`}>
+        {typeof job.input.youtube === "string" ? (
+          <a className="btn-ghost" href={youtubeUrl(job.input.youtube)} target="_blank" rel="noopener noreferrer">
+            <Icon name="external" />
+            On YouTube
+          </a>
+        ) : null}
         <a className="btn-ghost" href="/maestro" onClick={linkClick("/maestro")}>
           <Icon name="left" />
           Queue

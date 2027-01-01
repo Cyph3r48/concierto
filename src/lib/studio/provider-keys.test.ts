@@ -18,7 +18,7 @@ describe("which key is used", () => {
 
   test("the page is told only where each key comes from", () => {
     const view = describeProviderKeys({ vidlab: SAVED, apify: SAVED }, (n) => (n === "APIFY_TOKEN" ? ENV : undefined));
-    expect(view).toEqual({ vidlab: "saved", apify: "env", elevenlabs: null });
+    expect(view).toEqual({ vidlab: "saved", apify: "env", elevenlabs: null, youtube: null });
   });
 });
 

@@ -1,5 +1,5 @@
 /**
- * The Studio's provider keys (VidLab, Apify, ElevenLabs): where each comes from and what may be saved.
+ * The Studio's provider keys (VidLab, Apify, ElevenLabs, YouTube): where each comes from and what may be saved.
  *
  * A variable in the repo's `.env` or the environment wins over the key saved in Settings (`settings.ts` keeps
  * those in `data/settings.json`). They are write-only like the model keys, and never part of `llmEnv`.
@@ -14,6 +14,7 @@ export const PROVIDER_KEYS = {
   vidlab: { label: "VidLab", env: "VIDLAB_API_KEY" },
   apify: { label: "Apify", env: "APIFY_TOKEN" },
   elevenlabs: { label: "ElevenLabs", env: "ELEVENLABS_API_KEY" },
+  youtube: { label: "YouTube", env: "YOUTUBE_API_KEY" },
 } as const satisfies Record<ProviderKeyId, { label: string; env: string }>;
 
 export type { ProviderKeyId };

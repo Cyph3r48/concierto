@@ -27,6 +27,7 @@ import { serveProjectMedia } from "./ui/media.ts";
 import { listModelsRoute, listVoicesRoute, voicePreviewRoute } from "./ui/routes/catalog.ts";
 import { getCostsRoute, putCapsRoute } from "./ui/routes/costs.ts";
 import { formatCoverRoute, formatScriptRoute, searchFormatsRoute } from "./ui/routes/formats.ts";
+import { searchYouTubeRoute, youtubeCoverRoute } from "./ui/routes/youtube.ts";
 import { importPhotoRoute } from "./ui/routes/photo.ts";
 import { localMediaTools } from "../../lib/studio/media-tools.ts";
 import { getLLMSettingsRoute, getProviderKeysRoute, putProviderKeysRoute, llmModelsRoute, putLLMSettingsRoute, speechStatusRoute, testLLMRoute } from "./ui/routes/settings.ts";
@@ -118,6 +119,10 @@ export const ROUTES: readonly Route[] = [
   ["GET", "/api/formats/covers/:name", formatCoverRoute],
   ["GET", "/api/formats/:slug/script", formatScriptRoute],
 
+  // YouTube: find videos to clip (search and thumbnails only)
+  ["GET", "/api/youtube", searchYouTubeRoute],
+  ["GET", "/api/youtube/covers/:id", youtubeCoverRoute],
+
   // Jobs and events
   ["POST", "/api/jobs/quote", quoteJobRoute],
   ["GET", "/api/jobs/kinds", listJobKindsRoute],
@@ -170,7 +175,7 @@ export interface StudioServerOptions {
    */
   settingsFile?: string | null;
   /** Stand-ins for the providers and local tools the jobs call (tests). */
-  services?: Pick<StudioRuntimeOptions, "keyEnv" | "apify" | "assist" | "vidlab" | "elevenlabs" | "ugcFormats" | "montage" | "editor" | "speech" | "models" | "media" | "transcriber" | "downloader" | "scrapePollMs" | "autoDownload">;
+  services?: Pick<StudioRuntimeOptions, "keyEnv" | "apify" | "assist" | "vidlab" | "elevenlabs" | "ugcFormats" | "youtube" | "montage" | "editor" | "speech" | "models" | "media" | "transcriber" | "downloader" | "scrapePollMs" | "autoDownload">;
   /** Shows a file in Finder. Tests pass a stand-in; the default runs `open -R`. */
   reveal?: (abs: string) => Promise<void>;
   /** Publish a `project` event when a project.json changes on disk. Default true. */
@@ -212,6 +217,7 @@ export function createStudioServer(options: StudioServerOptions = {}): StudioSer
     vidlab: runtime.vidlab,
     elevenlabs: runtime.elevenlabs,
     ugcFormats: runtime.ugcFormats,
+    youtube: runtime.youtube,
     montage: runtime.montage,
     media: options.services?.media ?? localMediaTools,
     speech: runtime.speech,

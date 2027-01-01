@@ -27,6 +27,7 @@ import { type ApifyClient, createApifyClient } from "./providers/apify.ts";
 import { type AssistClient, createAssist } from "./providers/assist.ts";
 import { createElevenLabs, type ElevenLabsClient, resolveCreditRate } from "./providers/elevenlabs.ts";
 import { createUgcFormats, type UgcFormats } from "./providers/ugc-formats.ts";
+import { createYouTube, type YouTube } from "./providers/youtube.ts";
 import { createVidlab, type VidlabClient } from "./providers/vidlab.ts";
 import { type EnvLookup, ownerEnv, type ProviderKeyId, resolveProviderKey, type SavedProviderKeys } from "./provider-keys.ts";
 import { createLibrary, type Library } from "./research/library.ts";
@@ -74,6 +75,8 @@ export interface StudioRuntimeOptions {
    * the folder voice samples are kept in.
    */
   elevenlabs?: ElevenLabsClient | ((previewDir: string) => ElevenLabsClient);
+  /** YouTube search. Tests pass a stand-in. */
+  youtube?: YouTube;
   /** UGC Formats. Tests pass a stand-in. */
   ugcFormats?: UgcFormats;
   /** The montage engine. Tests pass a stand-in. */
@@ -95,6 +98,7 @@ export interface StudioRuntime {
   /** Voices, their samples, credits and Speech-to-Speech. */
   elevenlabs: ElevenLabsClient;
   /** Public example posts from ugcformats.com. */
+  youtube: YouTube;
   ugcFormats: UgcFormats;
   /** The montage engine: plans and builds. */
   montage: MontageEngine;
@@ -158,6 +162,7 @@ export function createStudioRuntime(options: StudioRuntimeOptions = {}): StudioR
     runner,
     vidlab,
     elevenlabs,
+    youtube: options.youtube ?? createYouTube({ apiKey: keyOf("youtube"), downloader: options.downloader }),
     ugcFormats: options.ugcFormats ?? createUgcFormats({ downloader: options.downloader }),
     montage,
     speech,

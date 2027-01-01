@@ -6,10 +6,10 @@
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type ClipFindResult, JOB_KIND_CLIP_FIND, MAESTRO_LIVE_ESTIMATE_USD } from "../../../../apps/studio/src/lib/contract.ts";
+import { type ClipFindResult, JOB_KIND_CLIP_FIND, MAESTRO_LIVE_ESTIMATE_USD, YOUTUBE_ID_RE } from "../../../../apps/studio/src/lib/contract.ts";
 import { liveSpeech } from "../../../../packages/editor/setup/speech-fetch.ts";
 import { JobFailure, type JobKind } from "../jobs.ts";
-import { billingOf, editorEnv, type EditServices, FOOTAGE_ID_RE, footageFile, jobFolder, liveProblem, MAX_BRIEF, runEditorCli } from "./edit-run.ts";
+import { billingOf, editorEnv, type EditServices, FOOTAGE_ID_RE, footageFile, jobFolder, liveProblem, MAX_BRIEF, parseTitle, runEditorCli } from "./edit-run.ts";
 import { onlyFields } from "./generation.ts";
 
 export interface ClipFindInput {
@@ -18,6 +18,10 @@ export interface ClipFindInput {
   brief: string;
   simulate: boolean;
   approved_usd: number | null;
+  /** A name for the lists. */
+  title: string | null;
+  /** The YouTube video the footage is of, for the credit. Never fetched. */
+  youtube: string | null;
 }
 
 /** Listening is nearly all of the time a search takes. */
@@ -33,7 +37,7 @@ export function createClipFindKind(services: EditServices): JobKind<ClipFindInpu
     lane: "maestro",
 
     parse(input) {
-      onlyFields(input, ["footage", "brief", "simulate", "approved_usd"]);
+      onlyFields(input, ["footage", "brief", "simulate", "approved_usd", "title", "youtube"]);
       const { footage, approved_usd: approved = null } = input;
       if (typeof footage !== "string" || !FOOTAGE_ID_RE.test(footage)) throw new Error("footage must be an id from POST /api/maestro/footage");
       const brief = input.brief ?? "";
@@ -44,7 +48,9 @@ export function createClipFindKind(services: EditServices): JobKind<ClipFindInpu
       if (!simulate && billingOf(env()) === "per-call" && !(approved !== null && approved >= MAESTRO_LIVE_ESTIMATE_USD)) {
         throw new Error(`A live search calls a paid model and is estimated at up to $${MAESTRO_LIVE_ESTIMATE_USD.toFixed(2)}. Send approved_usd of at least that to approve it, or run it with simulate.`);
       }
-      return { footage, brief: brief.trim(), simulate, approved_usd: approved };
+      const youtube = input.youtube ?? null;
+      if (youtube !== null && (typeof youtube !== "string" || !YOUTUBE_ID_RE.test(youtube))) throw new Error("youtube must be a YouTube video id");
+      return { footage, brief: brief.trim(), simulate, approved_usd: approved, title: parseTitle(input.title), youtube };
     },
 
     quote(input) {

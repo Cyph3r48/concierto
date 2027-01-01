@@ -567,12 +567,12 @@ describe("Studio provider keys", () => {
   test("saved, reported without the key, used by the client, and removed", async () => {
     const s = start("providers");
     try {
-      expect(await (await fetch(`${s.url}/api/settings/providers`)).json()).toEqual({ keys: { vidlab: null, apify: null, elevenlabs: null }, problem: null } satisfies ProviderKeysStatus);
+      expect(await (await fetch(`${s.url}/api/settings/providers`)).json()).toEqual({ keys: { vidlab: null, apify: null, elevenlabs: null, youtube: null }, problem: null } satisfies ProviderKeysStatus);
       const saved = await put(s, { vidlab: VIDLAB });
       const text = await saved.text();
       expect(saved.status).toBe(200);
       expect(text).not.toContain(VIDLAB);
-      expect(JSON.parse(text).keys).toEqual({ vidlab: "saved", apify: null, elevenlabs: null });
+      expect(JSON.parse(text).keys).toEqual({ vidlab: "saved", apify: null, elevenlabs: null, youtube: null });
       expect(s.app.settings.providerKeys().vidlab).toBe(VIDLAB);
       expect(statSync(join(root, "providers.json")).mode & 0o777).toBe(0o600);
       expect((await (await put(s, { vidlab: null })).json()).keys.vidlab).toBeNull();
@@ -585,7 +585,7 @@ describe("Studio provider keys", () => {
     const s = start("providers-env", (n) => (n === "APIFY_TOKEN" ? "DUMMY-APIFY-0123456789" : undefined));
     try {
       const text = await (await fetch(`${s.url}/api/settings/providers`)).text();
-      expect(JSON.parse(text).keys).toEqual({ vidlab: null, apify: "env", elevenlabs: null });
+      expect(JSON.parse(text).keys).toEqual({ vidlab: null, apify: "env", elevenlabs: null, youtube: null });
       expect(text).not.toContain("DUMMY");
     } finally {
       await s.stop();
