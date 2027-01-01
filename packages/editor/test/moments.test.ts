@@ -18,6 +18,15 @@ test('tidy puts edges on sentence borders, drops overlaps and unusable answers, 
   assert.equal(long.length, 2);
 });
 
+test('a chosen length sets what is asked for and what is kept, with room for the edit to tighten', async () => {
+  const words = speech(300);
+  let prompt = '';
+  const out = await findMoments(words, async (req) => { prompt = req.prompt; return { moments: [m(0, 20, 90), m(50, 120, 80), m(150, 250, 70)] }; }, '', [60, 90]);
+  assert.match(prompt, /Each runs 66-113 seconds/);
+  assert.equal(out.length, 2, 'the one that would run into the next is dropped');
+  assert.ok(out.every((x) => x.end - x.start >= 66 && x.end - x.start <= 113), JSON.stringify(out));
+});
+
 test('a long video is asked about in parts, and every part is heard', async () => {
   const asked: LLMRequest[] = [];
   const out = await findMoments(speech(2 * 3600), async (req) => {

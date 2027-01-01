@@ -12,7 +12,7 @@ import { startServer } from './serve.ts';
 import { scriptedFor, simulate } from './simulate.ts';
 import { PROJECT_NAME, loadState, newState } from './state.ts';
 import { fmt, tlDuration } from './timeline.ts';
-import type { ProjectState } from './types.ts';
+import type { ProjectState, StylePack } from './types.ts';
 
 const HELP = `atelier: Phase 0 taste-loop CLI
 
@@ -20,11 +20,11 @@ const HELP = `atelier: Phase 0 taste-loop CLI
       Run the pipeline and the Critic rework loop, then the final render.
       Re-running with the same project name resumes from the last completed step.
       Needs a model after the Archivist step (see "Model provider" below). Projects live in ./project/<name>/.
-  bun src/cli.ts edit <bundle-dir> --brief "<text>" --pack stylepacks/<name>.json [--name <job>] [--simulate]
+  bun src/cli.ts edit <bundle-dir> --brief "<text>" --pack stylepacks/<name>.json [--name <job>] [--length <min>-<max>] [--simulate]
       Edit a ugc-bundle/1 folder and write the result bundle to project/<job>/result/bundle-r<N>. The importer must pass the
       input and the result. --simulate answers with the scripted model: no API key, no network. Without it the live model
       is used (see "Model provider" below). Reads nothing but the bundle; downloads nothing.
-  bun src/cli.ts moments <video> --out <file.json> [--brief "<what to look for>"] [--simulate]
+  bun src/cli.ts moments <video> --out <file.json> [--brief "<what to look for>"] [--length <min>-<max>] [--simulate]
       Listen to a long video once and write the moments worth a short clip each, best first. Prints "progress <0..1>" while it listens.
   bun src/cli.ts report <project>
       Per-round score, tickets with status, and EDL version history.
@@ -73,10 +73,18 @@ function report(s: ProjectState): string {
   return out.join('\n');
 }
 
+// "--length 20-40": how long the finished video should be, in seconds, in place of the pack's own range.
+function parseLength(raw: string | undefined): [number, number] | undefined {
+  if (raw === undefined) return undefined;
+  const m = /^(\d{1,3})-(\d{1,3})$/.exec(raw);
+  if (!m || Number(m[1]) < 1 || Number(m[1]) >= Number(m[2])) throw new Error(`--length must be two rising numbers of seconds like 20-40, got "${raw}"`);
+  return [Number(m[1]), Number(m[2])];
+}
+
 async function main(argv: string[]) {
   const { values, positionals } = parseArgs({
     args: argv, allowPositionals: true,
-    options: { brief: { type: 'string' }, out: { type: 'string' }, llm: { type: 'string' }, pack: { type: 'string' }, name: { type: 'string' }, speed: { type: 'string' }, port: { type: 'string' }, seed: { type: 'string' }, minutes: { type: 'string' },
+    options: { brief: { type: 'string' }, out: { type: 'string' }, length: { type: 'string' }, llm: { type: 'string' }, pack: { type: 'string' }, name: { type: 'string' }, speed: { type: 'string' }, port: { type: 'string' }, seed: { type: 'string' }, minutes: { type: 'string' },
       fresh: { type: 'boolean' }, escalate: { type: 'boolean' }, simulate: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
   });
   const [cmd, arg] = positionals;
@@ -104,8 +112,10 @@ async function main(argv: string[]) {
     const name = values.name ?? basename(arg);
     if (!PROJECT_NAME.test(name)) throw new Error(`invalid job name "${name}": use letters, digits, - and _`);
     const config = values.simulate ? undefined : loadLLMConfig({ provider: values.llm });   // a bad provider fails before any work
+    const stylePack: StylePack = JSON.parse(readFileSync(values.pack, 'utf8'));
+    stylePack.pacing.targetLength = parseLength(values.length) ?? stylePack.pacing.targetLength;
     const r = await runEditJob({
-      bundleDir: resolve(arg), dir: resolve('project', name), brief: values.brief, stylePack: JSON.parse(readFileSync(values.pack, 'utf8')),
+      bundleDir: resolve(arg), dir: resolve('project', name), brief: values.brief, stylePack,
       llm: config ? () => liveLLM(config) : (s) => scriptedFor(s),
     });
     console.log(`\nResult bundle: ${r.resultDir}\nWarnings: ${r.warnings.length}. Unsupported: ${r.bundle.unsupported.length}. See: bun src/cli.ts report ${name}`);
@@ -113,11 +123,12 @@ async function main(argv: string[]) {
   }
   if (cmd === 'moments') {
     if (!arg || !values.out) throw new Error('usage: moments <video> --out <file.json> [--brief "<what to look for>"] [--simulate]');
+    const length = parseLength(values.length);
     const llm = values.simulate ? scriptedMoments : liveLLM(loadLLMConfig({ provider: values.llm }));   // a bad provider fails before any work
     if (!(await assetFromFile('a1', resolve(arg))).hasAudio) throw new Error('this video has no sound, so there is nothing to listen to');
     const words = await listen(resolve(arg), (share) => console.log(`progress ${share}`));
     console.log('progress 1');
-    const moments = await findMoments(words, llm, values.brief ?? '');
+    const moments = await findMoments(words, llm, values.brief ?? '', length);
     writeFileSync(values.out, JSON.stringify({ words: words.length, moments }));
     return;
   }

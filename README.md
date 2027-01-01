@@ -55,7 +55,7 @@ The Maestro tab (`/maestro`) is the editor. Each edit is an `edit-run` job in th
 
 - **From a project:** on the Montage step, **Send to Maestro** exports the Montage as a bundle and queues an edit. The result comes back to Montage labelled **from Maestro**.
 - **From your own video:** on `/maestro`, import a video, write a brief and pick a style pack. The `ugc-vertical` pack outputs 1080 × 1920 and crops wide footage to follow the speaker.
-- **Find clips in a long video:** on `/maestro`, choose **Find clips** and import a video of up to 4 GB. A `clip-find` job listens to it once and lists the moments that stand on their own. Tick some and each becomes an ordinary edit of that part. Research has a **YouTube** tab to look for videos to clip (a free YouTube Data API key in Settings). Concierto never downloads from YouTube: you add a file you have the right to use.
+- **Find clips in a long video:** on `/maestro`, choose **Find clips** and import a video of up to 4 GB. A `clip-find` job listens to it once and lists the moments that stand on their own. You can choose how long the clips should be. Tick some and each becomes an ordinary edit of that part. Research has a **YouTube** tab to look for videos to clip (a free YouTube Data API key in Settings). Concierto never downloads from YouTube: you add a file you have the right to use.
 - **Watching it:** `/maestro/<job>` shows the crew working live, then the result, the Critic's score and any notes.
 - **Simulate** (the default) uses a scripted model. It is free, offline and needs no key. Use it for anything that is not about model quality.
 - **Live** runs each agent on the provider and model chosen for it in **Settings** (`/settings`). One edit can mix providers.

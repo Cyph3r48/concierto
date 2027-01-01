@@ -19,7 +19,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { JOB_KIND_EDIT_RUN, MAESTRO_LIVE_ESTIMATE_USD, STYLE_PACKS, type EditRunResult, type EditTicket, type SceneEventWire, type StylePackId } from "../../../../apps/studio/src/lib/contract.ts";
+import { CLIP_LENGTHS, type ClipLength, isClipLength, JOB_KIND_EDIT_RUN, MAESTRO_LIVE_ESTIMATE_USD, STYLE_PACKS, type EditRunResult, type EditTicket, type SceneEventWire, type StylePackId } from "../../../../apps/studio/src/lib/contract.ts";
 import { type Track, validateBundle, writeBundle } from "../../../../packages/bundle/src/index.ts";
 import { checkAll, notReady } from "../../../../packages/editor/src/llm.ts";
 import { type Billing, billingForConfig, LLM_ENV_KEYS, type LLMConfig, parseLLMConfig } from "../../../../packages/editor/src/llm-config.ts";
@@ -73,6 +73,8 @@ export interface EditRunInput {
   range: [number, number] | null;
   /** A name for the lists. Without one they show the brief. */
   title: string | null;
+  /** How long the video should be. Null: the style pack's own range. */
+  length: ClipLength | null;
 }
 
 export const BUNDLE_REL_RE = /^export\/bundle-r\d{1,6}$/;
@@ -80,6 +82,11 @@ export const FOOTAGE_ID_RE = /^f_[0-9a-f]{12}$/;
 export const MAX_BRIEF = 2000;
 const MAX_RANGE_S = 600;
 const MAX_TITLE = 120;
+
+export function parseLength(length: unknown = null): ClipLength | null {
+  if (length !== null && !isClipLength(length)) throw new Error(`length must be one of: ${Object.keys(CLIP_LENGTHS).join(", ")}`);
+  return length;
+}
 
 /** A job's name for the lists, or null. */
 export function parseTitle(title: unknown = null): string | null {
@@ -115,6 +122,7 @@ export interface EditorRun {
   bundleDir: string;
   brief: string;
   pack: StylePackId;
+  length: ClipLength | null;
   simulate: boolean;
   signal: AbortSignal;
 }
@@ -159,9 +167,11 @@ export const runEditorCli = (args: string[], { cwd, env, signal, onLine }: { cwd
     });
   });
 
+export const lengthArgs = (length: ClipLength | null): string[] => (length ? ["--length", CLIP_LENGTHS[length].join("-")] : []);
+
 /** The real runner of an edit. `--brief=<text>` so a brief that starts with "-" is a value, not a flag. */
-export const spawnEditor = (env: () => NodeJS.ProcessEnv = () => process.env): EditorRunner => ({ jobDir, bundleDir, brief, pack, simulate, signal }) =>
-  runEditorCli(["edit", bundleDir, `--brief=${brief}`, "--pack", packFile(pack), "--name", EDITOR_JOB_NAME, ...(simulate ? ["--simulate"] : [])], { cwd: jobDir, env: editorEnv(simulate, env()), signal });
+export const spawnEditor = (env: () => NodeJS.ProcessEnv = () => process.env): EditorRunner => ({ jobDir, bundleDir, brief, pack, length, simulate, signal }) =>
+  runEditorCli(["edit", bundleDir, `--brief=${brief}`, "--pack", packFile(pack), "--name", EDITOR_JOB_NAME, ...lengthArgs(length), ...(simulate ? ["--simulate"] : [])], { cwd: jobDir, env: editorEnv(simulate, env()), signal });
 
 // ---------------------------------------------------------------------------
 // Streaming events.ndjson onto the live stream
@@ -401,7 +411,7 @@ export function createEditRunKind(services: EditServices): JobKind<EditRunInput>
     lane: "maestro",
 
     parse(input) {
-      onlyFields(input, ["brief", "pack", "simulate", "approved_usd", "bundle", "footage", "range", "title"]);
+      onlyFields(input, ["brief", "pack", "simulate", "approved_usd", "bundle", "footage", "range", "title", "length"]);
       const brief = typeof input.brief === "string" ? input.brief.trim() : "";
       if (!brief) throw new Error("brief is required: say what the edit should be");
       if (brief.length > MAX_BRIEF || brief.includes("\0")) throw new Error(`brief must be plain text of at most ${MAX_BRIEF} characters`);
@@ -425,7 +435,7 @@ export function createEditRunKind(services: EditServices): JobKind<EditRunInput>
         if (!Array.isArray(range) || range.length !== 2 || !range.every((t) => typeof t === "number" && Number.isFinite(t)) || range[0] < 0 || range[1] - range[0] < 1 || range[1] - range[0] > MAX_RANGE_S) throw new Error(`range must be [start, end] in seconds, 1 to ${MAX_RANGE_S} s long`);
       }
       const title = parseTitle(input.title);
-      return { brief, pack: pack as StylePackId, simulate, approved_usd: typeof approved === "number" ? approved : null, bundle: bundle as string | null, footage: footage as string | null, range: range as [number, number] | null, title };
+      return { brief, pack: pack as StylePackId, simulate, approved_usd: typeof approved === "number" ? approved : null, bundle: bundle as string | null, footage: footage as string | null, range: range as [number, number] | null, title, length: parseLength(input.length) };
     },
 
     quote(input) {
@@ -481,7 +491,7 @@ export function createEditRunKind(services: EditServices): JobKind<EditRunInput>
           earlier,
         );
         try {
-          await editor({ jobDir, bundleDir, brief: input.brief, pack: input.pack, simulate: input.simulate, signal });
+          await editor({ jobDir, bundleDir, brief: input.brief, pack: input.pack, length: input.length ?? null, simulate: input.simulate, signal });
         } catch (err) {
           // Whatever stopped the editor, the scene hears that the job is over: the clock must not run on for a dead job.
           closeStream(file, signal.aborted ? "cancelled" : "failed", signal.aborted ? "Cancelled" : (err instanceof Error ? err.message : String(err)).replace(/^Maestro stopped: /, ""));

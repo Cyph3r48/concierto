@@ -22,7 +22,9 @@ const BUNDLE = "export/bundle-r1";
 
 describe("edit-run input", () => {
   test("a bundle edit is simulated by default, with the ugc pack", () => {
-    expect(parse({ brief: "  tighten it  ", bundle: BUNDLE })).toEqual({ brief: "tighten it", pack: "ugc-vertical", simulate: true, approved_usd: null, bundle: BUNDLE, footage: null, range: null, title: null });
+    expect(parse({ brief: "  tighten it  ", bundle: BUNDLE })).toEqual({ brief: "tighten it", pack: "ugc-vertical", simulate: true, approved_usd: null, bundle: BUNDLE, footage: null, range: null, title: null, length: null });
+    expect(parse({ brief: "x", bundle: BUNDLE, length: "medium" }).length).toBe("medium");
+    for (const length of ["toString", "20-40", 5]) expect(() => parse({ brief: "x", bundle: BUNDLE, length })).toThrow(/length must be one of/);
   });
 
   test("exactly one source, and only a project's own bundle folder", () => {
@@ -128,7 +130,7 @@ describe("the real runner reads its provider settings when each run starts", () 
   // `edit` loads the provider before touching the bundle, so a variable it dislikes is named in the error: proof of what reached the child.
   const attempt = (provider: string) => {
     const env = { ...process.env, MAESTRO_LLM: provider };
-    return spawnEditor(() => env)({ jobDir: root, bundleDir: root, brief: "x", pack: "ugc-vertical", simulate: false, signal: new AbortController().signal });
+    return spawnEditor(() => env)({ jobDir: root, bundleDir: root, brief: "x", pack: "ugc-vertical", length: null, simulate: false, signal: new AbortController().signal });
   };
   test("a change made between two runs is seen by the second, with no restart", async () => {
     await expect(attempt("first-nonsense")).rejects.toThrow(/unknown LLM provider "first-nonsense"/);

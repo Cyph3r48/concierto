@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ClipMoment, Job, SceneEventWire, SceneFrame } from "./contract.ts";
-import { clipOf, EMPTY_FEED, endingOf, fromHistory, liveCost, withFrame } from "./maestro.ts";
+import { clipOf, EMPTY_FEED, endingOf, fromHistory, lengthMiss, liveCost, withFrame } from "./maestro.ts";
 import { maestroHref, parseRoute } from "./router.ts";
 
 const ev = (n: number): SceneEventWire => ({ t: `2026-01-01T00:00:0${n}Z`, kind: "note", msg: `m${n}` }) as SceneEventWire;
@@ -53,6 +53,10 @@ describe("what a live edit costs", () => {
     expect(mixed.approved_usd).toBe(2);
     expect(liveCost({ billing: "plan", label: "ChatGPT subscription (plan limits), Local model (free, on this computer)" }).approved_usd).toBeNull();
   });
+});
+
+test("a clip that misses the length asked for says which way; no choice never misses", () => {
+  expect([lengthMiss("medium", 19.2), lengthMiss("medium", 30), lengthMiss("medium", 41), lengthMiss(null, 500), lengthMiss(undefined, 1)]).toEqual(["shorter", null, "longer", null, null]);
 });
 
 describe("the clip made from a moment", () => {

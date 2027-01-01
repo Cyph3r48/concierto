@@ -3,8 +3,8 @@ import { useRef, useState } from "react";
 import { Empty, PageHead } from "../components/bits.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { api, describeError } from "../lib/api.ts";
-import { type ClipMoment, type Job, JOB_KIND_EDIT_RUN } from "../lib/contract.ts";
-import { briefOf, clipBrief, clipOf, findResult, liveCost, useMaestroJobs, useLiveBilling, youtubeUrl } from "../lib/maestro.ts";
+import { type ClipMoment, isClipLength, type Job, JOB_KIND_EDIT_RUN } from "../lib/contract.ts";
+import { briefOf, clipBrief, clipOf, editResult, findResult, LENGTH_LABEL, lengthMiss, liveCost, useMaestroJobs, useLiveBilling, youtubeUrl } from "../lib/maestro.ts";
 import { linkClick, maestroHref } from "../lib/router.ts";
 import { isActive, jobsStore, upsertJob } from "../lib/store.ts";
 import { EditActions, EditBadge, EditBar } from "./EditJobStatus.tsx";
@@ -47,7 +47,7 @@ function Moments({ job, moments }: { job: Job; moments: ClipMoment[] }) {
       for (const m of moments.filter((x) => picked.has(x))) {
         const { job: queued } = await api.enqueueJob({
           kind: JOB_KIND_EDIT_RUN,
-          input: { title: m.title, brief: clipBrief(m), pack: "ugc-vertical", footage: job.input.footage, range: [m.start, m.end], simulate, ...(simulate || cost.approved_usd === null ? {} : { approved_usd: cost.approved_usd }) },
+          input: { title: m.title, brief: clipBrief(m), pack: "ugc-vertical", footage: job.input.footage, range: [m.start, m.end], ...(isClipLength(job.input.length) ? { length: job.input.length } : {}), simulate, ...(simulate || cost.approved_usd === null ? {} : { approved_usd: cost.approved_usd }) },
         });
         jobsStore.update((jobs) => upsertJob(jobs, queued));
         toggle(m);
@@ -64,6 +64,8 @@ function Moments({ job, moments }: { job: Job; moments: ClipMoment[] }) {
         <ul className="find-list" aria-label="Moments found">
           {moments.map((m, i) => {
             const clip = clipOf(edits, job.input.footage, m);
+            const seconds = clip ? editResult(clip)?.duration_s : undefined;
+            const miss = clip && seconds !== undefined ? lengthMiss(clip.input.length, seconds) : null;
             return (
               <li key={m.start} className={`find-moment${playing === m ? " is-playing" : ""}`}>
                 <input id={`find-${i}`} type="checkbox" checked={picked.has(m)} disabled={busy || (clip && isActive(clip))} onChange={() => toggle(m)} />
@@ -86,6 +88,11 @@ function Moments({ job, moments }: { job: Job; moments: ClipMoment[] }) {
                     <a href={maestroHref(clip.id)} onClick={linkClick(maestroHref(clip.id))} aria-label={`Open the clip ${m.title}`}>
                       <EditBadge job={clip} />
                     </a>
+                  ) : null}
+                  {seconds !== undefined ? (
+                    <span className="muted num">
+                      {Math.round(seconds)} s{miss ? `, ${miss} than asked` : ""}
+                    </span>
                   ) : null}
                 </div>
               </li>
@@ -137,7 +144,7 @@ export function FindClipsPage({ job }: { job: Job }) {
   const result = findResult(job);
   return (
     <>
-      <PageHead icon="baton" title={briefOf(job)} lead={`Find clips · ${job.input.simulate === false ? "live model" : "simulated"}`}>
+      <PageHead icon="baton" title={briefOf(job)} lead={`Find clips · ${job.input.simulate === false ? "live model" : "simulated"}${isClipLength(job.input.length) ? ` · ${LENGTH_LABEL[job.input.length]}` : ""}`}>
         {typeof job.input.youtube === "string" ? (
           <a className="btn-ghost" href={youtubeUrl(job.input.youtube)} target="_blank" rel="noopener noreferrer">
             <Icon name="external" />

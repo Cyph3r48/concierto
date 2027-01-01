@@ -797,6 +797,11 @@ export interface SceneHistory {
 export const JOB_KIND_EDIT_RUN = "edit-run";
 export const JOB_KIND_CLIP_FIND = "clip-find";
 
+/** How long a finished clip should be, in seconds. Without a choice the style pack's own range holds. */
+export const CLIP_LENGTHS = { short: [8, 20], medium: [20, 40], long: [40, 75], minute: [60, 90] } as const satisfies Record<string, readonly [number, number]>;
+export type ClipLength = keyof typeof CLIP_LENGTHS;
+export const isClipLength = (v: unknown): v is ClipLength => typeof v === "string" && Object.hasOwn(CLIP_LENGTHS, v);
+
 /** One stretch of a long video worth a clip of its own. `start` and `end` are seconds into the video. */
 export interface ClipMoment {
   title: string;

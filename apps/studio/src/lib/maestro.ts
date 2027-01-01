@@ -9,7 +9,7 @@
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "./api.ts";
-import { type ClipFindResult, type ClipMoment, JOB_KIND_CLIP_FIND, JOB_KIND_EDIT_RUN, type EditRunResult, type Job, type LLMBilling, MAESTRO_LIVE_ESTIMATE_USD, type SceneEventWire, type SceneFrame, type SceneHistory, YOUTUBE_ID_RE } from "./contract.ts";
+import { CLIP_LENGTHS, type ClipLength, isClipLength, type ClipFindResult, type ClipMoment, JOB_KIND_CLIP_FIND, JOB_KIND_EDIT_RUN, type EditRunResult, type Job, type LLMBilling, MAESTRO_LIVE_ESTIMATE_USD, type SceneEventWire, type SceneFrame, type SceneHistory, YOUTUBE_ID_RE } from "./contract.ts";
 import { usd } from "./format.ts";
 import { createStore, jobsStore, useStore, type Store } from "./store.ts";
 
@@ -176,6 +176,16 @@ export const findResult = (job: Job): ClipFindResult | null => (isFindJob(job) &
 /** The clip made from one moment of a search, the newest first: an edit of the same footage and the same seconds. */
 export const clipOf = (jobs: readonly Job[], footage: unknown, moment: ClipMoment): Job | undefined =>
   jobs.filter((j) => isEditJob(j) && j.input.footage === footage && Array.isArray(j.input.range) && j.input.range[0] === moment.start && j.input.range[1] === moment.end).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+
+/** The choices, in the words the forms use. `""` leaves the length to the crew. */
+export const LENGTH_LABEL: Record<ClipLength | "", string> = { "": "Auto (10 to 45 seconds)", short: "Short (under 20 seconds)", medium: "Medium (20 to 40 seconds)", long: "Long (40 to 75 seconds)", minute: "Over a minute (60 to 90 seconds)" };
+
+/** Whether a finished clip came out shorter or longer than was asked for, or null. */
+export function lengthMiss(length: unknown, seconds: number): "shorter" | "longer" | null {
+  if (!isClipLength(length)) return null;
+  const [min, max] = CLIP_LENGTHS[length];
+  return seconds < min ? "shorter" : seconds > max ? "longer" : null;
+}
 
 /** What the crew is told about a moment: it is already chosen, so they keep it whole and only tighten it. */
 export const clipBrief = (m: ClipMoment): string =>

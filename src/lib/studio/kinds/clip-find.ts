@@ -6,10 +6,10 @@
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type ClipFindResult, JOB_KIND_CLIP_FIND, MAESTRO_LIVE_ESTIMATE_USD, YOUTUBE_ID_RE } from "../../../../apps/studio/src/lib/contract.ts";
+import { type ClipFindResult, type ClipLength, JOB_KIND_CLIP_FIND, MAESTRO_LIVE_ESTIMATE_USD, YOUTUBE_ID_RE } from "../../../../apps/studio/src/lib/contract.ts";
 import { liveSpeech } from "../../../../packages/editor/setup/speech-fetch.ts";
 import { JobFailure, type JobKind } from "../jobs.ts";
-import { billingOf, editorEnv, type EditServices, FOOTAGE_ID_RE, footageFile, jobFolder, liveProblem, MAX_BRIEF, parseTitle, runEditorCli } from "./edit-run.ts";
+import { billingOf, editorEnv, type EditServices, FOOTAGE_ID_RE, footageFile, jobFolder, lengthArgs, liveProblem, MAX_BRIEF, parseLength, parseTitle, runEditorCli } from "./edit-run.ts";
 import { onlyFields } from "./generation.ts";
 
 export interface ClipFindInput {
@@ -22,6 +22,8 @@ export interface ClipFindInput {
   title: string | null;
   /** The YouTube video the footage is of, for the credit. Never fetched. */
   youtube: string | null;
+  /** How long the finished clips should be. Null: any length. */
+  length: ClipLength | null;
 }
 
 /** Listening is nearly all of the time a search takes. */
@@ -37,7 +39,7 @@ export function createClipFindKind(services: EditServices): JobKind<ClipFindInpu
     lane: "maestro",
 
     parse(input) {
-      onlyFields(input, ["footage", "brief", "simulate", "approved_usd", "title", "youtube"]);
+      onlyFields(input, ["footage", "brief", "simulate", "approved_usd", "title", "youtube", "length"]);
       const { footage, approved_usd: approved = null } = input;
       if (typeof footage !== "string" || !FOOTAGE_ID_RE.test(footage)) throw new Error("footage must be an id from POST /api/maestro/footage");
       const brief = input.brief ?? "";
@@ -50,7 +52,7 @@ export function createClipFindKind(services: EditServices): JobKind<ClipFindInpu
       }
       const youtube = input.youtube ?? null;
       if (youtube !== null && (typeof youtube !== "string" || !YOUTUBE_ID_RE.test(youtube))) throw new Error("youtube must be a YouTube video id");
-      return { footage, brief: brief.trim(), simulate, approved_usd: approved, title: parseTitle(input.title), youtube };
+      return { footage, brief: brief.trim(), simulate, approved_usd: approved, title: parseTitle(input.title), youtube, length: parseLength(input.length) };
     },
 
     quote(input) {
@@ -71,7 +73,7 @@ export function createClipFindKind(services: EditServices): JobKind<ClipFindInpu
       mkdirSync(dir, { recursive: true });
       const out = join(dir, "moments.json");
       progress(0.01, "Listening to the video");
-      await moments(["moments", source, "--out", out, `--brief=${input.brief}`, ...(input.simulate ? ["--simulate"] : [])], {
+      await moments(["moments", source, "--out", out, `--brief=${input.brief}`, ...lengthArgs(input.length), ...(input.simulate ? ["--simulate"] : [])], {
         cwd: dir,
         env: editorEnv(input.simulate, env()),
         signal,

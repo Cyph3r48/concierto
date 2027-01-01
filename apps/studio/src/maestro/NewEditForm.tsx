@@ -2,8 +2,8 @@
 import { useRef, useState } from "react";
 import { Icon } from "../components/Icon.tsx";
 import { api, describeError } from "../lib/api.ts";
-import { JOB_KIND_CLIP_FIND, STYLE_PACKS, type StylePackId } from "../lib/contract.ts";
-import { clipSource, liveCost, useLiveBilling, youtubeUrl } from "../lib/maestro.ts";
+import { type ClipLength, JOB_KIND_CLIP_FIND, STYLE_PACKS, type StylePackId } from "../lib/contract.ts";
+import { clipSource, LENGTH_LABEL, liveCost, useLiveBilling, youtubeUrl } from "../lib/maestro.ts";
 import { navigate, maestroHref } from "../lib/router.ts";
 import { jobsStore, upsertJob } from "../lib/store.ts";
 
@@ -16,6 +16,7 @@ export function NewEditForm() {
   const [many, setMany] = useState(source !== null);
   const [brief, setBrief] = useState("");
   const [pack, setPack] = useState<StylePackId>("ugc-vertical");
+  const [length, setLength] = useState<ClipLength | "">("");
   const [simulate, setSimulate] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -32,7 +33,7 @@ export function NewEditForm() {
       const { footage } = await api.importFootage(video);
       const { job } = await api.enqueueJob({
         kind: many ? JOB_KIND_CLIP_FIND : "edit-run",
-        input: { brief: brief.trim(), ...(many ? (source ? { title: source.title, youtube: source.id } : {}) : { pack }), footage, simulate, ...(simulate || cost.approved_usd === null ? {} : { approved_usd: cost.approved_usd }) },
+        input: { brief: brief.trim(), ...(many && length ? { length } : {}), ...(many ? (source ? { title: source.title, youtube: source.id } : {}) : { pack }), footage, simulate, ...(simulate || cost.approved_usd === null ? {} : { approved_usd: cost.approved_usd }) },
       });
       jobsStore.update((jobs) => upsertJob(jobs, job));
       navigate(maestroHref(job.id));
@@ -82,7 +83,18 @@ export function NewEditForm() {
         <textarea id="m-brief" className="textarea" rows={3} maxLength={2000} placeholder={many ? "Money advice, funny stories, strong opinions..." : "Cut this to a 30 second founder story, hook first, captions on."} value={brief} onChange={(e) => setBrief(e.target.value)} />
       </div>
       <div className="maestro-form-row">
-        {many ? null : <div className="field">
+        {many ? <div className="field">
+          <label className="field-label" htmlFor="m-length">
+            Clip length
+          </label>
+          <select id="m-length" className="select" value={length} onChange={(e) => setLength(e.target.value as ClipLength | "")}>
+            {Object.entries(LENGTH_LABEL).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div> : <div className="field">
           <label className="field-label" htmlFor="m-pack">
             Style pack
           </label>
