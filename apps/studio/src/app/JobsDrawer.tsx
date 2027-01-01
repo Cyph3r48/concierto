@@ -9,7 +9,7 @@ import { Icon } from "../components/Icon.tsx";
 import { api, describeError } from "../lib/api.ts";
 import type { Job, JobState } from "../lib/contract.ts";
 import { ago, usd } from "../lib/format.ts";
-import { briefOf, isEditJob } from "../lib/maestro.ts";
+import { briefOf, isMaestroJob } from "../lib/maestro.ts";
 import { linkClick, maestroHref } from "../lib/router.ts";
 import { isActive, jobsStore, upsertJob, useStore } from "../lib/store.ts";
 import { useStudio } from "./studio.tsx";
@@ -45,8 +45,8 @@ function JobRow({ job, onNavigate }: { job: Job; onNavigate: () => void }) {
   return (
     <li className={`job is-${job.state}`}>
       <div className="job-head">
-        <span className="job-kind mono" title={isEditJob(job) ? briefOf(job) : undefined}>
-          {isEditJob(job) ? `Maestro · ${briefOf(job)}` : job.kind}
+        <span className="job-kind mono" title={isMaestroJob(job) ? briefOf(job) : undefined}>
+          {isMaestroJob(job) ? `Maestro · ${briefOf(job)}` : job.kind}
         </span>
         <span className={`badge${job.state === "succeeded" ? " is-ok" : job.state === "running" ? " is-wait" : ""}`}>
           {job.state === "succeeded" ? <Icon name="check" /> : job.state === "running" ? <Icon name="clock" className="spin-slow" /> : null}
@@ -68,7 +68,7 @@ function JobRow({ job, onNavigate }: { job: Job; onNavigate: () => void }) {
           {job.provider} · {ago(job.finished_at ?? job.started_at ?? job.created_at)}
           {job.attempts > 1 ? ` · attempt ${job.attempts}` : ""}
         </span>
-        {isEditJob(job) ? (
+        {isMaestroJob(job) ? (
           <a
             className="btn-ghost"
             href={maestroHref(job.id)}

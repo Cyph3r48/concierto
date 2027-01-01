@@ -104,6 +104,14 @@ describe("a standalone edit from imported footage", () => {
     expect(readdirSync(join(server.app.editsDir, job.id, "bundle"))).toContain("manifest.json");
   });
 
+  needsFfmpeg("the imported video can be watched, with ranges, and only by a real id", async () => {
+    const { footage } = (await (await upload(clip)).json()) as { footage: string };
+    const part = await fetch(`${server.url}/api/maestro/footage/${footage}`, { headers: { range: "bytes=0-9" } });
+    expect([part.status, part.headers.get("content-type"), (await part.arrayBuffer()).byteLength]).toEqual([206, "video/mp4", 10]);
+    expect((await fetch(`${server.url}/api/maestro/footage/f_000000000000`)).status).toBe(404);
+    expect((await fetch(`${server.url}/api/maestro/footage/${encodeURIComponent("../footage")}`)).status).toBe(400);
+  });
+
   test("a file that is not a video is refused and leaves nothing behind", async () => {
     const before = readdirSync(join(server.app.editsDir, "footage", ".incoming")).length;
     const res = await upload("<html>sign in</html>");

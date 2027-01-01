@@ -17,7 +17,7 @@ import { loadEnv, PROJECT_ROOT } from "../../lib/env.ts";
 import { studioDbPath } from "../../lib/studio/db.ts";
 import type { AnyJobKind, RecoveryReport } from "../../lib/studio/jobs.ts";
 import { libraryDirPath } from "../../lib/studio/research/library.ts";
-import { MAX_IMPORT_BYTES } from "../../lib/studio/research/media.ts";
+import { MAX_FOOTAGE_BYTES } from "../../lib/studio/research/media.ts";
 import { createStudioRuntime, type StudioRuntimeOptions } from "../../lib/studio/runtime.ts";
 import { createSettingsStore, type SettingsStore, settingsPath } from "../../lib/studio/settings.ts";
 import { watchProjects } from "../../lib/studio/watch.ts";
@@ -39,7 +39,7 @@ import {
   quoteJobRoute,
   retryJobRoute,
 } from "./ui/routes/jobs.ts";
-import { editRenderRoute, importFootageRoute, llmStatusRoute, sceneHistoryRoute, sendToMaestroRoute } from "./ui/routes/maestro.ts";
+import { editRenderRoute, footageRoute, importFootageRoute, llmStatusRoute, sceneHistoryRoute, sendToMaestroRoute } from "./ui/routes/maestro.ts";
 import { getLibraryItemRoute, importLibraryMediaRoute, listLibraryItemsRoute, listLibraryScrapesRoute, serveLibraryMedia } from "./ui/routes/library.ts";
 import { exportBundleRoute, getMontageRoute, patchEditRoute, patchMusicRoute, patchVoiceRoute, revealInFinder, revealRoute, serveOverlayRoute } from "./ui/routes/montage.ts";
 import {
@@ -101,6 +101,7 @@ export const ROUTES: readonly Route[] = [
   // Maestro: the editor, as `edit-run` jobs
   ["POST", "/api/projects/:key/maestro", sendToMaestroRoute],
   ["POST", "/api/maestro/footage", importFootageRoute],
+  ["GET", "/api/maestro/footage/:id", footageRoute],
   ["GET", "/api/maestro/llm", llmStatusRoute],
   ["GET", "/api/maestro/jobs/:id/scene", sceneHistoryRoute],
   ["GET", "/api/maestro/jobs/:id/render", editRenderRoute],
@@ -229,8 +230,8 @@ export function createStudioServer(options: StudioServerOptions = {}): StudioSer
       hostname: STUDIO_HOSTNAME,
       port: options.port ?? DEFAULT_STUDIO_PORT,
       development: false,
-      // A local file import is up to 500 MB; JSON routes cap their own bodies far lower.
-      maxRequestBodySize: MAX_IMPORT_BYTES + 1024 * 1024,
+      // Footage for Maestro is up to 4 GB; every other route caps its own body far lower.
+      maxRequestBodySize: MAX_FOOTAGE_BYTES + 1024 * 1024,
       ...(options.idleTimeout === undefined ? {} : { idleTimeout: options.idleTimeout }),
       async fetch(req, srv) {
         const rejected = guardRequest(req, srv.port ?? 0);

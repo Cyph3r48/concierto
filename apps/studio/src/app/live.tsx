@@ -11,7 +11,7 @@
 import { useEffect, useState } from "react";
 import { Icon } from "../components/Icon.tsx";
 import { api } from "../lib/api.ts";
-import { JOB_KIND_EDIT_RUN, type Job, type LiveEvent } from "../lib/contract.ts";
+import { JOB_KIND_CLIP_FIND, JOB_KIND_EDIT_RUN, type Job, type LiveEvent } from "../lib/contract.ts";
 import { onSceneFrame, reloadWatchedScenes } from "../lib/maestro.ts";
 import { ago } from "../lib/format.ts";
 import { applyCost, costsStore, createStore, emitLibrary, jobsStore, upsertJob } from "../lib/store.ts";
@@ -42,9 +42,9 @@ function parse<T>(event: Event): T | null {
 
 export async function loadJobs(): Promise<void> {
   try {
-    // The newest jobs of every kind, plus every edit job: a busy queue of other jobs must not push edits off the Maestro tab.
-    const [all, edits] = await Promise.all([api.jobs(), api.jobs({ kind: JOB_KIND_EDIT_RUN })]);
-    const byId = new Map([...edits.jobs, ...all.jobs].map((j) => [j.id, j]));
+    // The newest jobs of every kind, plus every Maestro job: a busy queue of other jobs must not push edits off the Maestro tab.
+    const [all, edits, finds] = await Promise.all([api.jobs(), api.jobs({ kind: JOB_KIND_EDIT_RUN }), api.jobs({ kind: JOB_KIND_CLIP_FIND })]);
+    const byId = new Map([...edits.jobs, ...finds.jobs, ...all.jobs].map((j) => [j.id, j]));
     jobsStore.set([...byId.values()].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0)));
   } catch {
     // offline: the list refills when the stream re-opens

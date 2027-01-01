@@ -16,8 +16,9 @@
  * when the job is made (the environment, else the saved Settings).
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { JOB_KIND_EDIT_RUN, MAESTRO_LIVE_ESTIMATE_USD, STYLE_PACKS, type EditRunResult, type EditTicket, type SceneEventWire, type StylePackId } from "../../../../apps/studio/src/lib/contract.ts";
 import { type Track, validateBundle, writeBundle } from "../../../../packages/bundle/src/index.ts";
 import { checkAll, notReady } from "../../../../packages/editor/src/llm.ts";
@@ -68,11 +69,17 @@ export interface EditRunInput {
   bundle: string | null;
   /** Footage imported through `POST /api/maestro/footage`: no project. */
   footage: string | null;
+  /** Edit only these seconds of the footage: one moment that `clip-find` picked. */
+  range: [number, number] | null;
+  /** A name for the lists. Without one they show the brief. */
+  title: string | null;
 }
 
 export const BUNDLE_REL_RE = /^export\/bundle-r\d{1,6}$/;
 export const FOOTAGE_ID_RE = /^f_[0-9a-f]{12}$/;
-const MAX_BRIEF = 2000;
+export const MAX_BRIEF = 2000;
+const MAX_RANGE_S = 600;
+const MAX_TITLE = 120;
 
 /** Where the editor job runs inside its folder: `<job>/project/run/{events.ndjson,result/}`. */
 const EDITOR_JOB_NAME = "run";
@@ -86,6 +93,8 @@ export interface EditServices {
   editsDir: string;
   /** Runs the editor. Tests pass a stand-in; the default spawns the CLI. */
   editor?: EditorRunner;
+  /** Runs the editor CLI for `clip-find`. Tests pass a stand-in. */
+  moments?: typeof runEditorCli;
   /** The environment a live run's provider settings are read from. Default `process.env`; the server passes it merged with the saved Settings. */
   env?: () => NodeJS.ProcessEnv;
   /** Whether speech recognition is downloaded (asked before a live edit that has to transcribe). Default: the real check, which reads the caches. */
@@ -112,12 +121,11 @@ export const eventsFile = (editsDir: string, jobId: string) => join(jobFolder(ed
 // Running the editor
 // ---------------------------------------------------------------------------
 
-/** The real runner: `bun packages/editor/src/cli.ts edit ...` in its own process group, killed on abort. */
-export const spawnEditor = (env: () => NodeJS.ProcessEnv = () => process.env): EditorRunner => ({ jobDir, bundleDir, brief, pack, simulate, signal }) =>
+/** Runs `bun packages/editor/src/cli.ts <args>` in its own process group, killed on abort. `onLine` gets each line it prints. */
+export const runEditorCli = (args: string[], { cwd, env, signal, onLine }: { cwd: string; env: Record<string, string>; signal: AbortSignal; onLine?: (line: string) => void }): Promise<void> =>
   new Promise<void>((done, fail) => {
-    // `--brief=<text>` so a brief that starts with "-" is a value, not a flag.
-    const args = [EDITOR_CLI, "edit", bundleDir, `--brief=${brief}`, "--pack", packFile(pack), "--name", EDITOR_JOB_NAME, ...(simulate ? ["--simulate"] : [])];
-    const child: ChildProcess = spawn(process.execPath, args, { cwd: jobDir, env: editorEnv(simulate, env()), detached: true, stdio: ["ignore", "ignore", "pipe"] });
+    const child: ChildProcess = spawn(process.execPath, [EDITOR_CLI, ...args], { cwd, env, detached: true, stdio: ["ignore", onLine ? "pipe" : "ignore", "pipe"] });
+    if (onLine) createInterface({ input: child.stdout! }).on("line", onLine);
     let stderr = "";
     child.stderr!.on("data", (chunk) => {
       stderr = (stderr + String(chunk)).slice(-2000);
@@ -144,6 +152,10 @@ export const spawnEditor = (env: () => NodeJS.ProcessEnv = () => process.env): E
       fail(new JobFailure(`Maestro stopped: ${reason}`, true));
     });
   });
+
+/** The real runner of an edit. `--brief=<text>` so a brief that starts with "-" is a value, not a flag. */
+export const spawnEditor = (env: () => NodeJS.ProcessEnv = () => process.env): EditorRunner => ({ jobDir, bundleDir, brief, pack, simulate, signal }) =>
+  runEditorCli(["edit", bundleDir, `--brief=${brief}`, "--pack", packFile(pack), "--name", EDITOR_JOB_NAME, ...(simulate ? ["--simulate"] : [])], { cwd: jobDir, env: editorEnv(simulate, env()), signal });
 
 // ---------------------------------------------------------------------------
 // Streaming events.ndjson onto the live stream
@@ -279,6 +291,24 @@ export async function footageBundle(file: string, outDir: string, projectId: str
   if (!written.ok) throw new JobFailure(`The footage could not be wrapped as a bundle: ${written.errors.map((e) => e.message).join("; ")}`, false);
 }
 
+/** The one file an import left, by its id. */
+export function footageFile(editsDir: string, id: string): string {
+  const folder = join(editsDir, "footage", id);
+  const source = existsSync(folder) ? readdirSync(folder).map((n) => join(folder, n))[0] : undefined;
+  if (!source) throw new JobFailure("The imported footage is gone. Import it again.", false);
+  return source;
+}
+
+/** Copy one stretch of a long video into a file of its own, re-encoded so that it starts on the exact frame. */
+async function cutRange(file: string, [start, end]: [number, number], out: string, signal: AbortSignal): Promise<void> {
+  const ffmpeg = resolveMediaBinary("ffmpeg");
+  if (!ffmpeg) throw new JobFailure("ffmpeg is not installed, so this footage cannot be prepared.", false);
+  const part = `${out}.part.mp4`;
+  const args = ["-y", "-v", "error", "-ss", String(start), "-i", file, "-t", String(end - start), "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", part];
+  if ((await Bun.spawn([ffmpeg, ...args], { stdout: "ignore", stderr: "ignore", signal }).exited) !== 0) throw new JobFailure("That part of the video could not be read.", false);
+  renameSync(part, out);
+}
+
 /** The bundle's reference render must be an MP4. A WebM or MOV import is rewrapped as-is, or re-encoded when its codecs cannot live in MP4. */
 async function mp4Render(file: string, outDir: string): Promise<string> {
   if (file.endsWith(".mp4")) return file;
@@ -305,30 +335,32 @@ const latestResult = (dir: string): { dir: string; revision: number } | null => 
   return found.sort((a, b) => b.revision - a.revision)[0] ?? null;
 };
 
+/** How a live run is charged. A setting the editor cannot read is charged as the strictest kind; the run then stops on the same error. */
+export function billingOf(env: NodeJS.ProcessEnv): Billing {
+  try {
+    return billingForConfig(parseLLMConfig(env)).billing;
+  } catch {
+    return "per-call";
+  }
+}
+
+/** Why a live run cannot start (the settings cannot run, or a provider its agents use is not ready), or null. */
+export async function liveProblem(env: NodeJS.ProcessEnv): Promise<string | null> {
+  let config: LLMConfig;
+  try {
+    config = parseLLMConfig(env);
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+  return notReady(Object.values((await checkAll(config)).byProvider));
+}
+
 export function createEditRunKind(services: EditServices): JobKind<EditRunInput> {
   const editor = services.editor ?? spawnEditor(services.env);
   const env = () => services.env?.() ?? process.env;
   const speech = services.speech ?? liveSpeech;
   const models = services.models ?? (async (config: LLMConfig, pack: StylePack) => probeProblem(await probeConfig(config, pack)));
-  // A setting the editor cannot read is charged as the strictest kind; the run then stops on the same error.
-  const billing = (): Billing => {
-    try {
-      return billingForConfig(parseLLMConfig(env())).billing;
-    } catch {
-      return "per-call";
-    }
-  };
-
-  /** Why a live edit cannot start (the settings cannot run, or a provider its agents use is not ready), or null. */
-  async function liveProblem(): Promise<string | null> {
-    let config: LLMConfig;
-    try {
-      config = parseLLMConfig(env());
-    } catch (err) {
-      return err instanceof Error ? err.message : String(err);
-    }
-    return notReady(Object.values((await checkAll(config)).byProvider));
-  }
+  const billing = () => billingOf(env());
 
   /** Which bundle folder the job edits, built first when it comes from footage. */
   async function resolveBundle(ctx: JobContext<EditRunInput>, jobDir: string): Promise<string> {
@@ -345,11 +377,15 @@ export function createEditRunKind(services: EditServices): JobKind<EditRunInput>
       if (!existsSync(dir)) throw new JobFailure(`The bundle ${input.bundle} is gone from the project. Send it to Maestro again.`, false);
       return dir;
     }
-    const folder = join(services.editsDir, "footage", input.footage!);
-    const source = existsSync(folder) ? readdirSync(folder).map((n) => join(folder, n))[0] : undefined;
-    if (!source) throw new JobFailure("The imported footage is gone. Import it again.", false);
+    let source = footageFile(services.editsDir, input.footage!);
     const dir = join(jobDir, "bundle");
-    if (!existsSync(dir)) await footageBundle(source, dir, `maestro-${input.footage}`);
+    if (existsSync(dir)) return dir;
+    if (input.range) {
+      const part = join(jobDir, "moment.mp4");
+      if (!existsSync(part)) await cutRange(source, input.range, part, ctx.signal);
+      source = part;
+    }
+    await footageBundle(source, dir, `maestro-${input.footage}`);
     return dir;
   }
 
@@ -359,7 +395,7 @@ export function createEditRunKind(services: EditServices): JobKind<EditRunInput>
     lane: "maestro",
 
     parse(input) {
-      onlyFields(input, ["brief", "pack", "simulate", "approved_usd", "bundle", "footage"]);
+      onlyFields(input, ["brief", "pack", "simulate", "approved_usd", "bundle", "footage", "range", "title"]);
       const brief = typeof input.brief === "string" ? input.brief.trim() : "";
       if (!brief) throw new Error("brief is required: say what the edit should be");
       if (brief.length > MAX_BRIEF || brief.includes("\0")) throw new Error(`brief must be plain text of at most ${MAX_BRIEF} characters`);
@@ -377,7 +413,14 @@ export function createEditRunKind(services: EditServices): JobKind<EditRunInput>
       if ((bundle === null) === (footage === null)) throw new Error("name exactly one source: bundle (a project's export) or footage (an imported video)");
       if (bundle !== null && (typeof bundle !== "string" || !BUNDLE_REL_RE.test(bundle))) throw new Error("bundle must look like export/bundle-r1");
       if (footage !== null && (typeof footage !== "string" || !FOOTAGE_ID_RE.test(footage))) throw new Error("footage must be an id from POST /api/maestro/footage");
-      return { brief, pack: pack as StylePackId, simulate, approved_usd: typeof approved === "number" ? approved : null, bundle: bundle as string | null, footage: footage as string | null };
+      const range = input.range ?? null;
+      if (range !== null) {
+        if (footage === null) throw new Error("range needs footage");
+        if (!Array.isArray(range) || range.length !== 2 || !range.every((t) => typeof t === "number" && Number.isFinite(t)) || range[0] < 0 || range[1] - range[0] < 1 || range[1] - range[0] > MAX_RANGE_S) throw new Error(`range must be [start, end] in seconds, 1 to ${MAX_RANGE_S} s long`);
+      }
+      const title = input.title ?? null;
+      if (title !== null && (typeof title !== "string" || !title.trim() || title.length > MAX_TITLE || title.includes("\0"))) throw new Error(`title must be text of at most ${MAX_TITLE} characters`);
+      return { brief, pack: pack as StylePackId, simulate, approved_usd: typeof approved === "number" ? approved : null, bundle: bundle as string | null, footage: footage as string | null, range: range as [number, number] | null, title: title as string | null };
     },
 
     quote(input) {
@@ -393,7 +436,7 @@ export function createEditRunKind(services: EditServices): JobKind<EditRunInput>
       mkdirSync(jobDir, { recursive: true });
       try {
         if (!input.simulate) {
-          const problem = await liveProblem();
+          const problem = await liveProblem(env());
           if (problem) throw new JobFailure(`A live edit cannot start. ${problem}`, false);
         }
         progress(0.02, "Preparing the bundle");

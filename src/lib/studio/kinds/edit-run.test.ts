@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type EditRunResult, MAESTRO_LIVE_ESTIMATE_USD, type SceneFrame } from "../../../../apps/studio/src/lib/contract.ts";
@@ -22,7 +22,7 @@ const BUNDLE = "export/bundle-r1";
 
 describe("edit-run input", () => {
   test("a bundle edit is simulated by default, with the ugc pack", () => {
-    expect(parse({ brief: "  tighten it  ", bundle: BUNDLE })).toEqual({ brief: "tighten it", pack: "ugc-vertical", simulate: true, approved_usd: null, bundle: BUNDLE, footage: null });
+    expect(parse({ brief: "  tighten it  ", bundle: BUNDLE })).toEqual({ brief: "tighten it", pack: "ugc-vertical", simulate: true, approved_usd: null, bundle: BUNDLE, footage: null, range: null, title: null });
   });
 
   test("exactly one source, and only a project's own bundle folder", () => {
@@ -30,6 +30,14 @@ describe("edit-run input", () => {
     expect(() => parse({ brief: "x", bundle: BUNDLE, footage: "f_0123456789ab" })).toThrow(/exactly one source/);
     for (const bundle of ["../../etc", "/abs/export/bundle-r1", "export/bundle-r1/../../x", "export/other", "export/bundle-r"]) expect(() => parse({ brief: "x", bundle })).toThrow(/bundle must look like/);
     expect(() => parse({ brief: "x", footage: "../x" })).toThrow(/footage must be an id/);
+  });
+
+  test("a range is seconds of footage, never of a project's bundle", () => {
+    const footage = "f_0123456789ab";
+    expect(parse({ brief: "x", footage, range: [60, 95.5], title: "The turn" })).toMatchObject({ range: [60, 95.5], title: "The turn" });
+    expect(() => parse({ brief: "x", bundle: BUNDLE, range: [0, 10] })).toThrow(/range needs footage/);
+    for (const range of [[10], [10, 5], [-1, 5], [0, 601], ["0", "9"], "0-9"]) expect(() => parse({ brief: "x", footage, range })).toThrow(/range must be/);
+    expect(() => parse({ brief: "x", footage, title: "t".repeat(121) })).toThrow(/title must be/);
   });
 
   test("a bad brief, pack or field is refused with words the user can act on", () => {
@@ -406,6 +414,20 @@ describe("running an edit job", () => {
       rt.runner.retry(job.id);
       expect((await rt.runner.wait(job.id)).state).toBe("succeeded");
       expect(ran).toHaveLength(1);
+      rt.close();
+    });
+
+    needsFfmpeg("a range edits only those seconds of the footage", async () => {
+      const { rt, ran, state } = setup("range-edits");
+      state.cached = true;
+      const folder = join(rt.editsDir, "footage", "f_0123456789ab");
+      mkdirSync(folder, { recursive: true });
+      Bun.spawnSync(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=30:duration=8", "-f", "lavfi", "-i", "sine=frequency=220:duration=8", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-c:a", "aac", "-shortest", join(folder, "footage.mp4")]);
+      const job = await rt.runner.wait((await rt.runner.enqueue({ kind: "edit-run", input: { ...live, footage: "f_0123456789ab", range: [2.5, 5.5] } })).id);
+      expect(job).toMatchObject({ state: "succeeded", error: null });
+      const bundle = validateBundle((ran[0] as { bundleDir: string }).bundleDir);
+      expect(bundle.ok && Math.abs(bundle.bundle.render.duration / 1e6 - 3) < 0.1).toBe(true);
+      expect(readdirSync(folder)).toEqual(["footage.mp4"]);
       rt.close();
     });
 

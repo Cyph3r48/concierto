@@ -1,7 +1,7 @@
 /** Top bar: wordmark, the open project (opens the switcher), jobs, spend, freshness, theme. */
 import { useMemo } from "react";
 import { Icon } from "../components/Icon.tsx";
-import { isEditJob } from "../lib/maestro.ts";
+import { isMaestroJob } from "../lib/maestro.ts";
 import { linkClick, maestroHref, type Route, SETTINGS_HREF } from "../lib/router.ts";
 import { isActive, jobsStore, useStore } from "../lib/store.ts";
 import { toggleTheme } from "../lib/theme.ts";
@@ -31,7 +31,7 @@ function JobsPill({ open, onToggle }: { open: boolean; onToggle: () => void }) {
 /** Projects and Maestro: the two sections of the app. Maestro is a tab here, not a step of the stepper. */
 function Tabs({ route }: { route: Route }) {
   const jobs = useStore(jobsStore);
-  const editing = useMemo(() => jobs.filter((j) => isEditJob(j) && isActive(j)).length, [jobs]);
+  const editing = useMemo(() => jobs.filter((j) => isMaestroJob(j) && isActive(j)).length, [jobs]);
   const onMaestro = route.maestro !== null;
   const onProjects = !onMaestro && !route.settings;
   return (

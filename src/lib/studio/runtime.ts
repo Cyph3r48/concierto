@@ -43,6 +43,8 @@ export interface StudioRuntimeOptions {
   editsDir?: string;
   /** Runs the editor for `edit-run` jobs. Tests pass a stand-in; the default spawns the editor CLI. */
   editor?: EditorRunner;
+  /** Runs the editor CLI for `clip-find` jobs. Tests pass a stand-in. */
+  moments?: EditServices["moments"];
   /** Checks for and downloads speech recognition. Tests pass a stand-in; the default runs uv. */
   speech?: SpeechTools;
   /** Checks each agent's model before a live edit. Tests pass a stand-in; the default calls the models. */
@@ -145,7 +147,7 @@ export function createStudioRuntime(options: StudioRuntimeOptions = {}): StudioR
   };
   const llmEnv = options.llmEnv ?? (() => process.env);
   const speech = options.speech ?? liveSpeech;
-  const kinds = options.kinds ?? [...STUDIO_JOB_KINDS, ...researchJobKinds(services), ...generateJobKinds(generate), ...finishJobKinds(finish), ...editJobKinds({ bus, projectsDir, editsDir, editor: options.editor, env: llmEnv, speech, models: options.models }), ...settingsJobKinds({ host: () => llmEnv().OLLAMA_HOST?.trim() || DEFAULT_OLLAMA_HOST, speech, env: llmEnv }), ...(options.extraKinds ?? [])];
+  const kinds = options.kinds ?? [...STUDIO_JOB_KINDS, ...researchJobKinds(services), ...generateJobKinds(generate), ...finishJobKinds(finish), ...editJobKinds({ bus, projectsDir, editsDir, editor: options.editor, moments: options.moments, env: llmEnv, speech, models: options.models }), ...settingsJobKinds({ host: () => llmEnv().OLLAMA_HOST?.trim() || DEFAULT_OLLAMA_HOST, speech, env: llmEnv }), ...(options.extraKinds ?? [])];
   runner = createJobRunner({ db, bus, ledger, kinds, lanes: options.lanes });
 
   return {

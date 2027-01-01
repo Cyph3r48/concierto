@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { Job, SceneEventWire, SceneFrame } from "./contract.ts";
-import { EMPTY_FEED, endingOf, fromHistory, liveCost, withFrame } from "./maestro.ts";
+import type { ClipMoment, Job, SceneEventWire, SceneFrame } from "./contract.ts";
+import { clipOf, EMPTY_FEED, endingOf, fromHistory, liveCost, withFrame } from "./maestro.ts";
 import { maestroHref, parseRoute } from "./router.ts";
 
 const ev = (n: number): SceneEventWire => ({ t: `2026-01-01T00:00:0${n}Z`, kind: "note", msg: `m${n}` }) as SceneEventWire;
@@ -52,6 +52,16 @@ describe("what a live edit costs", () => {
     expect(mixed.note).toBe("Live models: you approve up to $2.00. ChatGPT subscription (plan limits), Claude (billed per use).");
     expect(mixed.approved_usd).toBe(2);
     expect(liveCost({ billing: "plan", label: "ChatGPT subscription (plan limits), Local model (free, on this computer)" }).approved_usd).toBeNull();
+  });
+});
+
+describe("the clip made from a moment", () => {
+  test("is the newest edit of the same footage and the same seconds", () => {
+    const moment = { start: 10, end: 40 } as ClipMoment;
+    const edit = (id: string, created_at: string, input: object) => ({ id, kind: "edit-run", created_at, input: { footage: "f_1", range: [10, 40], ...input } }) as unknown as Job;
+    const jobs = [edit("old", "2026-01-01", {}), edit("new", "2026-01-02", {}), edit("other", "2026-01-03", { range: [10, 41] }), edit("elsewhere", "2026-01-04", { footage: "f_2" }), edit("whole", "2026-01-05", { range: null })];
+    expect(clipOf(jobs, "f_1", moment)?.id).toBe("new");
+    expect(clipOf([], "f_1", moment)).toBeUndefined();
   });
 });
 

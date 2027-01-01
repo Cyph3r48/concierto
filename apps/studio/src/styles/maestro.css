@@ -77,3 +77,23 @@
   .maestro-status { flex-wrap: wrap; }
   .maestro-form-row .field { max-width: none; }
 }
+
+/* Find clips: what to make from a long video, and the moments found in it. */
+.maestro-mode { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 0; padding: 0; border: 0; }
+.maestro-mode .maestro-check { flex: 1 1 220px; }
+.find-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 440px); gap: 24px; align-items: start; }
+.find-player { position: sticky; top: 16px; display: grid; gap: 10px; }
+.find-player video { width: 100%; max-height: 60vh; border-radius: var(--aiops-radius); background: #000; }
+.find-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.find-moment { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 14px; align-items: start; padding: 16px 18px; border: 1px solid var(--aiops-border); border-radius: var(--aiops-radius); background: var(--aiops-surface); }
+.find-moment.is-playing { border-color: var(--aiops-accent); }
+.find-moment input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--aiops-accent); }
+.find-moment h3 { margin: 0; font-size: 16px; line-height: 24px; }
+.find-moment h3 label { cursor: pointer; }
+.find-moment p { margin: 4px 0 0; font-size: 14px; line-height: 20px; }
+.find-side { display: grid; gap: 8px; justify-items: end; }
+.find-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 20px; }
+@media (max-width: 900px) {
+  .find-grid { grid-template-columns: minmax(0, 1fr); }
+  .find-player { position: static; order: -1; }
+}

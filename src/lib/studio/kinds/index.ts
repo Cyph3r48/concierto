@@ -10,6 +10,7 @@ import type { AnyJobKind } from "../jobs.ts";
 import { createAssistDescribeKind } from "./assist-describe.ts";
 import { createAssistQaKind } from "./assist-qa.ts";
 import { createAssistTeardownKind } from "./assist-teardown.ts";
+import { createClipFindKind } from "./clip-find.ts";
 import { createClipGenerateKind } from "./clip-generate.ts";
 import { debugSleep } from "./debug-sleep.ts";
 import { createEditRunKind, type EditServices } from "./edit-run.ts";
@@ -50,7 +51,7 @@ export function finishJobKinds(services: FinishServices): AnyJobKind[] {
 }
 
 export function editJobKinds(services: EditServices): AnyJobKind[] {
-  return [createEditRunKind(services)];
+  return [createEditRunKind(services), createClipFindKind(services)];
 }
 
 export function settingsJobKinds(services: OllamaPullServices & SpeechServices): AnyJobKind[] {

@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { assetFromFile } from './archivist.ts';
 import { defaultAgents, direct } from './director.ts';
 import { runEditJob } from './edit.ts';
 import { liveLLM, loadLLMConfig } from './llm.ts';
+import { findMoments, listen, scriptedMoments } from './moments.ts';
 import { liveRender } from './render.ts';
 import { startServer } from './serve.ts';
 import { scriptedFor, simulate } from './simulate.ts';
@@ -23,6 +24,8 @@ const HELP = `atelier: Phase 0 taste-loop CLI
       Edit a ugc-bundle/1 folder and write the result bundle to project/<job>/result/bundle-r<N>. The importer must pass the
       input and the result. --simulate answers with the scripted model: no API key, no network. Without it the live model
       is used (see "Model provider" below). Reads nothing but the bundle; downloads nothing.
+  bun src/cli.ts moments <video> --out <file.json> [--brief "<what to look for>"] [--simulate]
+      Listen to a long video once and write the moments worth a short clip each, best first. Prints "progress <0..1>" while it listens.
   bun src/cli.ts report <project>
       Per-round score, tickets with status, and EDL version history.
   bun src/cli.ts simulate [--name demo] [--speed 1] [--seed 1] [--minutes 8] [--fresh] [--escalate]
@@ -73,7 +76,7 @@ function report(s: ProjectState): string {
 async function main(argv: string[]) {
   const { values, positionals } = parseArgs({
     args: argv, allowPositionals: true,
-    options: { brief: { type: 'string' }, llm: { type: 'string' }, pack: { type: 'string' }, name: { type: 'string' }, speed: { type: 'string' }, port: { type: 'string' }, seed: { type: 'string' }, minutes: { type: 'string' },
+    options: { brief: { type: 'string' }, out: { type: 'string' }, llm: { type: 'string' }, pack: { type: 'string' }, name: { type: 'string' }, speed: { type: 'string' }, port: { type: 'string' }, seed: { type: 'string' }, minutes: { type: 'string' },
       fresh: { type: 'boolean' }, escalate: { type: 'boolean' }, simulate: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
   });
   const [cmd, arg] = positionals;
@@ -106,6 +109,16 @@ async function main(argv: string[]) {
       llm: config ? () => liveLLM(config) : (s) => scriptedFor(s),
     });
     console.log(`\nResult bundle: ${r.resultDir}\nWarnings: ${r.warnings.length}. Unsupported: ${r.bundle.unsupported.length}. See: bun src/cli.ts report ${name}`);
+    return;
+  }
+  if (cmd === 'moments') {
+    if (!arg || !values.out) throw new Error('usage: moments <video> --out <file.json> [--brief "<what to look for>"] [--simulate]');
+    const llm = values.simulate ? scriptedMoments : liveLLM(loadLLMConfig({ provider: values.llm }));   // a bad provider fails before any work
+    if (!(await assetFromFile('a1', resolve(arg))).hasAudio) throw new Error('this video has no sound, so there is nothing to listen to');
+    const words = await listen(resolve(arg), (share) => console.log(`progress ${share}`));
+    console.log('progress 1');
+    const moments = await findMoments(words, llm, values.brief ?? '');
+    writeFileSync(values.out, JSON.stringify({ words: words.length, moments }));
     return;
   }
   if (cmd === 'simulate') {

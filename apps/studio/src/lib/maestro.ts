@@ -9,7 +9,7 @@
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "./api.ts";
-import { JOB_KIND_EDIT_RUN, type EditRunResult, type Job, type LLMBilling, MAESTRO_LIVE_ESTIMATE_USD, type SceneEventWire, type SceneFrame, type SceneHistory } from "./contract.ts";
+import { type ClipFindResult, type ClipMoment, JOB_KIND_CLIP_FIND, JOB_KIND_EDIT_RUN, type EditRunResult, type Job, type LLMBilling, MAESTRO_LIVE_ESTIMATE_USD, type SceneEventWire, type SceneFrame, type SceneHistory } from "./contract.ts";
 import { usd } from "./format.ts";
 import { createStore, jobsStore, useStore, type Store } from "./store.ts";
 
@@ -156,14 +156,30 @@ export function endingOf(job: Job, events: readonly SceneEventWire[]): SceneEven
 export const isEditJob = (job: Job): boolean => job.kind === JOB_KIND_EDIT_RUN;
 
 /** What an edit job leaves behind, once it has succeeded. */
-export const editResult = (job: Job): EditRunResult | null => (job.state === "succeeded" && job.result && typeof job.result === "object" ? (job.result as EditRunResult) : null);
+export const editResult = (job: Job): EditRunResult | null => (isEditJob(job) && job.state === "succeeded" && job.result && typeof job.result === "object" ? (job.result as EditRunResult) : null);
 
 export const editRenderUrl = (job: Job): string => `/api/maestro/jobs/${encodeURIComponent(job.id)}/render`;
 
-export function useEditJobs(): Job[] {
+export function useMaestroJobs(): Job[] {
   const jobs = useStore(jobsStore);
-  return jobs.filter(isEditJob);
+  return jobs.filter(isMaestroJob);
 }
+
+export const isFindJob = (job: Job): boolean => job.kind === JOB_KIND_CLIP_FIND;
+
+/** Anything the Maestro tab lists: an edit, or a search for clips. */
+export const isMaestroJob = (job: Job): boolean => isEditJob(job) || isFindJob(job);
+
+/** What a search for clips found, once it has succeeded. */
+export const findResult = (job: Job): ClipFindResult | null => (isFindJob(job) && job.state === "succeeded" ? (job.result as ClipFindResult) : null);
+
+/** The clip made from one moment of a search, the newest first: an edit of the same footage and the same seconds. */
+export const clipOf = (jobs: readonly Job[], footage: unknown, moment: ClipMoment): Job | undefined =>
+  jobs.filter((j) => isEditJob(j) && j.input.footage === footage && Array.isArray(j.input.range) && j.input.range[0] === moment.start && j.input.range[1] === moment.end).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+
+/** What the crew is told about a moment: it is already chosen, so they keep it whole and only tighten it. */
+export const clipBrief = (m: ClipMoment): string =>
+  `Make one short vertical clip that stands on its own. This footage is a single moment picked from a longer video: "${m.title}". Open on its strongest line: "${m.hook}". Keep the whole thought and end on its payoff. Cut only pauses, filler and repeats, and do not reorder what is said.`;
 
 /** The edit jobs that came from one project's Montage, newest first. */
 export function useProjectEdits(project: string): Job[] {
@@ -172,7 +188,10 @@ export function useProjectEdits(project: string): Job[] {
 }
 
 /** The brief the user wrote, for a list row. */
-export const briefOf = (job: Job): string => (typeof job.input.brief === "string" ? job.input.brief : "Edit");
+export const briefOf = (job: Job): string => {
+  const name = job.input.title || job.input.brief;
+  return typeof name === "string" && name ? name : isFindJob(job) ? "Find clips" : "Edit";
+};
 
 /** Where the edit came from: the project, or footage imported on the Maestro tab. */
 export const sourceOf = (job: Job): string => (job.project_key ? job.project_key : "imported footage");

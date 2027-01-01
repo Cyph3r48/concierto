@@ -6,12 +6,13 @@ import { Icon } from "../components/Icon.tsx";
 import { api } from "../lib/api.ts";
 import { type Job } from "../lib/contract.ts";
 import { ago } from "../lib/format.ts";
-import { briefOf, editResult, editRenderUrl, endingOf, sourceOf, useEditJobs, useScene } from "../lib/maestro.ts";
+import { briefOf, editResult, findResult, isFindJob, editRenderUrl, endingOf, sourceOf, useMaestroJobs, useScene } from "../lib/maestro.ts";
 import { hrefFor, linkClick, maestroHref } from "../lib/router.ts";
 import { isActive, jobsStore, upsertJob, useStore } from "../lib/store.ts";
 import { Fold } from "../components/bits.tsx";
 import { PhoneFrame } from "../components/PhoneFrame.tsx";
 import { EditActions, EditBadge, EditBar } from "./EditJobStatus.tsx";
+import { FindClipsPage } from "./FindClipsPage.tsx";
 import { NewEditForm } from "./NewEditForm.tsx";
 import { ProviderStatus } from "./ProviderStatus.tsx";
 import "../styles/maestro.css";
@@ -20,6 +21,7 @@ const CrewStage = lazy(() => import("./CrewStage.tsx"));
 
 function QueueRow({ job }: { job: Job }) {
   const result = editResult(job);
+  const found = findResult(job)?.moments.length;
   const href = maestroHref(job.id);
   return (
     <li className={`job maestro-row is-${job.state}`}>
@@ -29,12 +31,13 @@ function QueueRow({ job }: { job: Job }) {
         </a>
         <EditBadge job={job} />
         {result?.score != null ? <span className="job-price num">Score {result.score}</span> : null}
+        {found !== undefined ? <span className="job-price num">{found} moments</span> : null}
       </div>
       {isActive(job) ? <EditBar job={job} /> : null}
       <p className="job-line">{job.error ?? result?.finished_early ?? job.progress_label ?? (job.state === "queued" ? "Waiting for the editor" : "")}</p>
       <div className="job-foot">
         <span className="job-meta num">
-          {sourceOf(job)} · {result?.simulated || job.input.simulate !== false ? "simulated" : "live"} · {ago(job.finished_at ?? job.started_at ?? job.created_at)}
+          {sourceOf(job)} · {job.input.simulate !== false ? "simulated" : "live"} · {ago(job.finished_at ?? job.started_at ?? job.created_at)}
         </span>
         <EditActions job={job} />
       </div>
@@ -43,7 +46,7 @@ function QueueRow({ job }: { job: Job }) {
 }
 
 function Queue() {
-  const edits = useEditJobs();
+  const edits = useMaestroJobs();
   const live = edits.filter(isActive);
   const settled = edits.filter((j) => !isActive(j));
   return (
@@ -61,7 +64,7 @@ function Queue() {
         <div className="sec-head">
           <div className="sec-title">
             <h2 id="new-edit-title">New edit</h2>
-            <span className="sec-meta">from your own footage</span>
+            <span className="sec-meta">from your own video</span>
           </div>
         </div>
         <NewEditForm />
@@ -110,11 +113,8 @@ function useJob(id: string): { job: Job | null; missing: boolean } {
   return { job: found, missing };
 }
 
-function EditJobPage({ id }: { id: string }) {
+function JobPage({ id }: { id: string }) {
   const { job, missing } = useJob(id);
-  const feed = useScene(id);
-  // The scene's own stream ends the job when it can. This covers the rest (a killed editor, a job that never ran), and what the job page shows on reopening.
-  const ending = useMemo(() => (job ? endingOf(job, feed.events) : null), [job, feed.events]);
   if (!job) {
     return missing ? (
       <Empty title={`No edit called “${id}”`}>
@@ -128,6 +128,13 @@ function EditJobPage({ id }: { id: string }) {
       </div>
     );
   }
+  return isFindJob(job) ? <FindClipsPage job={job} /> : <EditPage job={job} />;
+}
+
+function EditPage({ job }: { job: Job }) {
+  const feed = useScene(job.id);
+  // The scene's own stream ends the job when it can. This covers the rest (a killed editor, a job that never ran), and what the job page shows on reopening.
+  const ending = useMemo(() => endingOf(job, feed.events), [job, feed.events]);
   const result = editResult(job);
   return (
     <>
@@ -236,5 +243,5 @@ function EditJobPage({ id }: { id: string }) {
 }
 
 export default function MaestroPage({ job }: { job: string | null }) {
-  return job ? <EditJobPage key={job} id={job} /> : <Queue />;
+  return job ? <JobPage key={job} id={job} /> : <Queue />;
 }

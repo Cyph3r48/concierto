@@ -795,6 +795,27 @@ export interface SceneHistory {
 }
 
 export const JOB_KIND_EDIT_RUN = "edit-run";
+export const JOB_KIND_CLIP_FIND = "clip-find";
+
+/** One stretch of a long video worth a clip of its own. `start` and `end` are seconds into the video. */
+export interface ClipMoment {
+  title: string;
+  /** Its first spoken line. */
+  hook: string;
+  why: string;
+  /** The model's guess at how well it would hold a stranger, 0-100. */
+  score: number;
+  start: number;
+  end: number;
+}
+
+/** What a finished `clip-find` job leaves in `Job.result`. Each moment becomes a clip through an `edit-run` with the same `footage` and its `range`. */
+export interface ClipFindResult {
+  /** Best first; none of them overlap. Empty when nothing stands on its own. */
+  moments: ClipMoment[];
+  simulated: boolean;
+}
+
 export const STYLE_PACKS = ["ugc-vertical", "cinematic-founder"] as const;
 export type StylePackId = (typeof STYLE_PACKS)[number];
 /** A live (paid) edit is quoted at this flat rough ceiling: 4 review passes x 5 agents x about $0.10. It is an estimate, not a price list. */

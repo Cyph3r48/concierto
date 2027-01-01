@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Icon } from "../components/Icon.tsx";
 import { api, describeError } from "../lib/api.ts";
 import type { Job, JobState } from "../lib/contract.ts";
+import { isFindJob } from "../lib/maestro.ts";
 import { isActive, jobsStore, upsertJob } from "../lib/store.ts";
 import { useStudio } from "../app/studio.tsx";
 
@@ -12,7 +13,7 @@ export function EditBadge({ job }: { job: Job }) {
   return (
     <span className={`badge${job.state === "succeeded" ? " is-ok" : job.state === "running" ? " is-wait" : ""}`}>
       {job.state === "succeeded" ? <Icon name="check" /> : job.state === "running" ? <Icon name="clock" className="spin-slow" /> : null}
-      {EDIT_STATE_LABEL[job.state]}
+      {job.state === "running" && isFindJob(job) ? "Searching" : EDIT_STATE_LABEL[job.state]}
     </span>
   );
 }

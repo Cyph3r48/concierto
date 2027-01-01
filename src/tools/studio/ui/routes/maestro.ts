@@ -11,13 +11,13 @@ import { type EditJobBody, type EditRunResult, JOB_KIND_EDIT_RUN, type MaestroLL
 import { detectMedia, HEAD_BYTES } from "../../../../../packages/bundle/src/media.ts";
 import { checkAll, notReady } from "../../../../../packages/editor/src/llm.ts";
 import { billingForConfig, LLM_ROLES, parseLLMConfig, PROVIDER_TABLE } from "../../../../../packages/editor/src/llm-config.ts";
-import { eventsFile, jobFolder, readEvents } from "../../../../lib/studio/kinds/edit-run.ts";
-import { JobError } from "../../../../lib/studio/jobs.ts";
+import { eventsFile, FOOTAGE_ID_RE, footageFile, jobFolder, readEvents } from "../../../../lib/studio/kinds/edit-run.ts";
+import { JobError, JobFailure } from "../../../../lib/studio/jobs.ts";
 import { ExportRefusal, exportBundle } from "../../../../lib/studio/montage/export-bundle.ts";
-import { MAX_IMPORT_BYTES } from "../../../../lib/studio/research/media.ts";
+import { MAX_FOOTAGE_BYTES } from "../../../../lib/studio/research/media.ts";
 import { assertInsideDir, probeMedia } from "../../../../lib/studio-media.ts";
 import { decodeId, fail, HttpError, json, readJsonBody, type RouteContext } from "../http.ts";
-import { resolveProject, streamFile } from "../media.ts";
+import { MEDIA_TYPES, resolveProject, streamFile } from "../media.ts";
 
 const JOB_ID_RE = /^j_[0-9a-f]{12}$/;
 const DEFAULT_BRIEF = "Tighten this UGC ad: keep the hook in the first second, cut dead air, caption it for sound-off viewing.";
@@ -64,7 +64,7 @@ export async function sendToMaestroRoute({ req, app, params }: RouteContext): Pr
 /** `POST /api/maestro/footage`: the body is one video file. Returns the id a standalone edit-run names. */
 export async function importFootageRoute({ req, app }: RouteContext): Promise<Response> {
   const declared = Number(req.headers.get("content-length") ?? "0");
-  if (declared > MAX_IMPORT_BYTES) throw new HttpError(413, "That file is larger than the 500 MB import limit");
+  if (declared > MAX_FOOTAGE_BYTES) throw new HttpError(413, "That file is larger than the 4 GB footage limit");
   if (!req.body) throw new HttpError(400, "Send the video as the request body");
 
   const root = join(app.editsDir, "footage");
@@ -76,7 +76,7 @@ export async function importFootageRoute({ req, app }: RouteContext): Promise<Re
   try {
     for await (const chunk of req.body as unknown as AsyncIterable<Uint8Array>) {
       size += chunk.byteLength;
-      if (size > MAX_IMPORT_BYTES) throw new HttpError(413, "That file is larger than the 500 MB import limit");
+      if (size > MAX_FOOTAGE_BYTES) throw new HttpError(413, "That file is larger than the 4 GB footage limit");
       writeSync(fd, chunk);
     }
     closeSync(fd);
@@ -107,6 +107,19 @@ export async function importFootageRoute({ req, app }: RouteContext): Promise<Re
       // already closed
     }
     rmSync(tmp, { force: true });
+  }
+}
+
+/** `GET|HEAD /api/maestro/footage/:id`: an imported video, range-streamed, so the moments found in it can be watched. */
+export function footageRoute({ req, app, params }: RouteContext): Response {
+  const id = decodeId(params.id!, "footage id");
+  if (!FOOTAGE_ID_RE.test(id)) throw new HttpError(400, "Invalid footage id");
+  try {
+    const file = footageFile(app.editsDir, id);
+    return streamFile(req, file, MEDIA_TYPES[extname(file)] ?? "application/octet-stream", "private, max-age=3600");
+  } catch (err) {
+    if (err instanceof JobFailure) return fail(404, err.message);
+    throw err;
   }
 }
 

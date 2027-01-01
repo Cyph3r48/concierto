@@ -135,6 +135,8 @@ export async function ensureMedia(
 
 /** The most a local import will take in. */
 export const MAX_IMPORT_BYTES = 500 * 1024 * 1024;
+/** Footage for Maestro: room for a podcast of a few hours. */
+export const MAX_FOOTAGE_BYTES = 4 * 1024 * 1024 * 1024;
 
 /**
  * Put a local file the operator is authorized to use in place of media that could not be
