@@ -1,5 +1,5 @@
 // Cutter: paper edit + silences + pacing rules -> EDL. The LLM proposes clips, deterministic code enforces the rules.
-import { focusOf } from './focus.ts';
+import { focusOf, speakerChanges } from './focus.ts';
 import { reelClips, splitRange, toReel } from './reel.ts';
 import type { AssetRange } from './reel.ts';
 import { describeTickets, fmt } from './timeline.ts';
@@ -85,7 +85,12 @@ export const cutter: Agent = {
     }) as { reason: string; clips: { srcIn: number; srcOut: number; focusX?: number }[] };
     const { clips, removed } = tighten(raw.clips, media.silences, pacing.maxPause, media.duration);
     // The model and `tighten` speak reel time; a clip that crosses from one asset into the next becomes two clips.
-    const edlClips: Clip[] = clips.flatMap((c) => splitRange(media.reel, c.srcIn, c.srcOut).map((r) => ({ ...r, focusX: c.focusX }))).filter((c) => c.srcOut - c.srcIn >= MIN_CLIP)
+    // So does one in which the speaker changes place, unless the model placed the crop itself.
+    const placed = clips.flatMap((c) => {
+      const at = frame && c.focusX === undefined ? speakerChanges(media, c.srcIn, c.srcOut) : [];
+      return [c.srcIn, ...at].map((srcIn, i) => ({ ...c, srcIn, srcOut: at[i] ?? c.srcOut }));
+    });
+    const edlClips: Clip[] = placed.flatMap((c) => splitRange(media.reel, c.srcIn, c.srcOut).map((r) => ({ ...r, focusX: c.focusX }))).filter((c) => c.srcOut - c.srcIn >= MIN_CLIP)
       .map(({ focusX, ...c }, i) => {
         const x = frame ? focusFor(s, c, focusX) : undefined;
         return { id: `c${i + 1}`, ...c, ...(x === undefined ? {} : { focusX: x }) };

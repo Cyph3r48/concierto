@@ -29,7 +29,8 @@ export interface MediaIndex {
   // Where the speaker is across the picture, one point per second of footage wider than the pack's frame (src/focus.ts).
   focus?: FocusPoint[];
 }
-export interface FocusPoint { t: number; x: number }   // t: reel time; x: 0 at the picture's left edge, 1 at its right
+// t: reel time; x: 0 at the picture's left edge, 1 at its right; face: the middle of a detected face, and not a guess from motion
+export interface FocusPoint { t: number; x: number; face?: true }
 
 export interface Beat { label: string; srcIn: number; srcOut: number; why: string }
 export interface PaperEdit { hook: string; beats: Beat[] }

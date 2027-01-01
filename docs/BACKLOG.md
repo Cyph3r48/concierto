@@ -9,7 +9,7 @@ Known gaps and next work, by lane (see [`AGENTS.md`](../AGENTS.md)). When you fi
 - **Burned-in lower-thirds.** In 9:16, a source's name banner gets cropped to a strip with partial text, and captions overlap it. Detect it (the Archivist's bottom-band motion is a start) and either move the captions or keep it out of the crop.
 - **The Critic is strict about tight crops.** On a close-up, `speaker-in-frame` tickets ears at the edge and adds rework rounds. Tune the rubric line in `stylepacks/ugc-vertical.json`, then re-run the Critic with the final wording (not yet done).
 - **The reframe is render-only.** `ugc-bundle/1` items have no crop or transform field, so a result bundle cannot carry the crop. Add an optional transform if the Studio ever re-renders from tracks.
-- **No panning inside a clip.** The crop has one horizontal position per clip and no vertical position. Two people in one shot, or a shaking camera, pull it toward the middle.
+- **No panning inside a clip.** The crop has one horizontal position per clip and no vertical position. A clip is cut where the speaker changes, but one person who walks across the shot is not followed inside a clip.
 - **A simulated edit of caption-less footage still runs real speech recognition.** Simulate is meant to need nothing. Either skip it in simulate or accept that it needs `setup:speech`.
 
 ### Providers

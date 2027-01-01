@@ -88,7 +88,7 @@ export async function indexAssets(assets: Asset[], tools: Indexers = live, frame
     sceneCuts.push(...cuts.map((t) => t + at));
     if (frame && tools.detectFocus && metas[i].width / metas[i].height > frame.width / frame.height) {
       searched = true;
-      focus.push(...(await tools.detectFocus(a.path)).map((p) => ({ t: p.t + at, x: p.x })));
+      focus.push(...(await tools.detectFocus(a.path)).map((p) => ({ ...p, t: p.t + at })));
     }
   }
   const { fps, width, height } = metas[0];
@@ -99,7 +99,7 @@ export const archivist: Agent = {
   async run(s) {
     const media = await indexAssets(s.assets, live, s.stylePack.frame);
     const dead = media.silences.reduce((n, x) => n + x.end - x.start, 0);
-    const where = media.focus?.length ? ` The speaker sits ${Math.min(...media.focus.map((p) => p.x)).toFixed(2)}-${Math.max(...media.focus.map((p) => p.x)).toFixed(2)} of the way across the picture (${media.focus.length} s of motion found); the crop follows.` : '';
+    const where = media.focus?.length ? ` The speaker sits ${Math.min(...media.focus.map((p) => p.x)).toFixed(2)}-${Math.max(...media.focus.map((p) => p.x)).toFixed(2)} of the way across the picture (a face in ${media.focus.filter((p) => p.face).length} s, movement in ${media.focus.filter((p) => !p.face).length} s); the crop follows.` : '';
     log(s, 'archivist', `Indexed ${media.duration.toFixed(0)} s of video in ${s.assets.length} asset${s.assets.length === 1 ? '' : 's'}: ${media.words.length} words (${media.words.filter((w) => w.filler).length} filler), ${media.silences.length} silences totalling ${dead.toFixed(0)} s, ${media.sceneCuts.length} scene cuts.${where}`);
     return { media };
   },

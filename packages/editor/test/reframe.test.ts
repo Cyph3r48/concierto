@@ -8,7 +8,8 @@ import type { Indexers } from '../src/archivist.ts';
 import { cutter } from '../src/cutter.ts';
 import { defaultAgents, direct } from '../src/director.ts';
 import type { Deps, Registry } from '../src/director.ts';
-import { detectFocus, focusOf, focusPoints } from '../src/focus.ts';
+import { detectFocus, focusOf, focusPoints, speakerPoints } from '../src/focus.ts';
+import type { Face } from '../src/focus.ts';
 import type { RenderTools } from '../src/render.ts';
 import { setEventSink } from '../src/state.ts';
 import type { FocusPoint, LLMRequest, MediaIndex, StylePack } from '../src/types.ts';
@@ -49,6 +50,30 @@ test('detectFocus reads a real clip: a swaying bar on the right of a 1280x720 pi
   assert.ok(right.length >= 2 && right.every((p) => Math.abs(p.x - 940 / 1280) < 0.04), JSON.stringify(right));
   const left = await detectFocus(await barClip(dir, 'left.mp4', { size: '1280x720', bar: { x: 150, w: 80, sway: true }, seconds: 3 }));
   assert.ok(left.length >= 2 && left.every((p) => Math.abs(p.x - 190 / 1280) < 0.04), JSON.stringify(left));
+});
+
+// Two people, four pictures a second: `who` says, second by second, which of them talks.
+const shot = (who: string): Face[][] => [...who].flatMap((c) => Array.from({ length: 4 }, (): Face[] => [[0.25, 0.15, c === 'L' ? 8 : 1], [0.75, 0.16, c === 'R' ? 8 : 1]]));
+
+test('speakerPoints follows the face that talks, not the widest, and a short interjection does not move it', () => {
+  const xs = (who: string) => speakerPoints(shot(who)).map((p) => p.x);
+  assert.deepEqual(xs('LLLL'), [0.25, 0.25, 0.25, 0.25], 'the smaller face talks');
+  const turn = xs('LLLLLLRRRRRR');
+  assert.deepEqual([turn[0], turn.at(-1)], [0.25, 0.75]);
+  assert.equal(turn.filter((x, i) => i && x !== turn[i - 1]).length, 1, 'one change, with no flicker around it');
+  const pictures = shot('LL');
+  pictures.forEach((p) => p.push([0.5, 0.03, 30]));
+  assert.ok(speakerPoints(pictures).every((p) => p.x === 0.25), 'a small face in the background is never the speaker');
+  assert.deepEqual(speakerPoints([[], [], [], [], ...shot('L')]).map((p) => p.t), [1.5], 'a second without a face has no point');
+});
+
+test('detectFocus prefers a face to motion second by second, and uses motion alone when faces cannot be looked for', { timeout: 60_000 }, async () => {
+  const clip = await barClip(tmp(), 'bar.mp4', { size: '1280x720', bar: { x: 900, w: 80, sway: true }, seconds: 3 });
+  const mixed = await detectFocus(clip, async () => shot('L'));
+  assert.deepEqual(mixed[0], { t: 0.5, x: 0.25, face: true });
+  assert.ok(mixed.length >= 2 && mixed.slice(1).every((p) => !p.face && p.x > 0.6), JSON.stringify(mixed));
+  const without = await detectFocus(clip, async () => { throw new Error('uv is not installed'); });
+  assert.ok(without.length >= 2 && without.every((p) => !p.face), JSON.stringify(without));
 });
 
 test('focusOf takes the median of the seconds a clip touches, and for a still stretch the nearest second of the same scene', () => {
@@ -125,6 +150,17 @@ test('a framing ticket lets the Cutter move the crop; a bad value is ignored; a 
   s.edls.push(moved.edls!.at(-1)!);
   const later = await cutter.run(s, answer([{ srcIn: 0, srcOut: 3 }, { srcIn: 12, srcOut: 14 }]), []);
   assert.deepEqual(later.edls!.at(-1)!.clips.map((c) => c.focusX), [0.66, 0.35], 'a later cut that does not mention the crop keeps the fix');
+});
+
+test('a clip is cut where the speaker changes, on a word, and each side is cropped to its own speaker', async () => {
+  const s = cutterState(ugcVertical, Array.from({ length: 12 }, (_, i) => ({ t: i + 0.5, x: i < 6 ? 0.25 : 0.75, face: true as const })));
+  s.media!.words = [{ text: 'so', start: 5.2, end: 5.4, filler: false }, { text: 'well', start: 6.3, end: 6.6, filler: false }];
+  const cut = async (clips: object[]) => (await cutter.run(s, answer(clips), [])).edls!.at(-1)!.clips.map(({ srcIn, srcOut, focusX }) => [srcIn, srcOut, focusX]);
+  assert.deepEqual(await cut([{ srcIn: 0, srcOut: 12 }]), [[0, 6.3, 0.25], [6.3, 12, 0.75]]);
+  assert.deepEqual(await cut([{ srcIn: 0, srcOut: 5 }]), [[0, 5, 0.25]], 'one speaker, one clip');
+  assert.deepEqual(await cut([{ srcIn: 0, srcOut: 12, focusX: 0.5 }]), [[0, 12, 0.5]], 'a crop the model placed is left alone');
+  s.media!.focus!.forEach((p) => delete p.face);
+  assert.equal((await cut([{ srcIn: 0, srcOut: 12 }])).length, 1, 'motion alone never cuts a clip');
 });
 
 // ---- the packs ------------------------------------------------------------------------------------------------------------
