@@ -94,9 +94,10 @@ export async function detectFocus(source: string, faces = findFaces): Promise<Fo
 
 const JUMP = 0.12;   // a speaker this far across the picture from the last one is someone else, not the same person leaning
 
-// Reel times inside a..b where the speaker changes place and stays there for two seconds, moved to the nearest start of a word.
+// Reel times inside a..b where the speaker changes place and stays there for two seconds: on the camera cut that
+// moved them, else on the nearest start of a word.
 // A crop has one position, so the clip is cut there and each side gets its own. Only faces count: motion wanders too much.
-export function speakerChanges(media: Pick<MediaIndex, 'focus' | 'words'>, a: number, b: number): number[] {
+export function speakerChanges(media: Pick<MediaIndex, 'focus' | 'words' | 'sceneCuts'>, a: number, b: number): number[] {
   const points = (media.focus ?? []).filter((p) => p.face && p.t > a && p.t < b);
   const out: number[] = [];
   let from = points[0]?.x;
@@ -104,8 +105,8 @@ export function speakerChanges(media: Pick<MediaIndex, 'focus' | 'words'>, a: nu
     const [p, next] = [points[i], points[i + 1]];
     if (Math.abs(p.x - from) > JUMP && Math.abs(next.x - p.x) <= JUMP) {
       const t = p.t - 0.5;
-      const word = media.words.reduce((best, w) => (Math.abs(w.start - t) < Math.abs(best - t) ? w.start : best), Infinity);
-      const at = Math.abs(word - t) <= 1 ? word : t;
+      const near = (ts: number[]) => ts.filter((x) => Math.abs(x - t) <= 1).sort((x, y) => Math.abs(x - t) - Math.abs(y - t))[0];
+      const at = near(media.sceneCuts) ?? near(media.words.map((w) => w.start)) ?? t;
       if (at - (out.at(-1) ?? a) >= 1 && b - at >= 1) { out.push(at); from = p.x; }
     } else if (Math.abs(p.x - from) <= JUMP) from = p.x;
   }

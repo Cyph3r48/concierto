@@ -157,6 +157,8 @@ test('a clip is cut where the speaker changes, on a word, and each side is cropp
   s.media!.words = [{ text: 'so', start: 5.2, end: 5.4, filler: false }, { text: 'well', start: 6.3, end: 6.6, filler: false }];
   const cut = async (clips: object[]) => (await cutter.run(s, answer(clips), [])).edls!.at(-1)!.clips.map(({ srcIn, srcOut, focusX }) => [srcIn, srcOut, focusX]);
   assert.deepEqual(await cut([{ srcIn: 0, srcOut: 12 }]), [[0, 6.3, 0.25], [6.3, 12, 0.75]]);
+  s.media!.sceneCuts = [5.6];
+  assert.deepEqual(await cut([{ srcIn: 0, srcOut: 12 }]), [[0, 5.6, 0.25], [5.6, 12, 0.75]], 'a camera cut wins over a word');
   assert.deepEqual(await cut([{ srcIn: 0, srcOut: 5 }]), [[0, 5, 0.25]], 'one speaker, one clip');
   assert.deepEqual(await cut([{ srcIn: 0, srcOut: 12, focusX: 0.5 }]), [[0, 12, 0.5]], 'a crop the model placed is left alone');
   s.media!.focus!.forEach((p) => delete p.face);
